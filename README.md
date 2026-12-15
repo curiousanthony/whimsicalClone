@@ -132,3 +132,12 @@ The file is pretty-printed UTF-8 JSON, documented in `src/lib/storage/format.ts`
 `elements` are listed back to front. Coordinates are canvas units (1 unit = 1 px at 100 % zoom). A future format bumps `version` and adds a migration in `parseBoard`.
 
 The browser build (`pnpm dev`, Playwright) uses the same code with an in-browser file store (IndexedDB), and it asks for file paths with a prompt instead of the native save panel.
+
+## Diagramming (Phase 4)
+
+- **Shapes** follow the documented letter keys in diagram mode: R rectangle, U pill, O oval, D diamond, A trapezoid, G triangle, Y cylinder, B bracket, V star, J cloud. H enters drawing mode, so the hexagon is **S then H** (or All tools, `/`). A click places a default-size shape that lines up with its neighbours; a drag draws it at any size. The tool goes back to Select after one use.
+- **Text** (T), **sticky notes** (N), **sections** (`.`). ↩ or a double-click edits text; Esc or a click outside finishes; the whole edit is one undo step. Shapes grow to fit their text. A double-click on empty canvas starts a text block.
+- **Connectors** (C or L, or drag a connection dot on a hovered shape). Ends attach to shapes and follow them when they move, are saved with the board, and can be dragged to another shape. Elbow (default), straight or curved; arrowheads at either end; dashed; a label (↩ on a selected connector). Deleting a shape deletes its connectors.
+- **Quick add**: ⌥ + arrow, or a click on a connection dot, adds a connected copy on that side, stepping aside if the spot is taken.
+- **Snapping**: grid (12 px) plus object snapping to edges and centres, with red guides. Hold ⌘ for grid only, backtick for no snapping.
+- The look of shapes, connectors, colours and panels is this app's own design. The shortcuts and behaviour follow Whimsical's documentation.

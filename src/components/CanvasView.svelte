@@ -33,6 +33,12 @@
       hoverId: editor.hoverId,
       marquee: editor.marqueeRect,
       showHandles: !editor.isTransforming || editor.interactionKind === "resize",
+      editingId: editor.editingId,
+      guides: editor.guides,
+      targetId: editor.targetId,
+      dotsFor: editor.isTransforming || editor.interactionKind === "marquee" ? null : editor.dotsFor,
+      hoverDot: editor.hoverDot,
+      usedSides: editor.dotsFor ? editor.usedSides(editor.dotsFor) : undefined,
     });
     canvas.dataset.drawn = String(lastStats.drawn);
     canvas.dataset.frameMs = (performance.now() - t0).toFixed(2);
@@ -51,7 +57,7 @@
     const r = canvas.getBoundingClientRect();
     return { x: e.clientX - r.left, y: e.clientY - r.top };
   }
-  function pointer(e: PointerEvent) {
+  function pointer(e: PointerEvent | MouseEvent) {
     return {
       ...local(e),
       button: e.button,
@@ -124,6 +130,15 @@
       editor.pointerUp(pointer(e));
     }}
     onpointercancel={() => editor.cancelInteraction()}
+    ondblclick={(e) => editor.doubleClick(pointer(e))}
+    onpointerleave={() => {
+      if (editor.interactionKind === "idle" && (editor.dotsFor || editor.hoverId)) {
+        editor.dotsFor = null;
+        editor.hoverDot = null;
+        editor.hoverId = null;
+        editor.setCamera(editor.camera);
+      }
+    }}
     oncontextmenu={(e) => e.preventDefault()}
   ></canvas>
 </div>

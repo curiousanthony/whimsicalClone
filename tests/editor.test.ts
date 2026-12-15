@@ -99,7 +99,7 @@ describe("Editor: placeholder rectangle lifecycle (acceptance criterion)", () =>
     e.pointerDown(P(500, 400));
     e.pointerUp(P(500, 400));
     const el = e.scene.ordered()[0]!;
-    expect(el.w).toBe(160);
+    expect(el.w).toBe(168);
     expect(el.h).toBe(96);
   });
 

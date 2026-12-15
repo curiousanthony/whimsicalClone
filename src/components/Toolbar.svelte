@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Editor } from "../lib/canvas/editor";
-  import { MODE_BUTTONS, TOOL_GROUPS, PANELS, type ToolDef } from "../lib/canvas/toolbar";
+  import { MODE_BUTTONS, TOOL_GROUPS, PANELS, panelOwning, type ToolDef } from "../lib/canvas/toolbar";
   import ToolIcon from "./toolbar/ToolIcon.svelte";
   import Tip from "./toolbar/Tip.svelte";
   import ToolPanel from "./toolbar/ToolPanel.svelte";
@@ -22,10 +22,19 @@
     if (t.enterMode) return editor.setMode(t.enterMode);
     editor.setTool(tool === t.id && t.id !== "select" ? "select" : t.id);
   }
-  /** Rect stays highlighted on the Shapes / Components button while armed from the panel. */
+  /** A shape armed from a panel keeps the Shapes / Components button highlighted. */
   function isActive(t: ToolDef): boolean {
     if (tool === t.id) return true;
-    return tool === "rect" && (t.id === "shapes" || t.id === "components");
+    const owner = panelOwning(tool);
+    return (
+      owner !== null &&
+      t.panel === owner &&
+      TOOL_GROUPS[mode === "drawing" ? "diagram" : mode].flat().includes(t)
+    );
+  }
+  function pickFromPanel(id: string) {
+    if (id.startsWith("mode:")) return editor.setMode(id.slice(5) as "wireframe" | "drawing");
+    editor.setTool(id);
   }
 </script>
 
@@ -68,7 +77,7 @@
       {/each}
     </nav>
     {#if panel}
-      <ToolPanel {panel} onClose={() => editor.setTool("select")} onPick={(id) => editor.setTool(id)} />
+      <ToolPanel {panel} onClose={() => editor.setTool("select")} onPick={pickFromPanel} />
     {/if}
   </div>
 {/if}
