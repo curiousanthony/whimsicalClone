@@ -106,7 +106,7 @@ The local backup is written first, then the real file. A crash, a kill or a NAS 
 
 **Home screen** (opens on launch):
 - **Navigation:** Recent, All boards, in-app folders (create, double-click to rename, delete), No folder, Trash.
-- **Search:** global search on names and on the text inside boards (⌘J, ⌘⇧F or ⌘F). It takes under 1 ms for 500 boards.
+- **Search:** global search on names and on the text inside boards (⌘J, ⌘⇧F or ⌘F). It stays well under 100 ms for 500 boards (checked in `tests/library.test.ts`).
 - **Board cards:** each card has a menu with Open, Rename, Move to folder, Board info (shows the path), Save as…, Export…, Duplicate and Move to Trash. You can also drag a card onto a folder.
 - **Shortcut:** ⌘N creates a new board.
 
