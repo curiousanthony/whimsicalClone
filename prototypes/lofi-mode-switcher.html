@@ -25,18 +25,13 @@
 </head>
 <body data-mode="diagram">
 <div class="page-head"><h1>Low-fi 3 · Mode switcher and new board</h1>
-<nav><a href="index.html">Index</a><a href="lofi-board-chrome.html">1 Board chrome</a><a href="lofi-toolbar.html">2 Toolbar</a><a href="lofi-mode-switcher.html" class="current">3 Mode switcher</a><a href="hifi-canvas.html">4 Canvas (hi-fi)</a></nav></div>
+<nav><a href="index.html">Index</a><a href="lofi-board-chrome.html">1 Board chrome</a><a href="lofi-toolbar.html">2 Toolbar</a><a href="lofi-mode-switcher.html" class="current">3 Mode switcher</a><a href="hifi-canvas.html">4 Canvas (hi-fi)</a><a href="home.html">5 Home</a></nav></div>
 <div class="stage">
   <div class="steps">
     <div class="step">
-      <h2>A. Creating a board: "Start with" (proposal)</h2>
-      <div class="choice" id="start-choice">
-        <button class="wf active" data-start="diagram"><span class="ic"></span>Diagram</button>
-        <button class="wf" data-start="mindmap"><span class="ic"></span>Mind map</button>
-        <button class="wf" data-start="wireframe"><span class="ic"></span>Wireframe</button>
-        <button class="wf" data-start="drawing"><span class="ic"></span>Drawing</button>
-      </div>
-      <p class="fact" id="start-note" style="margin-top:12px"></p>
+      <h2>A. Creating a board: plain empty board (decided: no "Start with")</h2>
+      <div class="mini" style="height:150px"><div class="tb"><i>D</i><i>W</i><i>H</i></div><div style="position:absolute;left:52px;top:14px;font-size:12px">Empty canvas in diagramming mode. Press M for a mind map, W for wireframe mode, H for drawing mode.</div></div>
+      <p class="fact" id="start-note" style="margin-top:12px">Anthony decided: exactly like Whimsical. New board opens directly, no mode pick.</p>
       <div class="callout" style="position:static;margin-top:10px"><b>Whimsical today</b>New files are plain boards; there is no mode choice at creation. Everything lives on one canvas, and wireframe is a toolbar mode (W).</div>
     </div>
 
@@ -53,7 +48,7 @@
         </div>
         <div data-show-mode="diagram" style="position:absolute;left:52px;top:14px;font-size:12px">Toolbar: Shapes (S) · Mind map (M) · Sticky note (N) · Connector · Text · Icon (X) · Draw · Section</div>
         <div data-show-mode="wireframe" style="position:absolute;left:52px;top:14px;font-size:12px">Toolbar: Frames (F) · Components (E) · Sticky note (N) · Connector · Text · Icon (X) · Draw · Section<br>Dot grid hidden, 1 px snapping. Press Q to leave.</div>
-        <div data-show-mode="drawing" style="position:absolute;left:52px;top:14px;font-size:12px">Freehand options beside the toolbar: Marker (H) · Highlighter (⇧H) · Eraser (E) · Selector (S), colours, Detect shapes.</div>
+        <div data-show-mode="drawing" style="position:absolute;left:52px;top:14px;font-size:12px">Drawing mode (own mode, decided): the toolbar swaps to Marker (H) · Highlighter (⇧H) · Eraser (E) · Selector (S), colours, Detect shapes. Q or Esc leaves drawing mode.</div>
         <div class="node" style="left:70px;top:90px;width:110px;height:44px">Diagram shape</div>
         <div class="node" style="left:220px;top:90px;width:90px;height:44px;border-radius:4px">Mind map</div>
         <div class="node" style="left:340px;top:80px;width:120px;height:64px;border-style:dashed">Wireframe frame</div>
@@ -63,11 +58,11 @@
     </div>
 
     <div class="step" style="grid-column: 1 / -1; min-height: 0">
-      <h2>C. Options to decide (see "Questions for Anthony" in issue #6)</h2>
+      <h2>C. Decision (Anthony, 15 Dec 2026)</h2>
       <table style="border-collapse:collapse;width:100%;font-size:12.5px">
         <tr><th style="text-align:left;border-bottom:1px solid #aaa;padding:4px">Option</th><th style="text-align:left;border-bottom:1px solid #aaa;padding:4px">How it behaves</th><th style="text-align:left;border-bottom:1px solid #aaa;padding:4px">Closeness to Whimsical</th></tr>
-        <tr><td style="padding:4px">1. Whimsical as-is</td><td style="padding:4px">Plain new board, toolbar switch Diagram/Wireframe, drawing is a tool</td><td style="padding:4px">Identical</td></tr>
-        <tr><td style="padding:4px">2. Start-with + mixed canvas (recommended)</td><td style="padding:4px">New board asks Diagram / Mind map / Wireframe / Drawing, sets the first tool; modes stay mixable</td><td style="padding:4px">Same canvas, small addition</td></tr>
+        <tr><td style="padding:4px">1. Whimsical as-is</td><td style="padding:4px"><b>Chosen for modes:</b> plain new board, one mixed canvas. Difference: drawing is its own mode (H enters, Q/Esc exit), not a tool.</td><td style="padding:4px">Identical</td></tr>
+        <tr><td style="padding:4px">2. Start-with + mixed canvas (not chosen)</td><td style="padding:4px">New board asks Diagram / Mind map / Wireframe / Drawing, sets the first tool; modes stay mixable</td><td style="padding:4px">Same canvas, small addition</td></tr>
         <tr><td style="padding:4px">3. Separate board types</td><td style="padding:4px">A board has one fixed type; no mixing</td><td style="padding:4px">Different from Whimsical</td></tr>
       </table>
     </div>

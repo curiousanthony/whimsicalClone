@@ -1,0 +1,382 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Higher-fi: Home, recent boards and folders</title>
+<link rel="stylesheet" href="hifi.css">
+<style>
+  html, body { overflow: hidden; }
+  body { background: #e9eef4; }
+  .backdrop { position: absolute; inset: 0; background:
+    radial-gradient(900px 600px at 10% -10%, #dfe7ff 0%, transparent 60%),
+    radial-gradient(800px 600px at 100% 0%, #f3e6ff 0%, transparent 55%),
+    radial-gradient(900px 700px at 60% 110%, #dff3ef 0%, transparent 60%), #eef2f7; }
+  .win { position: absolute; inset: 0; display: grid; grid-template-columns: 248px 1fr; }
+  .side { margin: 10px 0 10px 10px; border-radius: 18px; padding: 14px 10px; display: flex; flex-direction: column; gap: 2px; position: relative; }
+  .side .brand { display: flex; align-items: center; gap: 10px; padding: 30px 10px 14px; font-weight: 700; font-size: 15px; }
+  .side .brand .logo { width: 26px; height: 26px; border-radius: 8px; background: linear-gradient(135deg, #7b4fe0, #6558f5); display: grid; place-items: center; color: #fff; }
+  .side .brand .logo svg { width: 15px; height: 15px; }
+  .side h4 { margin: 14px 10px 6px; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; opacity: .55; display: flex; justify-content: space-between; align-items: center; }
+  .side h4 button { border: 0; background: transparent; cursor: pointer; opacity: .8; font-size: 15px; padding: 0 2px; }
+  .nav-item { display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 10px; border: 0; background: transparent; cursor: pointer; text-align: left; width: 100%; font-size: 13.5px; }
+  .nav-item:hover { background: var(--glass-hover); }
+  .nav-item.active { background: rgba(123, 79, 224, .14); color: #5b35c4; font-weight: 600; }
+  .nav-item svg { width: 17px; height: 17px; flex: none; }
+  .nav-item .count { margin-left: auto; font-size: 12px; opacity: .55; font-weight: 400; }
+  .nav-item .folder { color: #8a7bd8; }
+  .side .foot { margin-top: auto; padding: 8px 10px; font-size: 12px; opacity: .6; display: flex; gap: 14px; }
+  .main { display: flex; flex-direction: column; min-width: 0; padding: 10px 10px 10px 12px; }
+  .top { height: 52px; display: flex; align-items: center; gap: 12px; padding: 0 8px 0 0; }
+  .searchbox { flex: 1; max-width: 520px; display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 12px; border-radius: 12px; }
+  .searchbox svg { width: 17px; height: 17px; opacity: .6; }
+  .searchbox input { flex: 1; border: 0; outline: none; background: transparent; font: inherit; color: inherit; }
+  .searchbox input::placeholder { color: inherit; opacity: .55; }
+  .searchbox kbd { font-family: inherit; font-size: 11.5px; opacity: .6; padding: 1px 6px; border-radius: 6px; background: rgba(41,56,69,.07); }
+  .top .spacer { flex: 1; }
+  .view-toggle { display: flex; padding: 3px; border-radius: 11px; gap: 2px; }
+  .view-toggle button { border: 0; background: transparent; width: 32px; height: 28px; border-radius: 8px; cursor: pointer; display: grid; place-items: center; }
+  .view-toggle button.on { background: rgba(255,255,255,.85); box-shadow: 0 1px 3px rgba(24,36,48,.12); }
+  .new-btn { display: flex; align-items: center; gap: 6px; height: 38px; padding: 0 16px; border: 0; border-radius: 12px; background: var(--accent); color: #fff; font-weight: 600; cursor: pointer; box-shadow: 0 4px 14px rgba(123,79,224,.35); }
+  .new-btn:hover { filter: brightness(1.05); }
+  .content { flex: 1; overflow: auto; padding: 8px 14px 30px 6px; }
+  .head-row { display: flex; align-items: baseline; gap: 12px; margin: 10px 4px 14px; }
+  .head-row h1 { font-size: 24px; margin: 0; letter-spacing: -.01em; }
+  .head-row .sub { color: var(--muted); font-size: 13px; }
+  .head-row .sort { margin-left: auto; color: var(--muted); font-size: 13px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 18px; }
+  .board { position: relative; border-radius: 16px; overflow: hidden; cursor: pointer; transition: transform .12s ease, box-shadow .12s ease; }
+  .board:hover { transform: translateY(-2px); box-shadow: 0 14px 34px rgba(24,36,48,.16); }
+  .board .thumb { aspect-ratio: 16 / 10; background: #f7f9fb; border-bottom: 1px solid rgba(41,56,69,.06); position: relative; overflow: hidden; }
+  .board .thumb svg.preview { width: 100%; height: 100%; display: block; }
+  .board .meta { padding: 10px 12px 11px; display: flex; align-items: center; gap: 8px; }
+  .board .meta .name { font-weight: 600; font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .board .meta .when { margin-left: auto; color: var(--muted); font-size: 12px; white-space: nowrap; }
+  .board .folder-tag { font-size: 11.5px; color: var(--muted); padding: 0 12px 10px; margin-top: -6px; display: flex; align-items: center; gap: 5px; }
+  .board .folder-tag svg { width: 12px; height: 12px; }
+  .board .more { position: absolute; top: 8px; right: 8px; width: 28px; height: 28px; border-radius: 9px; border: 0; display: none; place-items: center; cursor: pointer; background: rgba(255,255,255,.8); }
+  .board:hover .more, .board.selected .more { display: grid; }
+  .board.selected { box-shadow: 0 0 0 2px var(--accent), 0 14px 34px rgba(24,36,48,.16); }
+  .badge { position: absolute; left: 8px; top: 8px; display: flex; align-items: center; gap: 5px; font-size: 11.5px; padding: 3px 8px; border-radius: 999px; background: rgba(255,255,255,.82); color: #3b4a57; -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
+  .badge svg { width: 12px; height: 12px; }
+  .badge.warn { background: rgba(255, 244, 224, .92); color: #8a5a00; }
+  .board.offline .thumb svg.preview { opacity: .38; filter: grayscale(1); }
+  .board.offline .offline-msg { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; }
+  .board.offline .offline-msg div { background: rgba(255,255,255,.85); border-radius: 12px; padding: 8px 12px; font-size: 12.5px; box-shadow: 0 4px 14px rgba(24,36,48,.1); }
+  .board.offline .offline-msg button { margin-top: 6px; border: 0; border-radius: 8px; padding: 4px 10px; background: var(--accent); color: #fff; cursor: pointer; font-size: 12px; }
+  .new-tile { border: 1.5px dashed rgba(123,79,224,.45); background: rgba(255,255,255,.35); display: grid; place-items: center; min-height: 190px; color: #5b35c4; border-radius: 16px; cursor: pointer; }
+  .new-tile div { text-align: center; font-weight: 600; }
+  .new-tile .plus { width: 40px; height: 40px; border-radius: 50%; background: rgba(123,79,224,.12); display: grid; place-items: center; margin: 0 auto 8px; font-size: 22px; }
+  .new-tile small { display: block; font-weight: 400; color: var(--muted); margin-top: 4px; }
+  .section-title { margin: 26px 4px 12px; font-size: 15px; font-weight: 700; display: flex; align-items: center; gap: 8px; }
+  .folders-row { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 14px; }
+  .folder-card { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 14px; cursor: pointer; }
+  .folder-card svg { width: 30px; height: 30px; color: #8a7bd8; }
+  .folder-card .n { font-weight: 600; font-size: 13.5px; }
+  .folder-card .c { font-size: 12px; color: var(--muted); }
+
+  /* Board info panel */
+  .info { position: absolute; top: 70px; right: 18px; width: 320px; padding: 14px; border-radius: 18px; z-index: 20; }
+  .info .info-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+  .info .info-head h3 { margin: 0; font-size: 12px; text-transform: uppercase; letter-spacing: .05em; opacity: .65; }
+  .info .info-thumb { border-radius: 12px; overflow: hidden; background: #f7f9fb; border: 1px solid rgba(41,56,69,.08); aspect-ratio: 16/10; }
+  .info .info-thumb svg { width: 100%; height: 100%; display: block; }
+  .info .bname { font-weight: 700; font-size: 16px; margin: 12px 0 8px; }
+  .info dl { display: grid; grid-template-columns: 92px 1fr; row-gap: 7px; margin: 0; font-size: 13px; }
+  .info dt { color: var(--muted); } .info dd { margin: 0; }
+  .info .path { font-family: ui-monospace, Menlo, monospace; font-size: 11.5px; overflow-wrap: anywhere; background: rgba(41,56,69,.05); padding: 6px 8px; border-radius: 8px; }
+  .info .loc { display: inline-flex; align-items: center; gap: 5px; }
+  .info .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 14px; }
+  .info .actions button { border: 0; border-radius: 10px; padding: 8px 10px; background: rgba(41,56,69,.06); cursor: pointer; font-size: 13px; }
+  .info .actions button.primary { background: var(--accent); color: #fff; font-weight: 600; }
+  .info .note { margin-top: 10px; font-size: 12px; color: var(--muted); line-height: 1.4; }
+  .toast { position: absolute; left: 50%; bottom: 22px; transform: translateX(-50%); padding: 10px 16px; border-radius: 12px; font-size: 13px; z-index: 30; }
+  .no-results { color: var(--muted); padding: 30px 4px; }
+</style>
+</head>
+<body class="light-glass">
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <symbol id="i-diagram" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="8" y="3" width="8" height="5" rx="1.2"/><rect x="3" y="16" width="7" height="5" rx="1.2"/><rect x="14" y="16" width="7" height="5" rx="1.2"/><path d="M12 8v4M6.5 16v-4h11v4"/></symbol>
+  <symbol id="h-clock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
+  <symbol id="h-grid" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></symbol>
+  <symbol id="h-folder" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M3.5 7a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/></symbol>
+  <symbol id="h-folder-fill" viewBox="0 0 24 24" fill="currentColor" opacity=".85"><path d="M3.5 7a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/></symbol>
+  <symbol id="h-search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></symbol>
+  <symbol id="h-nas" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3.5" y="5" width="17" height="6" rx="1.5"/><rect x="3.5" y="13" width="17" height="6" rx="1.5"/><path d="M7 8h.01M7 16h.01" stroke-width="2.4" stroke-linecap="round"/></symbol>
+  <symbol id="h-lib" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="12" rx="2"/><path d="M9 20h6"/></symbol>
+  <symbol id="h-trash" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M5 7h14M10 7V5h4v2M7 7l1 13h8l1-13"/></symbol>
+  <symbol id="h-list" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01" stroke-width="2.2"/></symbol>
+  <symbol id="h-more" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></symbol>
+  <symbol id="h-close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+  <symbol id="h-offline" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M2.5 9a15 15 0 0 1 19 0M6 12.5a10 10 0 0 1 12 0M9.5 16a5 5 0 0 1 5 0"/><path d="M3 3l18 18"/></symbol>
+
+  <!-- thumbnail previews -->
+  <symbol id="t-ideas" viewBox="0 0 320 200">
+    <rect width="320" height="200" fill="#f4f7fa"/>
+    <rect x="22" y="28" width="58" height="128" rx="12" fill="#fff" stroke="#b9c4ce" stroke-width="1.5"/>
+    <rect x="30" y="44" width="42" height="7" rx="3" fill="#d5dee6"/><rect x="30" y="58" width="42" height="26" rx="5" fill="#eef2f6"/>
+    <rect x="30" y="90" width="42" height="26" rx="5" fill="#eef2f6"/><rect x="30" y="124" width="42" height="16" rx="5" fill="#c9c3fb"/>
+    <path d="M92 96 C120 96 118 60 146 60" stroke="#d9b94a" stroke-width="1.5" fill="none"/>
+    <path d="M170 112 C196 112 196 56 222 56" stroke="#b455c9" stroke-width="3" fill="none" stroke-linecap="round"/>
+    <path d="M170 112 C196 112 196 92 222 92" stroke="#3b82d6" stroke-width="3" fill="none" stroke-linecap="round"/>
+    <path d="M170 112 C196 112 196 132 222 132" stroke="#1fa39a" stroke-width="3" fill="none" stroke-linecap="round"/>
+    <path d="M170 112 C196 112 196 170 222 170" stroke="#e2803a" stroke-width="3" fill="none" stroke-linecap="round"/>
+    <rect x="128" y="102" width="44" height="20" rx="4" fill="#fff" stroke="#c5ced7"/>
+    <rect x="226" y="52" width="40" height="6" rx="3" fill="#9aa8b5"/><rect x="226" y="89" width="34" height="6" rx="3" fill="#9aa8b5"/>
+    <rect x="226" y="129" width="30" height="6" rx="3" fill="#9aa8b5"/><rect x="226" y="167" width="36" height="6" rx="3" fill="#9aa8b5"/>
+    <path d="M236 36 C250 22 276 24 280 36 C284 48 262 56 246 50 C236 46 230 42 236 36Z" fill="none" stroke="#e5484d" stroke-width="2"/>
+  </symbol>
+  <symbol id="t-flow" viewBox="0 0 320 200">
+    <rect width="320" height="200" fill="#f4f7fa"/>
+    <rect x="24" y="80" width="64" height="36" rx="18" fill="#dbeafe" stroke="#3b82d6" stroke-width="1.5"/>
+    <path d="M88 98 H120" stroke="#6b7a88" stroke-width="1.5"/><path d="M116 94l5 4-5 4" fill="none" stroke="#6b7a88" stroke-width="1.5"/>
+    <path d="M150 72 l30 26 -30 26 -30 -26z" fill="#fef3c7" stroke="#d9a821" stroke-width="1.5"/>
+    <path d="M180 98 H214" stroke="#6b7a88" stroke-width="1.5"/><path d="M210 94l5 4-5 4" fill="none" stroke="#6b7a88" stroke-width="1.5"/>
+    <rect x="216" y="80" width="78" height="36" rx="6" fill="#dcfce7" stroke="#30a46c" stroke-width="1.5"/>
+    <path d="M150 124 V150 H250 V118" stroke="#6b7a88" stroke-width="1.5" fill="none"/>
+    <rect x="214" y="146" width="80" height="32" rx="6" fill="#fee2e2" stroke="#e5484d" stroke-width="1.5"/>
+    <rect x="40" y="30" width="70" height="34" rx="3" fill="#fde68a" transform="rotate(-3 75 47)"/>
+    <rect x="236" y="24" width="60" height="34" rx="3" fill="#ddd6fe" transform="rotate(2 266 41)"/>
+  </symbol>
+  <symbol id="t-wire" viewBox="0 0 320 200">
+    <rect width="320" height="200" fill="#f4f7fa"/>
+    <rect x="20" y="22" width="180" height="156" rx="6" fill="#fff" stroke="#b9c4ce" stroke-width="1.5"/>
+    <rect x="20" y="22" width="180" height="22" fill="#eef2f6"/><rect x="30" y="56" width="40" height="110" rx="3" fill="#f1f4f7"/>
+    <rect x="80" y="56" width="50" height="40" rx="4" fill="#e9eef3"/><rect x="138" y="56" width="50" height="40" rx="4" fill="#e9eef3"/>
+    <rect x="80" y="104" width="108" height="8" rx="3" fill="#d5dee6"/><rect x="80" y="118" width="80" height="8" rx="3" fill="#d5dee6"/>
+    <rect x="80" y="140" width="50" height="18" rx="5" fill="#c9c3fb"/>
+    <rect x="222" y="30" width="76" height="150" rx="14" fill="#fff" stroke="#b9c4ce" stroke-width="1.5"/>
+    <rect x="232" y="50" width="56" height="8" rx="3" fill="#d5dee6"/><rect x="232" y="66" width="56" height="30" rx="4" fill="#e9eef3"/>
+    <rect x="232" y="102" width="56" height="30" rx="4" fill="#e9eef3"/><rect x="232" y="146" width="56" height="18" rx="5" fill="#c9c3fb"/>
+  </symbol>
+  <symbol id="t-mind" viewBox="0 0 320 200">
+    <rect width="320" height="200" fill="#f4f7fa"/>
+    <path d="M150 100 C190 100 190 40 230 40" stroke="#b455c9" stroke-width="3" fill="none" stroke-linecap="round"/>
+    <path d="M150 100 C190 100 190 80 230 80" stroke="#3b82d6" stroke-width="3" fill="none" stroke-linecap="round"/>
+    <path d="M150 100 C190 100 190 124 230 124" stroke="#1fa39a" stroke-width="3" fill="none" stroke-linecap="round"/>
+    <path d="M150 100 C190 100 190 164 230 164" stroke="#e2803a" stroke-width="3" fill="none" stroke-linecap="round"/>
+    <path d="M150 100 C110 100 110 60 70 60" stroke="#d6409f" stroke-width="3" fill="none" stroke-linecap="round"/>
+    <path d="M150 100 C110 100 110 140 70 140" stroke="#3b82d6" stroke-width="3" fill="none" stroke-linecap="round"/>
+    <rect x="108" y="88" width="46" height="24" rx="5" fill="#fff" stroke="#c5ced7"/>
+    <rect x="234" y="37" width="46" height="6" rx="3" fill="#9aa8b5"/><rect x="234" y="77" width="38" height="6" rx="3" fill="#9aa8b5"/>
+    <rect x="234" y="121" width="50" height="6" rx="3" fill="#9aa8b5"/><rect x="234" y="161" width="34" height="6" rx="3" fill="#9aa8b5"/>
+    <rect x="24" y="57" width="42" height="6" rx="3" fill="#9aa8b5"/><rect x="20" y="137" width="46" height="6" rx="3" fill="#9aa8b5"/>
+  </symbol>
+  <symbol id="t-draw" viewBox="0 0 320 200">
+    <rect width="320" height="200" fill="#f4f7fa"/>
+    <path d="M40 130 C60 60 130 40 160 80 C190 120 120 160 80 140" fill="none" stroke="#293845" stroke-width="3" stroke-linecap="round"/>
+    <path d="M180 60 h90 v70 h-90z" fill="none" stroke="#3b82d6" stroke-width="3" stroke-linejoin="round"/>
+    <path d="M180 60 L270 130 M270 60 L180 130" stroke="#3b82d6" stroke-width="2"/>
+    <path d="M60 170 C110 150 180 180 260 160" fill="none" stroke="#e8b931" stroke-width="12" stroke-linecap="round" opacity=".5"/>
+    <circle cx="226" cy="160" r="22" fill="none" stroke="#e5484d" stroke-width="3"/>
+  </symbol>
+  <symbol id="t-journey" viewBox="0 0 320 200">
+    <rect width="320" height="200" fill="#f4f7fa"/>
+    <rect x="18" y="24" width="284" height="152" rx="6" fill="none" stroke="#c5ced7" stroke-dasharray="4 4"/>
+    <rect x="32" y="44" width="56" height="44" rx="3" fill="#ddd6fe"/><rect x="100" y="44" width="56" height="44" rx="3" fill="#fde68a"/>
+    <rect x="168" y="44" width="56" height="44" rx="3" fill="#bbf7d0"/><rect x="236" y="44" width="56" height="44" rx="3" fill="#fbcfe8"/>
+    <rect x="32" y="104" width="56" height="44" rx="3" fill="#bfdbfe"/><rect x="100" y="104" width="56" height="44" rx="3" fill="#ddd6fe"/>
+    <rect x="168" y="104" width="56" height="44" rx="3" fill="#fde68a"/>
+    <path d="M60 88 V104 M128 88 V104 M196 88 V104" stroke="#94a3b8" stroke-width="1.5"/>
+  </symbol>
+  <symbol id="t-arch" viewBox="0 0 320 200">
+    <rect width="320" height="200" fill="#f4f7fa"/>
+    <rect x="26" y="40" width="80" height="44" rx="6" fill="#fff" stroke="#94a3b8" stroke-width="1.5"/>
+    <rect x="26" y="116" width="80" height="44" rx="6" fill="#fff" stroke="#94a3b8" stroke-width="1.5"/>
+    <path d="M150 60 h50 l14 20 -14 20 h-50 l-14 -20z" fill="#ede9fe" stroke="#7b4fe0" stroke-width="1.5"/>
+    <path d="M214 100 h40 v40 h-60" stroke="#6b7a88" stroke-width="1.5" fill="none"/>
+    <ellipse cx="250" cy="60" rx="40" ry="20" fill="#dbeafe" stroke="#3b82d6" stroke-width="1.5"/>
+    <rect x="200" y="140" width="90" height="40" rx="6" fill="#dcfce7" stroke="#30a46c" stroke-width="1.5"/>
+    <path d="M106 62 H136 M106 138 H140 V100" stroke="#6b7a88" stroke-width="1.5" fill="none"/>
+  </symbol>
+  <symbol id="t-retro" viewBox="0 0 320 200">
+    <rect width="320" height="200" fill="#f4f7fa"/>
+    <rect x="20" y="30" width="86" height="140" rx="6" fill="#dcfce7" opacity=".7"/>
+    <rect x="116" y="30" width="86" height="140" rx="6" fill="#fee2e2" opacity=".7"/>
+    <rect x="212" y="30" width="86" height="140" rx="6" fill="#dbeafe" opacity=".7"/>
+    <rect x="30" y="50" width="60" height="36" rx="3" fill="#bbf7d0"/><rect x="30" y="94" width="60" height="36" rx="3" fill="#bbf7d0"/>
+    <rect x="126" y="50" width="60" height="36" rx="3" fill="#fecaca"/><rect x="222" y="50" width="60" height="36" rx="3" fill="#bfdbfe"/>
+    <rect x="222" y="94" width="60" height="36" rx="3" fill="#bfdbfe"/>
+  </symbol>
+</defs></svg>
+
+<div class="backdrop"></div>
+<div class="traffic" style="z-index:40"><i></i><i></i><i></i></div>
+
+<div class="win">
+  <aside class="side glass">
+    <div class="brand"><span class="logo"><svg><use href="#i-diagram"/></svg></span> Whimsical clone</div>
+    <button class="nav-item active" data-view="recent"><svg><use href="#h-clock"/></svg> Recent</button>
+    <button class="nav-item" data-view="all"><svg><use href="#h-grid"/></svg> All boards <span class="count">8</span></button>
+    <h4>Folders <button title="New folder">+</button></h4>
+    <button class="nav-item" data-view="folder" data-folder="Product"><svg class="folder"><use href="#h-folder"/></svg> Product <span class="count">3</span></button>
+    <button class="nav-item" data-view="folder" data-folder="Clients"><svg class="folder"><use href="#h-folder"/></svg> Clients <span class="count">2</span></button>
+    <button class="nav-item" data-view="folder" data-folder="Personal"><svg class="folder"><use href="#h-folder"/></svg> Personal <span class="count">1</span></button>
+    <button class="nav-item" data-view="folder" data-folder=""><svg class="folder"><use href="#h-folder"/></svg> No folder <span class="count">2</span></button>
+    <button class="nav-item" data-view="trash" style="margin-top:14px"><svg><use href="#h-trash"/></svg> Trash</button>
+    <div class="foot"><span>Settings</span><span>Shortcuts</span></div>
+  </aside>
+
+  <section class="main">
+    <div class="top">
+      <label class="searchbox glass"><svg><use href="#h-search"/></svg><input id="q" placeholder="Search all boards and their content&hellip;"><kbd>&#8984;J</kbd></label>
+      <span class="spacer"></span>
+      <div class="view-toggle glass"><button class="on" title="Grid"><svg width="16" height="16"><use href="#h-grid"/></svg></button><button title="List"><svg width="16" height="16"><use href="#h-list"/></svg></button></div>
+      <button class="new-btn" id="new-board">+ New board</button>
+    </div>
+
+    <div class="content">
+      <div class="head-row"><h1 id="heading">Recent</h1><span class="sub" id="subhead">Boards you made with this app</span><span class="sort">Sorted by last opened &#9662;</span></div>
+
+      <div class="folders-row" id="folders-row">
+        <div class="folder-card glass" data-folder="Product"><svg><use href="#h-folder-fill"/></svg><div><div class="n">Product</div><div class="c">3 boards</div></div></div>
+        <div class="folder-card glass" data-folder="Clients"><svg><use href="#h-folder-fill"/></svg><div><div class="n">Clients</div><div class="c">2 boards</div></div></div>
+        <div class="folder-card glass" data-folder="Personal"><svg><use href="#h-folder-fill"/></svg><div><div class="n">Personal</div><div class="c">1 board</div></div></div>
+      </div>
+
+      <div class="section-title" id="boards-title">Boards</div>
+      <div class="grid" id="grid"></div>
+      <div class="no-results hidden" id="no-results">No boards match your search.</div>
+    </div>
+  </section>
+</div>
+
+<aside class="info glass hidden" id="info">
+  <div class="info-head"><h3>Board info</h3><button class="cbtn" id="info-close" title="Close"><svg><use href="#h-close"/></svg></button></div>
+  <div class="info-thumb"><svg><use id="info-thumb-use" href="#t-arch"/></svg></div>
+  <div class="bname" id="info-name">Infra architecture</div>
+  <dl>
+    <dt>Folder</dt><dd id="info-folder">Clients</dd>
+    <dt>Location</dt><dd class="loc" id="info-loc"></dd>
+    <dt>Path</dt><dd><div class="path" id="info-path"></div></dd>
+    <dt>Last edited</dt><dd id="info-when"></dd>
+    <dt>Created</dt><dd id="info-created"></dd>
+  </dl>
+  <div class="actions">
+    <button class="primary" id="info-open">Open</button>
+    <button id="save-as">Save as&hellip;</button>
+    <button>Move to folder&hellip;</button>
+    <button>Export&hellip;</button>
+  </div>
+  <div class="note" id="info-note">Save as&hellip; moves the board file to any folder, for example your NAS. The app keeps pointing at it and keeps its name, folder and thumbnail.</div>
+</aside>
+<div class="toast glass hidden" id="toast"></div>
+
+<script>
+(function () {
+  var boards = [
+    { id: "b1", name: "Product ideas", thumb: "t-ideas", folder: "Product", when: "Edited 12 min ago", created: "2 Dec 2026", loc: "library", href: "hifi-canvas.html", text: "discover research design build launch" },
+    { id: "b2", name: "Infra architecture", thumb: "t-arch", folder: "Clients", when: "Edited yesterday", created: "20 Nov 2026", loc: "nas", offline: true, text: "api gateway database queue" },
+    { id: "b3", name: "Mobile app wireframes", thumb: "t-wire", folder: "Product", when: "Edited yesterday", created: "28 Nov 2026", loc: "library", text: "dashboard phone" },
+    { id: "b4", name: "Signup flow", thumb: "t-flow", folder: "", when: "Edited 2 days ago", created: "1 Dec 2026", loc: "library", text: "signup email confirmed" },
+    { id: "b5", name: "Q1 roadmap mind map", thumb: "t-mind", folder: "Product", when: "Edited 4 days ago", created: "18 Nov 2026", loc: "nas", text: "roadmap goals" },
+    { id: "b6", name: "Workshop sketches", thumb: "t-draw", folder: "Personal", when: "Edited last week", created: "9 Nov 2026", loc: "library", text: "sketch" },
+    { id: "b7", name: "Customer journey", thumb: "t-journey", folder: "Clients", when: "Edited last week", created: "3 Nov 2026", loc: "library", text: "journey stages" },
+    { id: "b8", name: "Team retro", thumb: "t-retro", folder: "", when: "Edited 2 weeks ago", created: "30 Oct 2026", loc: "library", text: "retro went well" }
+  ];
+  var paths = {
+    library: "~/Library/Application Support/WhimsicalClone/library/",
+    nas: "/Volumes/NAS/Boards/"
+  };
+  function pathOf(b) { return paths[b.loc] + "<wbr>" + b.id + "-" + b.name.toLowerCase().replace(/[^a-z0-9]+/g, "-") + ".wcboard"; }
+
+  var state = { view: "recent", folder: null, q: "" };
+  var grid = document.getElementById("grid");
+  var $ = function (id) { return document.getElementById(id); };
+
+  function card(b) {
+    var el = document.createElement("div");
+    el.className = "board glass" + (b.offline ? " offline" : "");
+    el.dataset.id = b.id;
+    var badge = b.offline ? '<span class="badge warn"><svg><use href="#h-offline"/></svg>NAS offline</span>'
+      : b.loc === "nas" ? '<span class="badge"><svg><use href="#h-nas"/></svg>On NAS</span>' : "";
+    var off = b.offline ? '<div class="offline-msg"><div>Unavailable: the NAS is not connected.<br><button data-relink>Relink&hellip;</button></div></div>' : "";
+    el.innerHTML = '<div class="thumb"><svg class="preview"><use href="#' + b.thumb + '"/></svg>' + badge + off +
+      '<button class="more" data-info title="Board info"><svg width="16" height="16"><use href="#h-more"/></svg></button></div>' +
+      '<div class="meta"><span class="name"></span><span class="when">' + b.when.replace("Edited ", "") + '</span></div>' +
+      (b.folder ? '<div class="folder-tag"><svg><use href="#h-folder"/></svg>' + b.folder + '</div>' : "");
+    el.querySelector(".name").textContent = b.name;
+    el.addEventListener("click", function (e) {
+      if (e.target.closest("[data-info]")) { e.stopPropagation(); openInfo(b); return; }
+      if (e.target.closest("[data-relink]")) { e.stopPropagation(); toast("Relink\u2026 lets you point this board at its file again. Nothing is removed from your boards."); return; }
+      if (b.offline) { openInfo(b); return; }
+      location.href = b.href || "hifi-canvas.html";
+    });
+    el.addEventListener("contextmenu", function (e) { e.preventDefault(); openInfo(b); });
+    return el;
+  }
+
+  function render() {
+    var list = boards.slice();
+    var searching = state.q.trim().length > 0;
+    if (searching) { var q = state.q.trim().toLowerCase(); list = list.filter(function (b) { return (b.name + " " + b.text + " " + b.folder).toLowerCase().indexOf(q) >= 0; }); }
+    else if (state.view === "folder") list = list.filter(function (b) { return b.folder === state.folder; });
+    else if (state.view === "trash") list = [];
+    $("folders-row").classList.toggle("hidden", searching || state.view !== "recent");
+    $("heading").textContent = searching ? "Search results" : state.view === "folder" ? (state.folder || "No folder") : state.view === "all" ? "All boards" : state.view === "trash" ? "Trash" : "Recent";
+    $("subhead").textContent = searching ? list.length + " board" + (list.length === 1 ? "" : "s") + " found" : "Boards you made with this app";
+    $("boards-title").classList.toggle("hidden", searching || state.view !== "recent");
+    grid.innerHTML = "";
+    if (!searching && state.view !== "trash" && state.view !== "folder") {
+      var nt = document.createElement("div"); nt.className = "new-tile"; nt.innerHTML = '<div><div class="plus">+</div>New board<small>Saved in the app library</small></div>';
+      nt.addEventListener("click", function () { location.href = "hifi-canvas.html"; }); grid.appendChild(nt);
+    }
+    list.forEach(function (b) { grid.appendChild(card(b)); });
+    $("no-results").classList.toggle("hidden", !(searching && !list.length));
+    document.querySelectorAll(".side .nav-item").forEach(function (n) {
+      n.classList.toggle("active", !searching && n.dataset.view === state.view && (state.view !== "folder" || n.dataset.folder === state.folder));
+    });
+  }
+
+  var current = null;
+  function openInfo(b) {
+    current = b;
+    $("info-thumb-use").setAttribute("href", "#" + b.thumb);
+    $("info-name").textContent = b.name;
+    $("info-folder").textContent = b.folder || "No folder";
+    $("info-loc").innerHTML = b.offline ? '<svg width="14" height="14" style="color:#8a5a00"><use href="#h-offline"/></svg> NAS (offline)'
+      : b.loc === "nas" ? '<svg width="14" height="14"><use href="#h-nas"/></svg> NAS' : '<svg width="14" height="14"><use href="#h-lib"/></svg> App library (this Mac)';
+    $("info-path").innerHTML = pathOf(b);
+    $("info-when").textContent = b.when.replace("Edited ", "");
+    $("info-created").textContent = b.created;
+    $("info-note").textContent = b.offline
+      ? "This board is on your NAS, which is not connected right now. Reconnect it, or use Relink\u2026 if the file moved. The last thumbnail is kept."
+      : "Save as\u2026 moves the board file to any folder, for example your NAS. The app keeps pointing at it and keeps its name, folder and thumbnail.";
+    $("info").classList.remove("hidden");
+    document.querySelectorAll(".board").forEach(function (c) { c.classList.toggle("selected", c.dataset.id === b.id); });
+  }
+  function closeInfo() { $("info").classList.add("hidden"); document.querySelectorAll(".board").forEach(function (c) { c.classList.remove("selected"); }); }
+  $("info-close").addEventListener("click", closeInfo);
+  $("info-open").addEventListener("click", function () { if (current && !current.offline) location.href = "hifi-canvas.html"; else toast("Unavailable while the NAS is offline."); });
+  $("save-as").addEventListener("click", function () {
+    if (!current) return;
+    current.loc = current.loc === "library" ? "nas" : "library"; current.offline = false;
+    openInfo(current); render();
+    document.querySelectorAll(".board").forEach(function (c) { c.classList.toggle("selected", c.dataset.id === current.id); });
+    toast("Saved to " + (current.loc === "nas" ? "the NAS" : "the app library") + ". Name, folder and thumbnail kept.");
+  });
+
+  var toastTimer;
+  function toast(msg) { var t = $("toast"); t.textContent = msg; t.classList.remove("hidden"); clearTimeout(toastTimer); toastTimer = setTimeout(function () { t.classList.add("hidden"); }, 3200); }
+
+  document.querySelectorAll(".side .nav-item").forEach(function (n) {
+    n.addEventListener("click", function () { state.view = n.dataset.view; state.folder = n.dataset.folder || ""; state.q = ""; $("q").value = ""; closeInfo(); render(); });
+  });
+  document.querySelectorAll(".folder-card").forEach(function (f) {
+    f.addEventListener("click", function () { state.view = "folder"; state.folder = f.dataset.folder; render(); });
+  });
+  $("q").addEventListener("input", function () { state.q = $("q").value; render(); });
+  $("new-board").addEventListener("click", function () { location.href = "hifi-canvas.html"; });
+  document.addEventListener("keydown", function (e) {
+    if ((e.metaKey || e.ctrlKey) && (e.key === "j" || e.key === "k")) { e.preventDefault(); $("q").focus(); }
+    if (e.key === "Escape") { if ($("q").value) { $("q").value = ""; state.q = ""; render(); } else closeInfo(); }
+  });
+
+  var p = new URLSearchParams(location.search);
+  if (p.get("folder")) { state.view = "folder"; state.folder = p.get("folder"); }
+  if (p.get("q")) { state.q = p.get("q"); $("q").value = state.q; }
+  render();
+  if (p.get("info")) { var b = boards.filter(function (x) { return x.id === p.get("info"); })[0]; if (b) openInfo(b); }
+})();
+</script>
+</body>
+</html>

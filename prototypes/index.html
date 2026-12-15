@@ -28,19 +28,21 @@
   <p class="sub">Static HTML/CSS prototypes for review. Figma is dropped. Nothing here is app code. Open any screen by clicking its card.</p>
   <div class="cards">
     <a class="card" href="lofi-board-chrome.html"><div class="thumb"><iframe src="lofi-board-chrome.html" tabindex="-1"></iframe></div>
-      <div class="meta"><span class="tag">Low-fi</span><h2>1. Board chrome</h2><p>Window, title bar, optional board list sidebar, left toolbar, context bar, bottom-right zoom cluster. Toggle the sidebar.</p></div></a>
+      <div class="meta"><span class="tag">Low-fi</span><h2>1. Board chrome</h2><p>Window, title bar, back to Home, left toolbar, context bar, bottom-right zoom cluster.</p></div></a>
     <a class="card" href="lofi-toolbar.html"><div class="thumb"><iframe src="lofi-toolbar.html" tabindex="-1"></iframe></div>
       <div class="meta"><span class="tag">Low-fi</span><h2>2. Toolbar and tools</h2><p>Left toolbar per mode (Diagram, Wireframe, Drawing), tool options flyout, All tools menu, icon picker.</p></div></a>
     <a class="card" href="lofi-mode-switcher.html"><div class="thumb"><iframe src="lofi-mode-switcher.html" tabindex="-1"></iframe></div>
-      <div class="meta"><span class="tag">Low-fi</span><h2>3. Mode switcher and new board</h2><p>New-board "Start with" choice and switching modes on an existing board. Compares with how Whimsical does it.</p></div></a>
+      <div class="meta"><span class="tag">Low-fi</span><h2>3. Mode switcher and new board</h2><p>New board as a plain empty board (no "Start with", as decided) and switching modes on an existing board.</p></div></a>
     <a class="card" href="hifi-canvas.html"><div class="thumb"><iframe src="hifi-canvas.html" tabindex="-1"></iframe></div>
-      <div class="meta"><span class="tag">Higher-fi</span><h2>4. Canvas: wireframe + mind map</h2><p>Whimsical look and feel (colours, dot grid, selection, context bar) with a light Liquid Glass touch on the chrome. Dark or light glass.</p></div></a>
+      <div class="meta"><span class="tag">Higher-fi</span><h2>4. Canvas: wireframe + mind map</h2><p>Whimsical look and feel (colours, dot grid, selection, context bar) with light Liquid Glass chrome by default. Drawing is its own mode (H, exit with Q/Esc) and the icon from X follows the cursor until click.</p></div></a>
+    <a class="card" href="home.html"><div class="thumb"><iframe src="home.html" tabindex="-1"></iframe></div>
+      <div class="meta"><span class="tag">Higher-fi</span><h2>5. Home: recent boards and folders</h2><p>Whimsical-style home: recent boards with thumbnails, folders inside the app, global search, New board. A board on the NAS shown offline with Relink. Board info panel with the path and Save as&hellip;</p></div></a>
   </div>
   <div class="notes">
     <h2>How to open</h2>
-    <p>Download or clone the branch <code>phase0/prototypes</code>, then double-click <code>prototypes/index.html</code>. No server, no build step, works offline. The research spec is in issue #2.</p>
+    <p>Download or clone the branch <code>phase0/prototypes</code>, then double-click <code>prototypes/index.html</code>. No server, no build step, works offline. The research spec is in issue #2. Updated 15 Dec 2026 with Anthony's decisions (light glass, drawing as its own mode, icon follows the cursor, Whimsical-style home).</p>
     <h2>Shortcuts used in the prototypes</h2>
-    <p>Click a tool or press its key: <span class="kbd">W</span> wireframe mode, <span class="kbd">Q</span> leave wireframe mode, <span class="kbd">H</span> drawing, <span class="kbd">X</span> icon picker, <span class="kbd">/</span> All tools, <span class="kbd">Esc</span> close panels.</p>
+    <p>Click a tool or press its key: <span class="kbd">W</span> wireframe mode, <span class="kbd">Q</span> leave wireframe mode, <span class="kbd">H</span> drawing mode, <span class="kbd">Q</span> / <span class="kbd">Esc</span> leave drawing mode, <span class="kbd">X</span> icon picker, <span class="kbd">/</span> All tools, <span class="kbd">Esc</span> close panels.</p>
   </div>
 </main>
 </body>

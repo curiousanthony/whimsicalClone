@@ -128,3 +128,31 @@ body.light-glass .style-toggle button { background: rgba(41,56,69,.07); }
 body.light-glass .legend kbd { background: rgba(41,56,69,.08); }
 
 .mode-off { display: none !important; }
+
+/* Drawing mode (its own mode: H enters, Q/Esc exit) */
+.draw-options { left: 78px; top: 50%; transform: translateY(-50%); width: 196px; }
+.pen-row { display: flex; gap: 8px; margin: 4px 0 12px; }
+.pen { width: 44px; height: 30px; border-radius: 9px; background: rgba(41,56,69,.06); position: relative; }
+.pen::after { content: ""; position: absolute; left: 9px; right: 9px; top: 50%; border-radius: 4px; transform: translateY(-50%) rotate(-18deg); background: #293845; }
+.pen.marker::after { height: 4px; } .pen.thin::after { height: 2px; }
+.pen.high::after { height: 10px; background: #e8b931; opacity: .7; }
+.pen.marker { box-shadow: inset 0 0 0 2px var(--accent); }
+.colors { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; justify-items: center; }
+.colors i { width: 24px; height: 24px; border-radius: 50%; display: block; box-shadow: inset 0 0 0 1px rgba(0,0,0,.08); }
+.colors i.on { box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--accent); }
+.detect { display: flex; align-items: center; gap: 6px; margin-top: 12px; font-size: 13px; }
+.exit-hint { margin-top: 10px; font-size: 12px; opacity: .65; }
+.mode-pill { position: absolute; top: 60px; left: 50%; transform: translateX(-50%); padding: 7px 14px; border-radius: 999px; font-size: 13px; z-index: 6; }
+.mode-pill kbd, .draw-options kbd, .legend kbd, .place-hint kbd { font-family: inherit; padding: 0 5px; border-radius: 5px; background: rgba(41,56,69,.08); }
+body:not(.light-glass) .mode-pill kbd { background: rgba(255,255,255,.14); }
+body[data-mode="drawing"] .canvas { cursor: crosshair; }
+
+/* Icon placement: follows the cursor until click */
+#icon-ghost { position: fixed; left: 0; top: 0; z-index: 30; pointer-events: none; color: var(--accent); }
+#icon-ghost svg { width: 40px; height: 40px; transform: translate(-50%, -50%); filter: drop-shadow(0 4px 8px rgba(123,79,224,.35)); }
+#icon-ghost .ghost-label { position: absolute; left: 22px; top: 14px; white-space: nowrap; font-size: 12px; background: #1f2b36; color: #fff; padding: 4px 8px; border-radius: 7px; }
+body.placing, body.placing .canvas, body.placing .wf-frame, body.placing .mm { cursor: none; }
+.placed-icon { position: absolute; z-index: 3; color: #e2803a; }
+.placed-icon svg { width: 40px; height: 40px; transform: translate(-50%, -50%); }
+#place-hint { left: 50%; bottom: 64px; transform: translateX(-50%); font-size: 13px; padding: 10px 14px; }
+.titlebar a.tb-btn { color: inherit; }
