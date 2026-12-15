@@ -63,6 +63,8 @@
   }
 
   onMount(() => {
+    const r0 = host.getBoundingClientRect();
+    editor.setViewport(r0.width, r0.height);
     const ro = new ResizeObserver(() => {
       const r = host.getBoundingClientRect();
       editor.setViewport(r.width, r.height);
