@@ -1,12 +1,213 @@
 <script lang="ts">
+  import { onMount } from "svelte";
   import HomeScreen from "./components/HomeScreen.svelte";
   import BoardView from "./components/BoardView.svelte";
+  import BoardInfo from "./components/BoardInfo.svelte";
+  import { isTauri } from "./lib/platform";
+  import { Editor } from "./lib/canvas/editor";
+  import { Scene } from "./lib/canvas/scene";
+  import { Library, describeProblem, type BoardEntry } from "./lib/storage/library";
+  import { BoardSession } from "./lib/storage/session";
+  import { TauriFs } from "./lib/storage/tauriFs";
+  import { WebFs } from "./lib/storage/memoryFs";
+  import { PromptDialogs, TauriDialogs, type Dialogs } from "./lib/storage/dialogs";
+  import { renderThumbnail } from "./lib/storage/thumbnail";
+  import { safeFileName } from "./lib/storage/fs";
+  import type { HomeActions } from "./lib/actions";
 
-  let screen = $state<"home" | "board">("home");
+  interface OpenBoard {
+    entry: BoardEntry;
+    editor: Editor;
+    session: BoardSession;
+    notice: string;
+  }
+
+  let lib = $state<Library | null>(null);
+  let libVersion = $state(0);
+  let sessionVersion = $state(0);
+  let open = $state<OpenBoard | null>(null);
+  let infoOpen = $state(false);
+  let toast = $state("");
+  let dialogs: Dialogs = new PromptDialogs();
+  let toastTimer: ReturnType<typeof setTimeout> | undefined;
+
+  function say(msg: string) {
+    toast = msg;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => (toast = ""), 4000);
+  }
+
+  onMount(() => {
+    let unsubLib = () => {};
+    let unlisten: (() => void) | undefined;
+    void (async () => {
+      const tauri = isTauri();
+      const fs = tauri ? new TauriFs() : await WebFs.open();
+      if (tauri) dialogs = new TauriDialogs();
+      else window.__wcfs = fs as WebFs;
+      const l = await Library.open(fs);
+      unsubLib = l.subscribe(() => libVersion++);
+      lib = l;
+      window.__wclib = l;
+      void l.refreshStatus();
+      if (tauri) {
+        const { getCurrentWindow } = await import("@tauri-apps/api/window");
+        // flush the open board before the window closes (⌘Q / red button)
+        unlisten = await getCurrentWindow().onCloseRequested(async () => {
+          if (open) await open.session.close();
+        });
+      }
+    })();
+    const onFocus = () => lib && !open && void lib.refreshStatus();
+    window.addEventListener("focus", onFocus);
+    return () => {
+      unsubLib();
+      unlisten?.();
+      window.removeEventListener("focus", onFocus);
+    };
+  });
+
+  async function openBoard(id: string) {
+    if (!lib) return;
+    try {
+      const loaded = await lib.loadBoard(id);
+      const scene = new Scene(loaded.scene);
+      const editor = new Editor(scene);
+      const session = new BoardSession(lib, id, scene, { render: renderThumbnail });
+      session.subscribe(() => sessionVersion++);
+      let notice = "";
+      if (loaded.fromBackup) {
+        notice =
+          loaded.problem === "damaged"
+            ? "The board file was damaged; opened the last good local copy. It will be saved back."
+            : `Opened the local copy: ${describeProblem(loaded.problem)}. Your edits are kept and saved when it's back.`;
+        if (loaded.problem === "damaged") void session.save();
+      }
+      open = { entry: loaded.entry, editor, session, notice };
+    } catch (e) {
+      say(e instanceof Error ? e.message : String(e));
+    }
+  }
+
+  async function goHome() {
+    if (!open) return;
+    const o = open;
+    open = null;
+    infoOpen = false;
+    await o.session.close();
+    void lib?.refreshStatus();
+  }
+
+  async function sceneFor(id: string) {
+    if (open && open.entry.id === id) return open.editor.scene.toJSON();
+    return (await lib!.loadBoard(id, { touch: false })).scene;
+  }
+
+  const actions: HomeActions = {
+    open: (id) => void openBoard(id),
+    newBoard: async (folderId) => {
+      if (!lib) return;
+      const e = await lib.createBoard({ folderId });
+      await openBoard(e.id);
+    },
+    saveAs: async (id) => {
+      const e = lib?.get(id);
+      if (!lib || !e) return;
+      const path = await dialogs.saveBoardPath(safeFileName(e.name), "Save board as");
+      if (!path) return;
+      try {
+        if (open?.entry.id === id) await open.session.save().catch(() => {});
+        await lib.saveAs(id, path, await sceneFor(id));
+        say(`Saved to ${path}`);
+      } catch (err) {
+        say(`Couldn't save there: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    },
+    exportBoard: async (id) => {
+      const e = lib?.get(id);
+      if (!lib || !e) return;
+      const path = await dialogs.saveBoardPath(safeFileName(e.name), "Export board");
+      if (!path) return;
+      try {
+        await lib.exportBoard(id, path, await sceneFor(id));
+        say(`Exported to ${path}`);
+      } catch (err) {
+        say(`Export failed: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    },
+    relink: async (id) => {
+      if (!lib) return;
+      const path = await dialogs.openBoardPath("Find the board file");
+      if (!path) return;
+      try {
+        await lib.relink(id, path);
+        say("Board relinked");
+      } catch (err) {
+        say(`Couldn't relink: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    },
+    importBoard: async (folderId) => {
+      if (!lib) return;
+      const path = await dialogs.openBoardPath("Import a board file");
+      if (!path) return;
+      try {
+        const e = await lib.importBoard(path, folderId);
+        say(`Imported “${e.name}”`);
+      } catch (err) {
+        say(`Import failed: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    },
+  };
+
+  const boardTitle = $derived((void libVersion, open?.entry.name ?? ""));
+  const saveStatus = $derived((void sessionVersion, open?.session.statusText ?? ""));
+  const offline = $derived((void sessionVersion, open?.session.state === "offline"));
 </script>
 
-{#if screen === "home"}
-  <HomeScreen onNewBoard={() => (screen = "board")} />
-{:else}
-  <BoardView onHome={() => (screen = "home")} />
+{#if lib}
+  {#if open}
+    {#key open.entry.id}
+      <BoardView
+        editor={open.editor}
+        title={boardTitle}
+        status={saveStatus}
+        {offline}
+        notice={open.notice}
+        onHome={goHome}
+        onRename={(n) => open && lib?.rename(open.entry.id, n)}
+        onInfo={() => (infoOpen = true)}
+        onSaveAs={() => open && actions.saveAs(open.entry.id)}
+        onExport={() => open && actions.exportBoard(open.entry.id)}
+      />
+    {/key}
+    {#if infoOpen}
+      <BoardInfo
+        {lib}
+        entry={open.entry}
+        version={libVersion}
+        onClose={() => (infoOpen = false)}
+        onSaveAs={() => open && actions.saveAs(open.entry.id)}
+        onExport={() => open && actions.exportBoard(open.entry.id)}
+        onRelink={() => open && actions.relink(open.entry.id)}
+      />
+    {/if}
+  {:else}
+    <HomeScreen {lib} version={libVersion} {actions} />
+  {/if}
 {/if}
+
+{#if toast}<div class="toast glass" role="status">{toast}</div>{/if}
+
+<style>
+  .toast {
+    position: fixed;
+    bottom: 18px;
+    left: 50%;
+    transform: translateX(-50%);
+    padding: 9px 16px;
+    border-radius: 12px;
+    font-size: 13px;
+    z-index: 100;
+    background: var(--glass-strong);
+  }
+</style>

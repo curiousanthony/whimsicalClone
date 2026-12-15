@@ -79,3 +79,56 @@ Keyboard (Phase 2):
 - **Tools:** R rectangle, S shapes panel, E components panel (wireframe).
 - **Modes:** W wireframe, H drawing, Q / Esc leave the current mode.
 - Hold `` ` `` (backtick) while dragging to move freely instead of snapping to the 12 px grid.
+
+## Files, library and Home screen (Phase 3)
+
+**Where boards live (macOS):** `~/Library/Application Support/com.curiousanthony.whimsicalclone/`
+
+| Path | What |
+|---|---|
+| `library/<id>.wcboard` | New boards (the default location). |
+| `index.json` (+ `index.json.bak`) | The app index: one entry per board (id, name, in-app folder, file path, thumbnail, content hash, created / modified / opened dates, trash state) plus the in-app folders. |
+| `backups/<id>.wcboard` | Local backup of the last saved version of **every** board, including boards saved on a NAS. |
+| `thumbnails/<id>.png` | Cached home-screen thumbnails. |
+
+**Save as…** writes the board to any folder (for example a NAS share), then points the index at the new file. Id, name, in-app folder, thumbnail and dates are kept, and the old file is removed. **Export…** writes a copy and leaves the board where it is. **Import…** adds a copy of a `.wcboard` file to the library.
+
+**Safe saves.** Every save is atomic, done in Rust in `src-tauri/src/fsops.rs`:
+1. Write to a temporary file in the same folder.
+2. `fsync` the temporary file.
+3. Rename it over the board, then `fsync` the folder.
+
+The local backup is written first, then the real file. A crash, a kill or a NAS disconnect in the middle of a save therefore leaves the previous valid file, and leftover temp files are cleaned up at the next launch. This is tested in both Rust (`cargo test`) and TypeScript (`tests/library.test.ts`).
+
+**Offline or missing files.** A board whose location can't be reached keeps its card, dimmed, with **Unavailable: NAS offline** or **File not found**, plus **Retry** and **Relink…** buttons. Reachability checks run on a helper thread with a 3-second timeout, so a hung NAS never freezes the app. Opening such a board uses the local backup. Autosave then shows **Not saved: location unavailable** and retries every 5 seconds until the NAS is back.
+
+**Autosave and thumbnails.** Changes autosave 0.5 seconds after the last edit, and again when you leave the board or close the window. Thumbnails are rendered in the background, 2.5 seconds after a save and when you leave the board, **only when the content hash changed**.
+
+**Home screen** (opens on launch):
+- **Navigation:** Recent, All boards, in-app folders (create, double-click to rename, delete), No folder, Trash.
+- **Search:** global search on names and on the text inside boards (⌘J, ⌘⇧F or ⌘F). It takes under 1 ms for 500 boards.
+- **Board cards:** each card has a menu with Open, Rename, Move to folder, Board info (shows the path), Save as…, Export…, Duplicate and Move to Trash. You can also drag a card onto a folder.
+- **Shortcut:** ⌘N creates a new board.
+
+### Board file format (`.wcboard`, version 1)
+
+The file is pretty-printed UTF-8 JSON, documented in `src/lib/storage/format.ts`:
+
+```json
+{
+ "format": "whimsical-clone/board",
+ "version": 1,
+ "id": "b3r3xmngiptn3",
+ "name": "Product ideas",
+ "createdAt": "2026-12-15T14:00:00.000Z",
+ "modifiedAt": "2026-12-15T14:05:00.000Z",
+ "elements": [
+  { "id": "e…", "type": "rect", "x": 0, "y": 0, "w": 160, "h": 96, "rotation": 0, "groupIds": [], "locked": false,
+    "radius": 4, "text": "", "style": { "fill": "#ffffff", "stroke": "#293845", "strokeStyle": "solid", "strokeWidth": 1.5, "opacity": 1 } }
+ ]
+}
+```
+
+`elements` are listed back to front. Coordinates are canvas units (1 unit = 1 px at 100 % zoom). A future format bumps `version` and adds a migration in `parseBoard`.
+
+The browser build (`pnpm dev`, Playwright) uses the same code with an in-browser file store (IndexedDB), and it asks for file paths with a prompt instead of the native save panel.
