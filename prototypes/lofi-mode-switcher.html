@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Low-fi 3: Mode switcher and new board</title>
+<link rel="stylesheet" href="lofi.css">
+<style>
+  .steps { position: absolute; left: 40px; top: 30px; right: 40px; display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+  .step { position: relative; background: #fff; border: 1.5px solid #777; border-radius: 8px; padding: 14px; min-height: 300px; }
+  .step h2 { font-size: 14px; margin: 0 0 10px; }
+  .choice { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+  .choice button { border: 1.5px solid #888; border-radius: 6px; background: #fafafa; padding: 12px 6px; text-align: center; }
+  .choice button.active { border-color: #222; background: #ddd; font-weight: 700; }
+  .choice .ic { display: block; height: 44px; margin-bottom: 6px; border: 1px dashed #999; border-radius: 4px; background: #eee; }
+  .mini { position: relative; height: 190px; border: 1px solid #bbb; border-radius: 6px; background: #f4f4f4; background-image: radial-gradient(#d0d0d0 1px, transparent 1px); background-size: 16px 16px; margin-top: 10px; overflow: hidden; }
+  .mini .tb { position: absolute; left: 8px; top: 8px; bottom: 8px; width: 30px; border: 1.5px solid #777; border-radius: 6px; background: #fff; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 4px 0; }
+  .mini .tb i { width: 20px; height: 20px; border: 1px solid #888; border-radius: 4px; display: block; font-style: normal; font-size: 8px; text-align: center; line-height: 19px; }
+  .mini .tb i.on { background: #bbb; border-color: #222; }
+  .seg { display: inline-flex; border: 1.5px solid #777; border-radius: 6px; overflow: hidden; }
+  .seg button { border: 0; background: #fff; padding: 5px 12px; border-right: 1px solid #aaa; }
+  .seg button:last-child { border-right: 0; }
+  .seg button.active { background: #ccc; font-weight: 700; }
+  .fact { font-size: 12.5px; line-height: 1.45; color: #444; }
+</style>
+</head>
+<body data-mode="diagram">
+<div class="page-head"><h1>Low-fi 3 · Mode switcher and new board</h1>
+<nav><a href="index.html">Index</a><a href="lofi-board-chrome.html">1 Board chrome</a><a href="lofi-toolbar.html">2 Toolbar</a><a href="lofi-mode-switcher.html" class="current">3 Mode switcher</a><a href="hifi-canvas.html">4 Canvas (hi-fi)</a><a href="home.html">5 Home</a></nav></div>
+<div class="stage">
+  <div class="steps">
+    <div class="step">
+      <h2>A. Creating a board: plain empty board (decided: no "Start with")</h2>
+      <div class="mini" style="height:150px"><div class="tb"><i>D</i><i>W</i><i>H</i></div><div style="position:absolute;left:52px;top:14px;font-size:12px">Empty canvas in diagramming mode. Press M for a mind map, W for wireframe mode, H for drawing mode.</div></div>
+      <p class="fact" id="start-note" style="margin-top:12px">Anthony decided: exactly like Whimsical. New board opens directly, no mode pick.</p>
+      <div class="callout" style="position:static;margin-top:10px"><b>Whimsical today</b>New files are plain boards; there is no mode choice at creation. Everything lives on one canvas, and wireframe is a toolbar mode (W).</div>
+    </div>
+
+    <div class="step">
+      <h2>B. Switching on an existing board</h2>
+      <div class="seg">
+        <button class="wf" data-mode-btn="diagram">Diagram</button>
+        <button class="wf" data-mode-btn="wireframe">Wireframe <span class="kbd">W</span></button>
+        <button class="wf" data-mode-btn="drawing">Drawing <span class="kbd">H</span></button>
+      </div>
+      <div class="mini">
+        <div class="tb">
+          <i data-mode-btn="diagram">D</i><i data-mode-btn="wireframe">W</i>
+        </div>
+        <div data-show-mode="diagram" style="position:absolute;left:52px;top:14px;font-size:12px">Toolbar: Shapes (S) · Mind map (M) · Sticky note (N) · Connector · Text · Icon (X) · Draw · Section</div>
+        <div data-show-mode="wireframe" style="position:absolute;left:52px;top:14px;font-size:12px">Toolbar: Frames (F) · Components (E) · Sticky note (N) · Connector · Text · Icon (X) · Draw · Section<br>Dot grid hidden, 1 px snapping. Press Q to leave.</div>
+        <div data-show-mode="drawing" style="position:absolute;left:52px;top:14px;font-size:12px">Drawing mode (own mode, decided): the toolbar swaps to Marker (H) · Highlighter (⇧H) · Eraser (E) · Selector (S), colours, Detect shapes. Q or Esc leaves drawing mode.</div>
+        <div class="node" style="left:70px;top:90px;width:110px;height:44px">Diagram shape</div>
+        <div class="node" style="left:220px;top:90px;width:90px;height:44px;border-radius:4px">Mind map</div>
+        <div class="node" style="left:340px;top:80px;width:120px;height:64px;border-style:dashed">Wireframe frame</div>
+        <div style="position:absolute;left:70px;top:150px;font-size:11px;color:#555">Objects of every kind stay on the same canvas when the mode changes.</div>
+      </div>
+      <p class="fact" style="margin-top:10px">Switching only changes the toolbar and the letter-key map. Nothing is converted or hidden.</p>
+    </div>
+
+    <div class="step" style="grid-column: 1 / -1; min-height: 0">
+      <h2>C. Decision (Anthony, 15 Dec 2026)</h2>
+      <table style="border-collapse:collapse;width:100%;font-size:12.5px">
+        <tr><th style="text-align:left;border-bottom:1px solid #aaa;padding:4px">Option</th><th style="text-align:left;border-bottom:1px solid #aaa;padding:4px">How it behaves</th><th style="text-align:left;border-bottom:1px solid #aaa;padding:4px">Closeness to Whimsical</th></tr>
+        <tr><td style="padding:4px">1. Whimsical as-is</td><td style="padding:4px"><b>Chosen for modes:</b> plain new board, one mixed canvas. Difference: drawing is its own mode (H enters, Q/Esc exit), not a tool.</td><td style="padding:4px">Identical</td></tr>
+        <tr><td style="padding:4px">2. Start-with + mixed canvas (not chosen)</td><td style="padding:4px">New board asks Diagram / Mind map / Wireframe / Drawing, sets the first tool; modes stay mixable</td><td style="padding:4px">Same canvas, small addition</td></tr>
+        <tr><td style="padding:4px">3. Separate board types</td><td style="padding:4px">A board has one fixed type; no mixing</td><td style="padding:4px">Different from Whimsical</td></tr>
+      </table>
+    </div>
+  </div>
+</div>
+<script src="proto.js"></script>
+<script>
+  const notes = {
+    diagram: "Opens an empty canvas in diagramming mode, ready for shapes (R, O, D…).",
+    mindmap: "Opens in diagramming mode with a root mind map node already placed and in text edit (same as pressing M).",
+    wireframe: "Opens in wireframe mode (same as pressing W), ready for frames (F).",
+    drawing: "Opens with the freehand marker active (same as pressing H)."
+  };
+  document.querySelectorAll("[data-start]").forEach(b => b.addEventListener("click", () => {
+    document.querySelectorAll("[data-start]").forEach(x => x.classList.remove("active"));
+    b.classList.add("active");
+    document.getElementById("start-note").textContent = notes[b.dataset.start];
+  }));
+  document.getElementById("start-note").textContent = notes.diagram;
+  // reflect mode on mini toolbar
+  new MutationObserver(() => {
+    const m = document.body.dataset.mode;
+    document.querySelectorAll(".mini .tb i").forEach(i => i.classList.toggle("on", (i.textContent === "W") === (m === "wireframe")));
+  }).observe(document.body, { attributes: true });
+</script>
+</body>
+</html>

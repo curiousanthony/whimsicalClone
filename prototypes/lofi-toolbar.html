@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Low-fi 2: Toolbar and tools</title>
+<link rel="stylesheet" href="lofi.css">
+</head>
+<body data-mode="diagram">
+<div class="page-head"><h1>Low-fi 2 · Toolbar and tools</h1>
+<nav><a href="index.html">Index</a><a href="lofi-board-chrome.html">1 Board chrome</a><a href="lofi-toolbar.html" class="current">2 Toolbar</a><a href="lofi-mode-switcher.html">3 Mode switcher</a><a href="hifi-canvas.html">4 Canvas (hi-fi)</a><a href="home.html">5 Home</a></nav></div>
+<div class="stage">
+  <div class="box titlebar"><div class="traffic"><i></i><i></i><i></i></div><span>Untitled board ▾</span>
+    <span style="margin-left:auto">Current mode: <b data-mode-label>Diagram</b></span></div>
+
+  <div class="box toolbar">
+    <div class="modes">
+      <div class="tool" data-mode-btn="diagram" title="Diagramming">Diag</div>
+      <div class="tool" data-mode-btn="wireframe" title="Wireframe (W)">Wire</div>
+      <div class="tool" data-mode-btn="drawing" title="Drawing mode (H)">Draw</div>
+    </div>
+    <hr>
+    <div data-show-mode="diagram" style="display:contents">
+      <div class="tool" data-tool data-opens="shapes-flyout">Shapes<br><span class="kbd">S</span></div>
+      <div class="tool" data-tool>Mind<br><span class="kbd">M</span></div>
+      <div class="tool" data-tool>Note<br><span class="kbd">N</span></div>
+    </div>
+    <div data-show-mode="wireframe" style="display:contents">
+      <div class="tool" data-tool data-opens="frames-flyout">Frames<br><span class="kbd">F</span></div>
+      <div class="tool" data-tool data-opens="comp-flyout">Compo<br><span class="kbd">E</span></div>
+      <div class="tool" data-tool>Note<br><span class="kbd">N</span></div>
+    </div>
+    <div data-show-mode="drawing" style="display:contents">
+      <div class="tool" data-tool data-draw-tool="h">Marker<br><span class="kbd">H</span></div>
+      <div class="tool" data-tool>Highl.<br><span class="kbd">⇧H</span></div>
+      <div class="tool" data-tool data-draw-tool="e">Eraser<br><span class="kbd">E</span></div>
+    </div>
+    <hr>
+    <div class="tool" data-tool>Conn<br><span class="kbd">C</span></div>
+    <div class="tool" data-tool>Text<br><span class="kbd">T</span></div>
+    <div class="tool" data-tool data-opens="icon-picker">Icon<br><span class="kbd">X</span></div>
+    <div class="tool" data-tool data-mode-btn="drawing">Draw<br><span class="kbd">H</span></div>
+    <div class="tool" data-tool>Sect<br><span class="kbd">.</span></div>
+    <hr>
+    <div class="tool" data-toggle="all-tools">＋<br><span class="kbd">/</span></div>
+  </div>
+
+  <div class="panel hidden" id="shapes-flyout" style="left:74px;top:110px;width:230px">
+    <div class="lbl">Diagram shapes</div>
+    <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:8px">
+      <div class="tool ph" style="height:40px;display:grid;place-items:center">▭ R</div><div class="tool ph" style="height:40px;display:grid;place-items:center">▢ U</div>
+      <div class="tool ph" style="height:40px;display:grid;place-items:center">◯ O</div><div class="tool ph" style="height:40px;display:grid;place-items:center">◇ D</div>
+      <div class="tool ph" style="height:40px;display:grid;place-items:center">△ G</div><div class="tool ph" style="height:40px;display:grid;place-items:center">⬡ H</div>
+      <div class="tool ph" style="height:40px;display:grid;place-items:center">⌭ Y</div><div class="tool ph" style="height:40px;display:grid;place-items:center">☁ J</div>
+    </div>
+  </div>
+  <div class="panel hidden" id="frames-flyout" style="left:74px;top:110px;width:230px">
+    <div class="lbl">Frames (F)</div>
+    <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:8px">
+      <div class="ph" style="height:44px;display:grid;place-items:center">Desktop</div><div class="ph" style="height:44px;display:grid;place-items:center">Tablet</div><div class="ph" style="height:44px;display:grid;place-items:center">Phone</div>
+    </div>
+  </div>
+  <div class="panel hidden" id="comp-flyout" style="left:74px;top:160px;width:230px">
+    <div class="lbl">Components (E)</div>
+    <div style="line-height:1.9;margin-top:6px">Button <span class="kbd">B</span> · Input <span class="kbd">P</span><br>Rectangle <span class="kbd">R</span> · Circle <span class="kbd">O</span><br>Image <span class="kbd">G</span> · Avatar <span class="kbd">V</span><br>Annotation <span class="kbd">A</span> · Line <span class="kbd">L</span></div>
+  </div>
+
+  <div class="panel" id="draw-options" data-show-mode="drawing" style="left:74px;top:110px;width:200px">
+    <div class="lbl">Freehand options</div>
+    <div style="display:flex;gap:6px;margin:8px 0"><div class="ph" style="width:34px;height:30px"></div><div class="ph" style="width:34px;height:30px"></div><div class="ph" style="width:34px;height:30px"></div><div class="ph" style="width:34px;height:30px"></div></div>
+    <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px"><div class="ph" style="height:24px;border-radius:50%"></div><div class="ph" style="height:24px;border-radius:50%"></div><div class="ph" style="height:24px;border-radius:50%"></div><div class="ph" style="height:24px;border-radius:50%"></div><div class="ph" style="height:24px;border-radius:50%"></div><div class="ph" style="height:24px;border-radius:50%"></div><div class="ph" style="height:24px;border-radius:50%"></div><div class="ph" style="height:24px;border-radius:50%"></div></div>
+    <label style="display:block;margin-top:8px"><input type="checkbox"> Detect shapes</label>
+  </div>
+
+  <div class="panel icon-picker hidden" id="icon-picker" style="left:74px;top:280px;width:280px">
+    <div style="display:flex;justify-content:space-between"><span class="lbl">Icon picker (X)</span><button class="wf" data-close="icon-picker" style="border:0;background:none">×</button></div>
+    <input id="icon-search" placeholder="Search icons…" style="width:100%;margin:8px 0;padding:5px;border:1px solid #999;border-radius:4px">
+    <div style="display:grid;grid-template-columns:repeat(6,1fr);gap:6px">
+      <div class="ph" data-icon-name="star" style="height:30px"></div><div class="ph" data-icon-name="heart" style="height:30px"></div><div class="ph" data-icon-name="user" style="height:30px"></div>
+      <div class="ph" data-icon-name="cloud" style="height:30px"></div><div class="ph" data-icon-name="home" style="height:30px"></div><div class="ph" data-icon-name="settings" style="height:30px"></div>
+      <div class="ph" data-icon-name="check" style="height:30px"></div><div class="ph" data-icon-name="calendar" style="height:30px"></div><div class="ph" data-icon-name="mail" style="height:30px"></div>
+      <div class="ph" data-icon-name="search" style="height:30px"></div><div class="ph" data-icon-name="lock" style="height:30px"></div><div class="ph" data-icon-name="bell" style="height:30px"></div>
+    </div>
+  </div>
+
+  <div class="panel hidden" id="all-tools" style="left:74px;bottom:24px;width:250px">
+    <div style="display:flex;justify-content:space-between"><span class="lbl">All tools (/)</span><button class="wf" data-close="all-tools" style="border:0;background:none">×</button></div>
+    <div class="ph" style="height:24px;margin:8px 0"></div>
+    <div style="line-height:1.9">Every object and action, searchable.</div>
+  </div>
+
+  <div class="node" style="left:520px;top:200px;width:520px;height:300px;border:1.5px dashed #999;background:rgba(255,255,255,.5);align-content:start;padding:12px">
+    <div class="lbl">Key map changes with the mode</div>
+    <table style="border-collapse:collapse;margin-top:8px;font-size:12.5px;width:100%">
+      <tr><th style="text-align:left;border-bottom:1px solid #aaa">Key</th><th style="text-align:left;border-bottom:1px solid #aaa">Diagram</th><th style="text-align:left;border-bottom:1px solid #aaa">Wireframe</th><th style="text-align:left;border-bottom:1px solid #aaa">Drawing</th></tr>
+      <tr><td>A</td><td>Trapezoid</td><td>Annotation</td><td>–</td></tr>
+      <tr><td>B</td><td>Bracket</td><td>Button</td><td>–</td></tr>
+      <tr><td>D</td><td>Diamond</td><td>Line</td><td>–</td></tr>
+      <tr><td>E</td><td>Table</td><td>Component</td><td>Eraser</td></tr>
+      <tr><td>G</td><td>Triangle</td><td>Image</td><td>Selector</td></tr>
+      <tr><td>Q</td><td>Hide quick add</td><td>Exit wireframe mode</td><td>Exit drawing mode</td></tr>
+    <tr><td>H</td><td>Enters drawing mode</td><td>Drawing mode</td><td>Marker</td></tr>
+    </table>
+  </div>
+
+  <div class="callout" style="right:20px;top:64px"><b>Try it</b>Click the mode icons, or press <span class="kbd">W</span> / <span class="kbd">Q</span> / <span class="kbd">H</span>. Click Shapes, Frames, Components or Icon, or press <span class="kbd">X</span>.</div>
+  <div class="callout" style="left:80px;top:600px;max-width:300px"><b>Proposal</b>Keep Whimsical's left toolbar. Drop Cards mode, AI, Templates and Links. <b>Decided:</b> drawing is its own mode. H enters, Q or Esc exits, and the toolbar swaps to Marker, Highlighter, Eraser, Selector.</div>
+</div>
+<script src="proto.js"></script>
+</body>
+</html>
