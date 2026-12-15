@@ -43,6 +43,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
@@ -51,7 +53,9 @@ jobs:
 
   macos:
     name: macOS · pnpm tauri build
-    runs-on: macos-latest
+    # Apple-silicon hosted runners were repeatedly not acquired (capacity), so build a
+    # universal binary on the Intel runner. The .app runs natively on both CPUs.
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -64,10 +68,10 @@ jobs:
         with:
           workspaces: src-tauri
       - run: pnpm install --frozen-lockfile
-      - run: pnpm tauri build --bundles app
+      - run: pnpm tauri build --bundles app --target universal-apple-darwin
       - name: Package the .app
         run: |
-          cd "src-tauri/target/release/bundle/macos"
+          cd "src-tauri/target/universal-apple-darwin/release/bundle/macos"
           ditto -c -k --keepParent "Whimsical Clone.app" "${{ github.workspace }}/Whimsical-Clone-macOS.zip"
       - uses: actions/upload-artifact@v4
         with:
