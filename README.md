@@ -78,4 +78,4 @@ Keyboard (Phase 2):
 - **Edit:** ⌘Z / ⌘⇧Z, ⌘C / ⌘X / ⌘V, ⌘D, ⌘A, Delete, ⌘G / ⌘⇧G, `]` `[` ⌘] ⌘[, ⌘⇧L, arrow keys (⇧ = 12 px).
 - **Tools:** R rectangle, S shapes panel, E components panel (wireframe).
 - **Modes:** W wireframe, H drawing, Q / Esc leave the current mode.
-- Hold `\`` while dragging to move freely instead of snapping to the 12 px grid.
+- Hold `` ` `` (backtick) while dragging to move freely instead of snapping to the 12 px grid.
