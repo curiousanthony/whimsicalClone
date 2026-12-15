@@ -56,6 +56,7 @@ jobs:
     # Apple-silicon hosted runners were repeatedly not acquired (capacity), so build a
     # universal binary on the Intel runner. The .app runs natively on both CPUs.
     runs-on: macos-15-intel
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -67,6 +68,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
+          key: macos-universal
+          cache-on-failure: true
       - run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
       - run: pnpm install --frozen-lockfile
       - run: pnpm tauri build --bundles app --target universal-apple-darwin
