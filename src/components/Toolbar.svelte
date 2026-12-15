@@ -1,137 +1,148 @@
 <script lang="ts">
-  import {
-    Workflow,
-    PanelsTopLeft,
-    Pencil,
-    Shapes,
-    Network,
-    StickyNote,
-    Spline,
-    Type,
-    Smile,
-    Scan,
-    Plus,
-  } from "@lucide/svelte";
+  import type { Editor } from "../lib/canvas/editor";
+  import { MODE_BUTTONS, TOOL_GROUPS, PANELS, type ToolDef } from "../lib/canvas/toolbar";
+  import ToolIcon from "./toolbar/ToolIcon.svelte";
+  import Tip from "./toolbar/Tip.svelte";
+  import ToolPanel from "./toolbar/ToolPanel.svelte";
+  import DrawingToolbar from "./toolbar/DrawingToolbar.svelte";
 
-  const modes = [
-    { id: "diagram", label: "Diagramming", icon: Workflow, key: "" },
-    { id: "wireframe", label: "Wireframing", icon: PanelsTopLeft, key: "W" },
-    { id: "drawing", label: "Drawing", icon: Pencil, key: "H" },
-  ] as const;
-  const tools = [
-    { label: "Diagram shapes", icon: Shapes, key: "S" },
-    { label: "Mind map", icon: Network, key: "M" },
-    { label: "Sticky note", icon: StickyNote, key: "N" },
-    { label: "Connector", icon: Spline, key: "C" },
-    { label: "Text", icon: Type, key: "T" },
-    { label: "Icon", icon: Smile, key: "X" },
-    { label: "Section", icon: Scan, key: "." },
-  ];
-  let active = $state<string>("diagram");
+  let { editor, version }: { editor: Editor; version: number } = $props();
+
+  const mode = $derived((void version, editor.mode));
+  const tool = $derived((void version, editor.tool));
+  const panelTool = $derived(
+    Object.values(TOOL_GROUPS)
+      .flat(2)
+      .find((t) => t.panel && t.id === tool && !t.phase),
+  );
+  const panel = $derived(panelTool?.panel ? PANELS[panelTool.panel] : undefined);
+
+  function pick(t: ToolDef) {
+    if (t.phase) return;
+    if (t.enterMode) return editor.setMode(t.enterMode);
+    editor.setTool(tool === t.id && t.id !== "select" ? "select" : t.id);
+  }
+  /** Rect stays highlighted on the Shapes / Components button while armed from the panel. */
+  function isActive(t: ToolDef): boolean {
+    if (tool === t.id) return true;
+    return tool === "rect" && (t.id === "shapes" || t.id === "components");
+  }
 </script>
 
-<nav class="toolbar glass" aria-label="Tools">
-  <div class="modes" role="radiogroup" aria-label="Toolbar mode">
-    {#each modes as m (m.id)}
-      <button
-        class="tbtn"
-        class:active={active === m.id}
-        role="radio"
-        aria-checked={active === m.id}
-        aria-label={m.label}
-        onclick={() => (active = m.id)}
-      >
-        <m.icon size={20} />
-        <span class="tip">
-          {m.label}{#if m.key}<kbd>{m.key}</kbd>{/if}
-        </span>
-      </button>
-    {/each}
+{#if mode === "drawing"}
+  <DrawingToolbar {editor} {version} />
+{:else}
+  <div class="dock">
+    <nav class="toolbar" aria-label="Tools" data-mode={mode}>
+      <div class="modes" role="radiogroup" aria-label="Board mode">
+        {#each MODE_BUTTONS as m (m.id)}
+          <button
+            class="tbtn mode"
+            class:active={mode === m.id}
+            role="radio"
+            aria-checked={mode === m.id}
+            aria-label={m.label}
+            onclick={() => editor.setMode(m.id)}
+          >
+            <ToolIcon icon={m.icon} />
+            <Tip label={m.label} keys={m.keys} />
+          </button>
+        {/each}
+      </div>
+      {#each TOOL_GROUPS[mode] as group, gi (gi)}
+        <div class="sep"></div>
+        {#each group as t (t.id)}
+          <button
+            class="tbtn"
+            class:active={isActive(t)}
+            class:soon={!!t.phase}
+            aria-label={t.label}
+            aria-pressed={isActive(t)}
+            aria-disabled={!!t.phase}
+            onclick={() => pick(t)}
+          >
+            <ToolIcon icon={t.icon} />
+            <Tip label={t.label} keys={t.keys} note={t.phase ? `Phase ${t.phase}` : undefined} />
+          </button>
+        {/each}
+      {/each}
+    </nav>
+    {#if panel}
+      <ToolPanel {panel} onClose={() => editor.setTool("select")} onPick={(id) => editor.setTool(id)} />
+    {/if}
   </div>
-  <div class="sep"></div>
-  {#each tools as t (t.label)}
-    <button class="tbtn" aria-label={t.label} disabled>
-      <t.icon size={20} />
-      <span class="tip">{t.label}<kbd>{t.key}</kbd></span>
-    </button>
-  {/each}
-  <div class="sep"></div>
-  <button class="tbtn" aria-label="All tools" disabled>
-    <Plus size={20} /><span class="tip">All tools<kbd>/</kbd></span>
-  </button>
-</nav>
+{/if}
 
 <style>
-  .toolbar {
+  .dock {
     position: absolute;
-    left: 14px;
-    top: 50%;
-    transform: translateY(-50%);
-    width: 52px;
-    padding: 6px;
+    left: 12px;
+    top: calc(var(--titlebar-h) + 12px);
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    z-index: 10;
+  }
+  .toolbar {
+    width: 40px;
+    padding: 0 0 4px;
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 4px;
-    border-radius: 18px;
-    z-index: 10;
+    gap: 2px;
+    border-radius: 10px;
+    background: #2b3440;
+    color: #e8edf2;
+    box-shadow:
+      0 8px 24px rgba(24, 36, 48, 0.22),
+      0 1px 2px rgba(24, 36, 48, 0.2);
   }
   .modes {
+    width: 100%;
     display: flex;
     flex-direction: column;
+    align-items: center;
     gap: 2px;
-    padding: 3px;
-    border-radius: 14px;
-    background: rgba(41, 56, 69, 0.06);
+    padding: 4px 0;
+    border-radius: 10px 10px 0 0;
+    background: #3a4552;
   }
   .sep {
-    width: 30px;
+    width: 26px;
     height: 1px;
-    background: currentColor;
-    opacity: 0.15;
-    margin: 3px 0;
+    background: rgba(255, 255, 255, 0.14);
+    margin: 4px 0;
   }
   .tbtn {
     position: relative;
-    width: 40px;
-    height: 40px;
+    width: 32px;
+    height: 32px;
     border: 0;
-    border-radius: 12px;
+    border-radius: 7px;
     background: transparent;
     display: grid;
     place-items: center;
-    color: var(--ink);
+    color: inherit;
+    padding: 0;
   }
-  .tbtn:disabled {
-    opacity: 0.85;
+  .tbtn:first-of-type:not(.mode) {
+    margin-top: 0;
   }
   .tbtn:hover {
-    background: var(--glass-hover);
+    background: rgba(255, 255, 255, 0.1);
   }
-  .tbtn.active {
-    background: var(--accent);
+  .tbtn.mode {
+    color: #aeb8c3;
+  }
+  .tbtn.mode.active {
+    background: #0b0f14;
+    color: #c4b5fd;
+  }
+  .tbtn.active:not(.mode) {
+    background: #7c3aed;
     color: #fff;
-    box-shadow: 0 2px 8px rgba(123, 79, 224, 0.45);
   }
-  .tip {
-    display: none;
-    position: absolute;
-    left: 50px;
-    top: 50%;
-    transform: translateY(-50%);
-    white-space: nowrap;
-    background: #1f2b36;
-    color: #fff;
-    font-size: 12px;
-    padding: 5px 8px;
-    border-radius: 7px;
-    pointer-events: none;
-  }
-  .tip kbd {
-    margin-left: 6px;
-    opacity: 0.7;
-  }
-  .tbtn:hover .tip {
-    display: block;
+  .tbtn.soon {
+    color: #8995a2;
   }
 </style>

@@ -1,0 +1,141 @@
+<script lang="ts">
+  import { onMount } from "svelte";
+  import type { Editor } from "../lib/canvas/editor";
+  import { renderScene, type RenderStats } from "../lib/canvas/renderer";
+
+  let { editor, version }: { editor: Editor; version: number } = $props();
+
+  let canvas: HTMLCanvasElement;
+  let host: HTMLDivElement;
+  let frame = 0;
+  const cursor = $derived((void version, editor.cursor));
+  let lastStats: RenderStats = { drawn: 0, culled: 0 };
+
+  function draw() {
+    frame = 0;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    const dpr = window.devicePixelRatio || 1;
+    const { w, h } = editor.viewport;
+    if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+      canvas.width = Math.round(w * dpr);
+      canvas.height = Math.round(h * dpr);
+    }
+    const t0 = performance.now();
+    lastStats = renderScene(ctx, {
+      elements: editor.scene.data.elements,
+      order: editor.scene.data.order,
+      camera: editor.camera,
+      width: w,
+      height: h,
+      dpr,
+      selection: editor.scene.selection,
+      hoverId: editor.hoverId,
+      marquee: editor.marqueeRect,
+      showHandles: !editor.isTransforming || editor.interactionKind === "resize",
+    });
+    canvas.dataset.drawn = String(lastStats.drawn);
+    canvas.dataset.frameMs = (performance.now() - t0).toFixed(2);
+  }
+
+  function schedule() {
+    if (!frame) frame = requestAnimationFrame(draw);
+  }
+
+  $effect(() => {
+    void version;
+    schedule();
+  });
+
+  function local(e: PointerEvent | WheelEvent | MouseEvent) {
+    const r = canvas.getBoundingClientRect();
+    return { x: e.clientX - r.left, y: e.clientY - r.top };
+  }
+  function pointer(e: PointerEvent) {
+    return {
+      ...local(e),
+      button: e.button,
+      shiftKey: e.shiftKey,
+      altKey: e.altKey,
+      metaKey: e.metaKey,
+      ctrlKey: e.ctrlKey,
+    };
+  }
+
+  onMount(() => {
+    const ro = new ResizeObserver(() => {
+      const r = host.getBoundingClientRect();
+      editor.setViewport(r.width, r.height);
+      draw();
+    });
+    ro.observe(host);
+
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      editor.handleWheel({
+        ...local(e),
+        deltaX: e.deltaX,
+        deltaY: e.deltaY,
+        deltaMode: e.deltaMode,
+        ctrlKey: e.ctrlKey,
+        metaKey: e.metaKey,
+        shiftKey: e.shiftKey,
+      });
+    };
+    // Safari / WKWebView trackpad pinch
+    type GestureEv = Event & { scale: number; clientX: number; clientY: number };
+    const onGestureStart = (e: Event) => {
+      e.preventDefault();
+      editor.gestureStart();
+    };
+    const onGestureChange = (e: Event) => {
+      e.preventDefault();
+      const g = e as GestureEv;
+      const r = canvas.getBoundingClientRect();
+      editor.gestureChange(g.scale, { x: g.clientX - r.left, y: g.clientY - r.top });
+    };
+    canvas.addEventListener("wheel", onWheel, { passive: false });
+    canvas.addEventListener("gesturestart", onGestureStart);
+    canvas.addEventListener("gesturechange", onGestureChange);
+    return () => {
+      ro.disconnect();
+      canvas.removeEventListener("wheel", onWheel);
+      canvas.removeEventListener("gesturestart", onGestureStart);
+      canvas.removeEventListener("gesturechange", onGestureChange);
+      if (frame) cancelAnimationFrame(frame);
+    };
+  });
+</script>
+
+<div class="host" bind:this={host} style:cursor>
+  <canvas
+    bind:this={canvas}
+    aria-label="Board canvas"
+    data-testid="board-canvas"
+    onpointerdown={(e) => {
+      canvas.setPointerCapture(e.pointerId);
+      editor.pointerDown(pointer(e));
+    }}
+    onpointermove={(e) => editor.pointerMove(pointer(e))}
+    onpointerup={(e) => {
+      if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
+      editor.pointerUp(pointer(e));
+    }}
+    onpointercancel={() => editor.cancelInteraction()}
+    oncontextmenu={(e) => e.preventDefault()}
+  ></canvas>
+</div>
+
+<style>
+  .host {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+  }
+  canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    touch-action: none;
+  }
+</style>

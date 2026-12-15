@@ -1,16 +1,52 @@
 <script lang="ts">
+  import { onMount } from "svelte";
   import Titlebar from "./Titlebar.svelte";
   import Toolbar from "./Toolbar.svelte";
   import ZoomBar from "./ZoomBar.svelte";
+  import CanvasView from "./CanvasView.svelte";
+  import ContextBar from "./ContextBar.svelte";
+  import { Editor } from "../lib/canvas/editor";
+  import { Scene } from "../lib/canvas/scene";
+  import { isTypingTarget } from "../lib/canvas/keyboard";
 
-  let { onHome }: { onHome: () => void } = $props();
+  let {
+    onHome,
+    editor = new Editor(new Scene()),
+    title = "Untitled board",
+    status = "",
+  }: { onHome: () => void; editor?: Editor; title?: string; status?: string } = $props();
+
+  let version = $state(0);
+  const mode = $derived((void version, editor.mode));
+
+  onMount(() => {
+    const unsub = editor.subscribe(() => version++);
+    window.__wc = editor;
+    const down = (e: KeyboardEvent) => {
+      if (isTypingTarget(e.target)) return;
+      if (editor.keyDown(e)) e.preventDefault();
+    };
+    const up = (e: KeyboardEvent) => editor.keyUp(e);
+    const blur = () => editor.blur();
+    window.addEventListener("keydown", down);
+    window.addEventListener("keyup", up);
+    window.addEventListener("blur", blur);
+    return () => {
+      unsub();
+      window.removeEventListener("keydown", down);
+      window.removeEventListener("keyup", up);
+      window.removeEventListener("blur", blur);
+      if (window.__wc === editor) delete window.__wc;
+    };
+  });
 </script>
 
-<main class="board">
-  <div class="canvas" aria-label="Board canvas"></div>
-  <Titlebar title="Untitled board" status="Phase 1 shell" {onHome} />
-  <Toolbar />
-  <ZoomBar />
+<main class="board" data-mode={mode}>
+  <CanvasView {editor} {version} />
+  <Titlebar {title} {status} {onHome} />
+  <Toolbar {editor} {version} />
+  <ContextBar {editor} {version} />
+  <ZoomBar {editor} {version} />
 </main>
 
 <style>
@@ -18,11 +54,5 @@
     position: absolute;
     inset: 0;
     background: var(--canvas);
-  }
-  .canvas {
-    position: absolute;
-    inset: 0;
-    background-image: radial-gradient(var(--dot) 1.2px, transparent 1.3px);
-    background-size: 24px 24px;
   }
 </style>
