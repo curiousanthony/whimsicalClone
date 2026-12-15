@@ -1,4 +1,6 @@
-import type { BoardElement, ElementId, SceneData } from "./types";
+import type { BoardElement, ConnectorElement, ElementId, SceneData } from "./types";
+import { connectorLayout } from "./connectors";
+import { normalizeScene } from "./elements";
 import { unionRects } from "./geometry";
 import type { Rect } from "./types";
 
@@ -17,7 +19,8 @@ export interface HistoryEntry {
   selectionAfter: ElementId[];
 }
 
-export type ElementPatch = Partial<Omit<BoardElement, "id" | "type">>;
+/** Patch for any element type (checked loosely: callers know the element's type). */
+export type ElementPatch = Partial<Omit<ConnectorElement, "id" | "type">> & Record<string, unknown>;
 
 const HISTORY_LIMIT = 500;
 
@@ -55,6 +58,8 @@ export class Transaction {
     const order = this.scene.data.order;
     if (index === undefined || index >= order.length) order.push(el.id);
     else order.splice(Math.max(0, index), 0, el.id);
+    this.scene.connCache = null;
+    if (el.type === "connector") this.relayoutConnector(el.id);
     this.scene.markDirty();
   }
 
@@ -63,8 +68,22 @@ export class Transaction {
     const cur = this.scene.data.elements[id];
     if (!cur) return;
     this.touch(id);
-    this.scene.data.elements[id] = { ...cur, ...patch } as BoardElement;
+    const next = { ...cur, ...patch } as BoardElement;
+    this.scene.data.elements[id] = next;
+    if (next.type === "connector") {
+      if ("start" in patch || "end" in patch || "routing" in patch) this.relayoutConnector(id);
+    } else if (cur.x !== next.x || cur.y !== next.y || cur.w !== next.w || cur.h !== next.h) {
+      for (const cid of this.scene.connectorsOf(id)) this.relayoutConnector(cid);
+    }
     this.scene.markDirty();
+  }
+
+  /** Re-routes a connector after one of its ends or attached elements changed. */
+  relayoutConnector(id: ElementId): void {
+    const c = this.scene.data.elements[id];
+    if (!c || c.type !== "connector") return;
+    this.touch(id);
+    this.scene.data.elements[id] = { ...c, ...connectorLayout(c, this.scene.data.elements) };
   }
 
   remove(id: ElementId): void {
@@ -73,6 +92,7 @@ export class Transaction {
     this.touch(id);
     this.touchOrder();
     delete this.scene.data.elements[id];
+    this.scene.connCache = null;
     const i = this.scene.data.order.indexOf(id);
     if (i >= 0) this.scene.data.order.splice(i, 1);
     this.scene.selection.delete(id);
@@ -125,6 +145,7 @@ export class Transaction {
       else delete this.scene.data.elements[id];
     }
     if (this.orderBefore) this.scene.data.order = this.orderBefore;
+    this.scene.connCache = null;
     this.scene.setSelection(this.selectionBefore);
     this.scene.endTransaction(this);
     this.scene.markDirty();
@@ -143,6 +164,8 @@ export class Scene {
   selection = new Set<ElementId>();
   /** Increments on every content change (used for autosave and thumbnails). */
   revision = 0;
+  /** @internal ids of connectors, rebuilt lazily after the element set changes */
+  connCache: ElementId[] | null = null;
   private undoStack: HistoryEntry[] = [];
   private redoStack: HistoryEntry[] = [];
   private listeners = new Set<Listener>();
@@ -150,7 +173,7 @@ export class Scene {
   private notifyQueued = false;
 
   constructor(data?: SceneData) {
-    this.data = data ? structuredClone(data) : { elements: {}, order: [] };
+    this.data = data ? normalizeScene(structuredClone(data)) : { elements: {}, order: [] };
     // drop dangling ids defensively
     this.data.order = this.data.order.filter((id) => this.data.elements[id]);
     for (const id of Object.keys(this.data.elements))
@@ -160,6 +183,16 @@ export class Scene {
   // ---- reads
   get(id: ElementId): BoardElement | undefined {
     return this.data.elements[id];
+  }
+  /** Connectors attached to element `id`. */
+  connectorsOf(id: ElementId): ElementId[] {
+    const out: ElementId[] = [];
+    this.connCache ??= this.data.order.filter((cid) => this.data.elements[cid]?.type === "connector");
+    for (const cid of this.connCache) {
+      const c = this.data.elements[cid];
+      if (c?.type === "connector" && (c.start.id === id || c.end.id === id)) out.push(cid);
+    }
+    return out;
   }
   get size(): number {
     return this.data.order.length;
@@ -251,6 +284,7 @@ export class Scene {
       if (el) this.data.elements[c.id] = el;
       else delete this.data.elements[c.id];
     }
+    this.connCache = null;
     const order = side === "before" ? e.orderBefore : e.orderAfter;
     if (order) this.data.order = [...order];
     this.selection = new Set(

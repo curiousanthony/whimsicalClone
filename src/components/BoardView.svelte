@@ -5,6 +5,7 @@
   import ZoomBar from "./ZoomBar.svelte";
   import CanvasView from "./CanvasView.svelte";
   import ContextBar from "./ContextBar.svelte";
+  import TextEditor from "./TextEditor.svelte";
   import type { Editor } from "../lib/canvas/editor";
   import { isTypingTarget } from "../lib/canvas/keyboard";
 
@@ -60,6 +61,7 @@
 
 <main class="board" data-mode={mode}>
   <CanvasView {editor} {version} />
+  <TextEditor {editor} {version} />
   <Titlebar {title} {status} {offline} {onHome} {onRename} {onInfo} {onSaveAs} {onExport} />
   {#if notice}<div class="notice glass" role="alert">{notice}</div>{/if}
   <Toolbar {editor} {version} />

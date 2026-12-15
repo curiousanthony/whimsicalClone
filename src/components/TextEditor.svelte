@@ -1,0 +1,86 @@
+<script lang="ts">
+  import type { Editor } from "../lib/canvas/editor";
+  import { FONT_FAMILY, LINE_HEIGHT } from "../lib/canvas/text";
+
+  let { editor, version }: { editor: Editor; version: number } = $props();
+
+  const layout = $derived((void version, editor.editingLayout()));
+  const editingId = $derived((void version, editor.editingId));
+  let field: HTMLTextAreaElement | undefined = $state();
+  let value = $state("");
+  let lastId: string | null = null;
+
+  $effect(() => {
+    if (editingId !== lastId) {
+      lastId = editingId;
+      if (editingId && layout) {
+        value = layout.text;
+        queueMicrotask(() => {
+          field?.focus();
+          field?.select();
+        });
+      }
+    }
+  });
+
+  function onkeydown(e: KeyboardEvent) {
+    e.stopPropagation();
+    if (e.key === "Escape" || (e.key === "Enter" && (e.metaKey || e.ctrlKey))) {
+      e.preventDefault();
+      editor.stopEditing();
+    } else if (e.key === "Enter" && layout && !layout.multiline) {
+      e.preventDefault();
+      editor.stopEditing();
+    } else if (e.key === "Tab") {
+      e.preventDefault();
+    }
+  }
+</script>
+
+{#if layout}
+  <textarea
+    bind:this={field}
+    class="text-edit"
+    aria-label="Edit text"
+    data-testid="text-editor"
+    spellcheck="false"
+    style:left="{layout.box.x}px"
+    style:top="{layout.valign === 'middle'
+      ? layout.box.y +
+        Math.max(
+          0,
+          (layout.box.h - Math.max(1, value.split('\n').length) * layout.font.size * LINE_HEIGHT) / 2,
+        )
+      : layout.box.y}px"
+    style:width="{Math.max(layout.box.w, 20)}px"
+    style:height="{Math.max(
+      layout.font.size * LINE_HEIGHT,
+      layout.valign === 'middle'
+        ? Math.max(1, value.split('\n').length) * layout.font.size * LINE_HEIGHT
+        : layout.box.h,
+    )}px"
+    style:font="{layout.font.bold ? 600 : 400} {layout.font.size}px/{LINE_HEIGHT} {FONT_FAMILY}"
+    style:text-align={layout.font.align}
+    bind:value
+    oninput={() => editor.setEditText(value)}
+    {onkeydown}
+    onblur={() => editor.stopEditing()}></textarea>
+{/if}
+
+<style>
+  .text-edit {
+    position: absolute;
+    z-index: 5;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    outline: none;
+    resize: none;
+    overflow: hidden;
+    background: transparent;
+    color: #293845;
+    caret-color: #7b4fe0;
+    white-space: pre-wrap;
+    overflow-wrap: break-word;
+  }
+</style>

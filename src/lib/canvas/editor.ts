@@ -5,6 +5,7 @@ import {
   panBy,
   screenToWorld,
   worldRectToScreen,
+  worldToScreen as worldToScreenPt,
   zoomAt,
   type Camera,
 } from "./camera";
@@ -12,18 +13,56 @@ import { rectContainsRect, rectContainsPoint, rectFromPoints, rectsIntersect, sn
 import { newId } from "./ids";
 import { Keymap, isModPressed, type BoardMode, type KeyInput } from "./keyboard";
 import { Scene, type Transaction } from "./scene";
-import { defaultStyle } from "./style";
-import type { BoardElement, ElementId, Point, Rect, RectElement } from "./types";
+import {
+  SHAPE_SIZES,
+  STICKY_SIZE,
+  TEXT_DEFAULT_W,
+  SECTION_DEFAULT,
+  freeEnd,
+  isConnectable,
+  makeConnector,
+  makeSection,
+  makeShape,
+  makeSticky,
+  makeText,
+} from "./elements";
+import { connectorLayout, distToPolyline, flatten, nearestSide } from "./connectors";
+import { snapToObjects, type Guide } from "./snapping";
+import { textHeight, LINE_HEIGHT } from "./text";
+import { textBox } from "./shapes";
+import { DOT_OFFSET, SIDES, SECTION_TITLE, dotPositions } from "./renderer";
+import {
+  SHAPE_KINDS,
+  hasText,
+  type BoardElement,
+  type ConnectorElement,
+  type ElementId,
+  type Point,
+  type Rect,
+  type RectElement,
+  type ShapeKind,
+  type Side,
+  type TextStyle,
+} from "./types";
 
 export const GRID = 12;
 export const DRAG_THRESHOLD = 3;
 export const HANDLE_HIT = 7;
 export const DUPLICATE_OFFSET = 24;
-export const DEFAULT_RECT = { w: 160, h: 96 };
+export const DEFAULT_RECT = SHAPE_SIZES.rect;
+/** Gap between a shape and the one quick-added next to it. */
+export const QUICK_ADD_GAP = 72;
+/** Object snapping distance, in screen pixels. */
+export const SNAP_DISTANCE = 6;
 export const MIN_SIZE = 4;
 
 /** Tools available in Phase 2; later phases register more ids. */
-export type Tool = "select" | "hand" | "rect" | (string & {});
+export type Tool =
+  "select" | "hand" | ShapeKind | "text" | "sticky" | "section" | "connector" | (string & {});
+
+export const isShapeTool = (t: Tool): t is ShapeKind => (SHAPE_KINDS as readonly string[]).includes(t);
+/** Tools that place an element by click or drag. */
+const CREATE_TOOLS = new Set<string>([...SHAPE_KINDS, "text", "sticky", "section"]);
 
 export interface DrawSettings {
   tool: "marker" | "highlighter" | "eraser" | "lasso";
@@ -61,7 +100,14 @@ export interface WheelInput {
 type Interaction =
   | { kind: "idle" }
   | { kind: "pan"; last: Point }
-  | { kind: "marquee"; start: Point; current: Point; base: Set<ElementId> }
+  | {
+      kind: "marquee";
+      start: Point;
+      current: Point;
+      base: Set<ElementId>;
+      click: ElementId | null;
+      startScreen: Point;
+    }
   | {
       kind: "move";
       startScreen: Point;
@@ -71,9 +117,27 @@ type Interaction =
       origins: Map<ElementId, Point>;
       bounds0: Rect;
       duplicate: boolean;
+      connOrigins?: Map<ElementId, { start: Point; end: Point }>;
     }
   | { kind: "resize"; tx: Transaction; handle: Handle; bounds0: Rect; origins: Map<ElementId, Rect> }
-  | { kind: "create"; startScreen: Point; start: Point; tx: Transaction | null; id: ElementId | null };
+  | {
+      kind: "create";
+      startScreen: Point;
+      start: Point;
+      tx: Transaction | null;
+      id: ElementId | null;
+      tool: string;
+    }
+  | {
+      kind: "connect";
+      startScreen: Point;
+      tx: Transaction | null;
+      id: ElementId | null;
+      from: { id: ElementId | null; side: Side | null; x: number; y: number };
+      /** Started on a connection dot: a click without drag quick-adds a shape on that side. */
+      dot: Side | null;
+    }
+  | { kind: "endpoint"; tx: Transaction; id: ElementId; which: "start" | "end" };
 
 interface Clip {
   elements: BoardElement[];
@@ -92,35 +156,59 @@ export function groupMembers(scene: Scene, el: BoardElement): ElementId[] {
 /** Copies elements with fresh ids and fresh group ids (kept consistent across the copied set). */
 export function cloneElements(els: BoardElement[], dx: number, dy: number): BoardElement[] {
   const groupMap = new Map<string, string>();
-  return els.map((e) => ({
-    ...structuredClone(e),
-    id: newId("e"),
-    x: e.x + dx,
-    y: e.y + dy,
-    groupIds: e.groupIds.map((g) => {
-      if (!groupMap.has(g)) groupMap.set(g, newId("g"));
-      return groupMap.get(g)!;
-    }),
-  }));
+  const idMap = new Map<string, string>(els.map((e) => [e.id, newId("e")]));
+  const clones = els.map((e) => {
+    const c = {
+      ...structuredClone(e),
+      id: idMap.get(e.id)!,
+      x: e.x + dx,
+      y: e.y + dy,
+      groupIds: e.groupIds.map((g) => {
+        if (!groupMap.has(g)) groupMap.set(g, newId("g"));
+        return groupMap.get(g)!;
+      }),
+    } as BoardElement;
+    if (c.type === "connector") {
+      // ends attached inside the copied set follow the copies; others become free ends
+      const remap = (end: ConnectorElement["start"]) =>
+        end.id && idMap.has(end.id)
+          ? { ...end, id: idMap.get(end.id)!, x: end.x + dx, y: end.y + dy }
+          : { id: null, side: null, x: end.x + dx, y: end.y + dy };
+      c.start = remap(c.start);
+      c.end = remap(c.end);
+      c.points = c.points.map((p) => ({ x: p.x + dx, y: p.y + dy }));
+    }
+    return c;
+  });
+  // connectors last, so their attached copies exist when they are added and routed
+  return [...clones.filter((c) => c.type !== "connector"), ...clones.filter((c) => c.type === "connector")];
 }
 
 export function makeRect(r: Rect, extra: Partial<RectElement> = {}): RectElement {
-  return {
-    id: newId("e"),
-    type: "rect",
-    x: r.x,
-    y: r.y,
-    w: r.w,
-    h: r.h,
-    rotation: 0,
-    groupIds: [],
-    locked: false,
-    style: defaultStyle(),
-    radius: 4,
-    text: "",
-    ...extra,
-  };
+  return makeShape("rect", r, extra);
 }
+
+/** Creates the element a create tool places (shape kinds, text, sticky note, section). */
+export function makeForTool(tool: string, r: Rect): BoardElement {
+  if (isShapeTool(tool)) return makeShape(tool, r);
+  if (tool === "sticky") return makeSticky(r);
+  if (tool === "section") return makeSection(r);
+  return makeText(r);
+}
+
+export function defaultSizeFor(tool: string): { w: number; h: number } {
+  if (isShapeTool(tool)) return SHAPE_SIZES[tool];
+  if (tool === "sticky") return STICKY_SIZE;
+  if (tool === "section") return SECTION_DEFAULT;
+  return { w: TEXT_DEFAULT_W, h: 24 };
+}
+
+const TOOL_LABEL: Record<string, string> = {
+  text: "Add text",
+  sticky: "Add sticky note",
+  section: "Add section",
+};
+const labelFor = (tool: string) => TOOL_LABEL[tool] ?? "Add shape";
 
 /**
  * Framework-free board editor: camera, tools, modes, pointer gestures, keyboard shortcuts and commands.
@@ -135,6 +223,16 @@ export class Editor {
   /** Drawing-mode toolbar state (strokes arrive in Phase 7). */
   draw: DrawSettings = { tool: "marker", thick: false, colour: "#293845", detectShapes: false };
   hoverId: ElementId | null = null;
+  /** Element whose text is being edited in the overlay, and the open edit transaction. */
+  editingId: ElementId | null = null;
+  private editTx: Transaction | null = null;
+  /** Snap guides shown during a move. */
+  guides: Guide[] = [];
+  /** Element showing connection dots, and the dot under the pointer. */
+  dotsFor: ElementId | null = null;
+  hoverDot: Side | null = null;
+  /** Drop target while dragging a connector end. */
+  targetId: ElementId | null = null;
   hoverHandle: Handle | null = null;
   spaceHeld = false;
   backtickHeld = false;
@@ -202,7 +300,14 @@ export class Editor {
     if (this.zHeld) return "zoom-in";
     if (i.kind === "resize") return handleCursor(i.handle);
     if (this.hoverHandle) return handleCursor(this.hoverHandle);
-    if (this.tool === "rect" || i.kind === "create") return "crosshair";
+    if (
+      CREATE_TOOLS.has(this.tool) ||
+      this.tool === "connector" ||
+      i.kind === "create" ||
+      i.kind === "connect"
+    )
+      return this.tool === "text" ? "text" : "crosshair";
+    if (this.hoverDot) return "pointer";
     return "default";
   }
 
@@ -265,12 +370,16 @@ export class Editor {
   setMode(m: BoardMode) {
     if (this.mode === m) return;
     this.cancelInteraction();
+    this.stopEditing();
     this.mode = m;
     this.tool = "select";
     this.notify();
   }
   setTool(t: Tool) {
+    this.stopEditing();
     this.tool = t;
+    this.dotsFor = null;
+    this.hoverDot = null;
     this.notify();
   }
   setDraw(patch: Partial<DrawSettings>) {
@@ -279,18 +388,94 @@ export class Editor {
   }
 
   // ---------------------------------------------------------------- hit testing
-  hitTest(world: Point): BoardElement | null {
+  /**
+   * Topmost element under `world`. Connectors hit along their line; sections only on their
+   * title bar and border unless `soft` is set (then their inside counts too).
+   */
+  hitTest(world: Point, opts: { soft?: boolean; skip?: ReadonlySet<ElementId> } = {}): BoardElement | null {
     const tol = 4 / this.camera.zoom;
     const order = this.scene.data.order;
+    let section: BoardElement | null = null;
     for (let i = order.length - 1; i >= 0; i--) {
       const el = this.scene.data.elements[order[i]!]!;
-      if (rectContainsPoint(el, world, tol)) return el;
+      if (opts.skip?.has(el.id)) continue;
+      if (el.type === "connector") {
+        if (
+          rectContainsPoint(el, world, tol + 6 / this.camera.zoom) &&
+          distToPolyline(world, flatten(el)) <= tol + 3 / this.camera.zoom
+        )
+          return el;
+        continue;
+      }
+      if (!rectContainsPoint(el, world, tol)) continue;
+      if (el.type === "section") {
+        const onTitle = world.y <= el.y + SECTION_TITLE.height;
+        const edge = 6 / this.camera.zoom;
+        const onBorder =
+          world.x - el.x < edge || el.x + el.w - world.x < edge || el.y + el.h - world.y < edge;
+        if (onTitle || onBorder) return el;
+        section ??= el;
+        continue;
+      }
+      return el;
+    }
+    return opts.soft ? section : null;
+  }
+
+  /** Connection dot under the pointer (screen), if the dots are showing. */
+  dotAt(screen: Point): Side | null {
+    const el = this.dotsFor ? this.scene.get(this.dotsFor) : undefined;
+    if (!el) return null;
+    const pos = dotPositions(this.camera, el);
+    const used = this.usedSides(el.id);
+    for (const side of SIDES) {
+      if (used.has(side)) continue;
+      const p = pos[side];
+      if (Math.hypot(p.x - screen.x, p.y - screen.y) <= 9) return side;
+    }
+    return null;
+  }
+
+  /** Which element should show connection dots for a pointer at `screen`. */
+  private dotsTarget(screen: Point, world: Point): ElementId | null {
+    if (this.tool !== "select" || this.editingId) return null;
+    const cur = this.dotsFor ? this.scene.get(this.dotsFor) : undefined;
+    if (cur && !cur.locked) {
+      const m = (DOT_OFFSET + 12) / this.camera.zoom;
+      if (rectContainsPoint(cur, world, m) && !this.hitOther(world, cur.id)) return cur.id;
+    }
+    const hit = this.hitTest(world);
+    if (hit && isConnectable(hit) && !hit.locked) return hit.id;
+    if (this.scene.selection.size === 1) {
+      const only = this.scene.get([...this.scene.selection][0]!);
+      if (only && isConnectable(only) && !only.locked) {
+        const m = (DOT_OFFSET + 12) / this.camera.zoom;
+        if (rectContainsPoint(only, world, m)) return only.id;
+      }
+    }
+    void screen;
+    return null;
+  }
+  private hitOther(world: Point, id: ElementId): boolean {
+    const h = this.hitTest(world);
+    return !!h && h.id !== id && h.type !== "connector";
+  }
+
+  /** Connector end handle under the pointer, when exactly one connector is selected. */
+  private endpointAt(screen: Point): { id: ElementId; which: "start" | "end" } | null {
+    if (this.scene.selection.size !== 1) return null;
+    const c = this.scene.get([...this.scene.selection][0]!);
+    if (!c || c.type !== "connector" || c.locked) return null;
+    for (const which of ["end", "start"] as const) {
+      const p = worldToScreenPt(this.camera, c[which]);
+      if (Math.hypot(p.x - screen.x, p.y - screen.y) <= 8) return { id: c.id, which };
     }
     return null;
   }
   handleAt(screen: Point): Handle | null {
     if (this.scene.selection.size === 0) return null;
-    if (this.scene.selected().some((e) => e.locked)) return null;
+    const sel = this.scene.selected();
+    if (sel.some((e) => e.locked) || sel.every((e) => e.type === "connector")) return null;
     const b = this.selectionScreenBounds();
     if (!b) return null;
     for (const h of HANDLES) {
@@ -314,11 +499,48 @@ export class Editor {
       const z = p.altKey ? nextZoomStep(this.camera.zoom, -1) : nextZoomStep(this.camera.zoom, 1);
       return this.zoomTo(z, screen);
     }
-    if (this.tool === "rect") {
-      this.interaction = { kind: "create", startScreen: screen, start: world, tx: null, id: null };
+    this.stopEditing();
+    if (CREATE_TOOLS.has(this.tool)) {
+      this.interaction = {
+        kind: "create",
+        startScreen: screen,
+        start: world,
+        tx: null,
+        id: null,
+        tool: this.tool,
+      };
+      return this.notify();
+    }
+    if (this.tool === "connector") {
+      const hit = this.hitTest(world);
+      const from =
+        hit && isConnectable(hit)
+          ? { id: hit.id, side: null, x: world.x, y: world.y }
+          : { id: null, side: null, x: this.snapValue(world.x), y: this.snapValue(world.y) };
+      this.interaction = { kind: "connect", startScreen: screen, tx: null, id: null, from, dot: null };
       return this.notify();
     }
     if (this.tool !== "select") return;
+
+    const end = this.endpointAt(screen);
+    if (end) {
+      const tx = this.scene.begin("Move connector end");
+      this.interaction = { kind: "endpoint", tx, ...end };
+      return this.notify();
+    }
+    const dot = this.dotAt(screen);
+    if (dot && this.dotsFor) {
+      const el = this.scene.get(this.dotsFor)!;
+      this.interaction = {
+        kind: "connect",
+        startScreen: screen,
+        tx: null,
+        id: null,
+        from: { id: el.id, side: dot, x: world.x, y: world.y },
+        dot,
+      };
+      return this.notify();
+    }
 
     const handle = this.handleAt(screen);
     if (handle) {
@@ -329,13 +551,18 @@ export class Editor {
         tx,
         handle,
         bounds0: this.selectionBounds()!,
-        origins: new Map(sel.map((e) => [e.id, { x: e.x, y: e.y, w: e.w, h: e.h }])),
+        origins: new Map(
+          sel.filter((e) => e.type !== "connector").map((e) => [e.id, { x: e.x, y: e.y, w: e.w, h: e.h }]),
+        ),
       };
       return this.notify();
     }
 
     const hit = this.hitTest(world);
     if (hit) {
+      if (hit.type === "section" && !this.scene.selection.has(hit.id) && this.scene.selection.size === 0) {
+        // fall through to move below
+      }
       const mod = isModPressed(p, this.mac);
       const target = mod ? [hit.id] : groupMembers(this.scene, hit);
       const sel = new Set(this.scene.selection);
@@ -370,8 +597,35 @@ export class Editor {
 
     const base = p.shiftKey ? new Set(this.scene.selection) : new Set<ElementId>();
     if (!p.shiftKey) this.scene.setSelection([]);
-    this.interaction = { kind: "marquee", start: world, current: world, base };
+    // inside a section: a click selects it, a drag draws a marquee
+    const soft = this.hitTest(world, { soft: true });
+    this.interaction = {
+      kind: "marquee",
+      start: world,
+      current: world,
+      base,
+      click: soft?.id ?? null,
+      startScreen: screen,
+    };
     this.notify();
+  }
+
+  /** Double-click: edit the element's text, or start a text block on empty canvas. */
+  doubleClick(p: PointerInput) {
+    if (this.tool !== "select" || this.scene.inTransaction) return;
+    const world = screenToWorld(this.camera, { x: p.x, y: p.y });
+    const hit = this.hitTest(world);
+    if (hit && hasText(hit) && !hit.locked) return this.startEditing(hit.id);
+    if (!hit) {
+      const el = makeText({
+        x: this.snapValue(world.x),
+        y: this.snapValue(world.y - 12),
+        w: TEXT_DEFAULT_W,
+        h: 24,
+      });
+      this.scene.transact("Add text", (tx) => tx.add(el), [el.id]);
+      this.startEditing(el.id);
+    }
   }
 
   pointerMove(p: PointerInput) {
@@ -381,14 +635,28 @@ export class Editor {
     switch (i.kind) {
       case "idle": {
         const handle = this.tool === "select" ? this.handleAt(screen) : null;
-        const hover = this.tool === "select" && !handle ? (this.hitTest(world)?.id ?? null) : null;
-        if (hover !== this.hoverId || handle !== this.hoverHandle) {
+        const dotsFor = handle ? null : this.dotsTarget(screen, world);
+        if (dotsFor !== this.dotsFor) this.dotsFor = dotsFor;
+        const hoverDot = dotsFor ? this.dotAt(screen) : null;
+        const hover =
+          this.tool === "select" && !handle && !hoverDot ? (this.hitTest(world)?.id ?? null) : null;
+        if (
+          hover !== this.hoverId ||
+          handle !== this.hoverHandle ||
+          hoverDot !== this.hoverDot ||
+          dotsFor !== this.dotsFor
+        ) {
           this.hoverId = hover;
           this.hoverHandle = handle;
+          this.hoverDot = hoverDot;
           this.notify();
-        }
+        } else this.notify();
         return;
       }
+      case "connect":
+        return this.updateConnect(i, screen, world);
+      case "endpoint":
+        return this.updateEndpoint(i, world);
       case "pan":
         this.camera = panBy(this.camera, screen.x - i.last.x, screen.y - i.last.y);
         i.last = screen;
@@ -407,7 +675,7 @@ export class Editor {
         return this.notify();
       }
       case "move":
-        return this.updateMove(i, screen, world);
+        return this.updateMove(i, screen, world, p);
       case "resize":
         return this.updateResize(i, world, p);
       case "create":
@@ -418,7 +686,14 @@ export class Editor {
   pointerUp(p: PointerInput) {
     const i = this.interaction;
     this.interaction = { kind: "idle" };
+    this.guides = [];
+    this.targetId = null;
+    let editAfter: ElementId | null = null;
     switch (i.kind) {
+      case "marquee":
+        if (i.click && Math.hypot(p.x - i.startScreen.x, p.y - i.startScreen.y) < DRAG_THRESHOLD)
+          this.scene.setSelection([i.click]);
+        break;
       case "move":
         i.tx?.commit();
         break;
@@ -426,19 +701,52 @@ export class Editor {
         i.tx.commit();
         break;
       case "create": {
+        let id = i.id;
         if (!i.tx) {
-          // plain click: drop a default-size rectangle centred on the click
+          // plain click: drop a default-size element; text starts where you clicked
+          const size = defaultSizeFor(i.tool);
           const c = i.start;
-          const x = this.snapValue(c.x - DEFAULT_RECT.w / 2);
-          const y = this.snapValue(c.y - DEFAULT_RECT.h / 2);
-          const el = makeRect({ x, y, ...DEFAULT_RECT });
-          this.scene.transact("Add rectangle", (tx) => tx.add(el), [el.id]);
+          const x = i.tool === "text" ? this.snapValue(c.x) : this.snapValue(c.x - size.w / 2);
+          const y = i.tool === "text" ? this.snapValue(c.y - 12) : this.snapValue(c.y - size.h / 2);
+          const placed = i.tool === "text" ? { x, y, ...size } : this.alignToNeighbours({ x, y, ...size });
+          const el = makeForTool(i.tool, placed);
+          id = el.id;
+          this.scene.transact(
+            labelFor(i.tool),
+            (tx) => {
+              if (el.type === "section") tx.add(el, 0);
+              else tx.add(el);
+            },
+            [el.id],
+          );
         } else i.tx.commit(i.id ? [i.id] : []);
+        if (id && (i.tool === "text" || i.tool === "sticky")) editAfter = id;
         this.tool = "select";
         break;
       }
+      case "connect": {
+        if (!i.tx) {
+          // click on a connection dot: quick-add a connected copy on that side
+          if (i.dot && i.from.id) this.quickAdd(i.from.id, i.dot);
+          break;
+        }
+        const world = screenToWorld(this.camera, { x: p.x, y: p.y });
+        const c = this.scene.get(i.id!) as ConnectorElement | undefined;
+        const tooShort = c && Math.hypot(c.end.x - c.start.x, c.end.y - c.start.y) < 8;
+        if (tooShort) i.tx.cancel();
+        else {
+          void world;
+          i.tx.commit(i.id ? [i.id] : []);
+        }
+        this.tool = "select";
+        break;
+      }
+      case "endpoint":
+        i.tx.commit([i.id]);
+        break;
     }
     this.pointerMove({ ...p });
+    if (editAfter) this.startEditing(editAfter);
     this.notify();
   }
 
@@ -446,6 +754,8 @@ export class Editor {
   cancelInteraction(): boolean {
     const i = this.interaction;
     this.interaction = { kind: "idle" };
+    this.guides = [];
+    this.targetId = null;
     switch (i.kind) {
       case "move":
         i.tx?.cancel();
@@ -454,7 +764,11 @@ export class Editor {
         i.tx.cancel();
         break;
       case "create":
+      case "connect":
         i.tx?.cancel();
+        break;
+      case "endpoint":
+        i.tx.cancel();
         break;
       case "marquee":
         this.scene.setSelection(i.base);
@@ -470,9 +784,26 @@ export class Editor {
     return this.backtickHeld ? v : snap(v, GRID);
   }
 
-  private updateMove(i: Extract<Interaction, { kind: "move" }>, screen: Point, world: Point) {
+  private updateMove(
+    i: Extract<Interaction, { kind: "move" }>,
+    screen: Point,
+    world: Point,
+    p: PointerInput,
+  ) {
     if (!i.tx) {
       if (Math.hypot(screen.x - i.startScreen.x, screen.y - i.startScreen.y) < DRAG_THRESHOLD) return;
+      // a moving section carries what sits inside it
+      if (!i.duplicate) {
+        const set = new Set(i.ids);
+        for (const id of i.ids) {
+          const sec = this.scene.get(id);
+          if (sec?.type !== "section") continue;
+          for (const el of this.scene.ordered())
+            if (!set.has(el.id) && !el.locked && el.type !== "connector" && rectContainsRect(sec, el))
+              set.add(el.id);
+        }
+        i.ids = [...set];
+      }
       i.tx = this.scene.begin(i.duplicate ? "Duplicate" : "Move");
       if (i.duplicate) {
         const originals = i.ids.map((id) => this.scene.get(id)!);
@@ -481,14 +812,89 @@ export class Editor {
         i.ids = clones.map((c) => c.id);
         this.scene.setSelection(i.ids);
       }
+      i.connOrigins = new Map();
       for (const id of i.ids) {
         const e = this.scene.get(id)!;
         i.origins.set(id, { x: e.x, y: e.y });
+        if (e.type === "connector") i.connOrigins.set(id, { start: { ...e.start }, end: { ...e.end } });
       }
     }
-    const dx = this.snapValue(i.bounds0.x + world.x - i.start.x) - i.bounds0.x;
-    const dy = this.snapValue(i.bounds0.y + world.y - i.start.y) - i.bounds0.y;
-    for (const [id, o] of i.origins) i.tx.update(id, { x: o.x + dx, y: o.y + dy });
+    const rawDx = world.x - i.start.x;
+    const rawDy = world.y - i.start.y;
+    let dx = this.snapValue(i.bounds0.x + rawDx) - i.bounds0.x;
+    let dy = this.snapValue(i.bounds0.y + rawDy) - i.bounds0.y;
+    this.guides = [];
+    // object snapping (⌘ = grid only, backtick = free)
+    if (!this.backtickHeld && !isModPressed(p, this.mac)) {
+      const moving = new Set(i.ids);
+      const view = this.visibleWorld();
+      const others = this.scene
+        .ordered()
+        .filter((e) => !moving.has(e.id) && e.type !== "connector" && rectsIntersect(view, e));
+      if (others.length < 600) {
+        const cand = { x: i.bounds0.x + rawDx, y: i.bounds0.y + rawDy, w: i.bounds0.w, h: i.bounds0.h };
+        const r = snapToObjects(cand, others, SNAP_DISTANCE / this.camera.zoom);
+        if (r.guides.some((g) => g.axis === "x")) dx = rawDx + r.dx;
+        if (r.guides.some((g) => g.axis === "y")) dy = rawDy + r.dy;
+        this.guides = r.guides;
+      }
+    }
+    for (const [id, o] of i.origins) {
+      const el = this.scene.get(id);
+      if (el?.type === "connector") {
+        const o0 = i.connOrigins?.get(id);
+        if (!o0) continue;
+        const shift = (end: ConnectorElement["start"], e0: Point) =>
+          end.id ? end : { ...end, x: e0.x + dx, y: e0.y + dy };
+        i.tx.update(id, { start: shift(el.start, o0.start), end: shift(el.end, o0.end) });
+      } else i.tx.update(id, { x: o.x + dx, y: o.y + dy });
+    }
+  }
+
+  /** Click-placed elements line up their centre with a nearby element's centre (within 18 screen px). */
+  private alignToNeighbours(r: Rect): Rect {
+    if (this.backtickHeld) return r;
+    const t = 18 / this.camera.zoom;
+    const cx = r.x + r.w / 2;
+    const cy = r.y + r.h / 2;
+    let bx: number | null = null,
+      by: number | null = null,
+      dbx = t,
+      dby = t;
+    const view = this.visibleWorld();
+    for (const o of this.scene.ordered()) {
+      if (o.type === "connector" || o.type === "section" || !rectsIntersect(view, o)) continue;
+      const ox = o.x + o.w / 2;
+      const oy = o.y + o.h / 2;
+      if (Math.abs(ox - cx) < dbx) {
+        dbx = Math.abs(ox - cx);
+        bx = ox;
+      }
+      if (Math.abs(oy - cy) < dby) {
+        dby = Math.abs(oy - cy);
+        by = oy;
+      }
+    }
+    return { ...r, x: bx !== null ? bx - r.w / 2 : r.x, y: by !== null ? by - r.h / 2 : r.y };
+  }
+
+  /** Sides of `id` that already have a connector attached (no dot is shown there). */
+  usedSides(id: ElementId): Set<Side> {
+    const el = this.scene.get(id);
+    const out = new Set<Side>();
+    if (!el) return out;
+    for (const cid of this.scene.connectorsOf(id)) {
+      const c = this.scene.get(cid) as ConnectorElement;
+      const end = c.start.id === id ? c.start : c.end;
+      out.add(end.side ?? nearestSide(el, end));
+    }
+    return out;
+  }
+
+  private visibleWorld(): Rect {
+    const a = screenToWorld(this.camera, { x: 0, y: 0 });
+    const b = screenToWorld(this.camera, { x: this.viewport.w, y: this.viewport.h });
+    return rectFromPoints(a, b);
   }
 
   private updateResize(i: Extract<Interaction, { kind: "resize" }>, world: Point, p: PointerInput) {
@@ -518,9 +924,10 @@ export class Editor {
   ) {
     if (!i.tx) {
       if (Math.hypot(screen.x - i.startScreen.x, screen.y - i.startScreen.y) < DRAG_THRESHOLD) return;
-      i.tx = this.scene.begin("Add rectangle");
-      const el = makeRect({ x: i.start.x, y: i.start.y, w: 1, h: 1 });
-      i.tx.add(el);
+      i.tx = this.scene.begin(labelFor(i.tool));
+      const el = makeForTool(i.tool, { x: i.start.x, y: i.start.y, w: 1, h: 1 });
+      if (el.type === "section") i.tx.add(el, 0);
+      else i.tx.add(el);
       i.id = el.id;
     }
     const a = { x: this.snapValue(i.start.x), y: this.snapValue(i.start.y) };
@@ -532,6 +939,51 @@ export class Editor {
     }
     const r = rectFromPoints(a, b);
     i.tx.update(i.id!, { x: r.x, y: r.y, w: Math.max(MIN_SIZE, r.w), h: Math.max(MIN_SIZE, r.h) });
+  }
+
+  private dropTarget(world: Point, skip: ElementId | null): BoardElement | null {
+    const hit = this.hitTest(world, { skip: skip ? new Set([skip]) : undefined });
+    return hit && isConnectable(hit) ? hit : null;
+  }
+
+  private updateConnect(i: Extract<Interaction, { kind: "connect" }>, screen: Point, world: Point) {
+    if (!i.tx) {
+      if (Math.hypot(screen.x - i.startScreen.x, screen.y - i.startScreen.y) < DRAG_THRESHOLD) return;
+      i.tx = this.scene.begin("Add connector");
+      const c = makeConnector({ ...i.from }, freeEnd(world.x, world.y));
+      i.tx.add(c);
+      i.id = c.id;
+    }
+    const target = this.dropTarget(world, null);
+    const valid = target && target.id !== i.from.id ? target : null;
+    this.targetId = valid?.id ?? null;
+    i.tx.update(i.id!, {
+      end: valid
+        ? { id: valid.id, side: this.edgeSide(valid, world), x: world.x, y: world.y }
+        : freeEnd(this.snapValue(world.x), this.snapValue(world.y)),
+    });
+  }
+
+  /** Side to attach to: the nearest side when the pointer is near an edge, otherwise automatic. */
+  private edgeSide(el: Rect, world: Point): Side | null {
+    const m = Math.min(16 / this.camera.zoom, el.w / 4, el.h / 4);
+    const near =
+      world.x - el.x < m || el.x + el.w - world.x < m || world.y - el.y < m || el.y + el.h - world.y < m;
+    return near ? nearestSide(el, world) : null;
+  }
+
+  private updateEndpoint(i: Extract<Interaction, { kind: "endpoint" }>, world: Point) {
+    const c = this.scene.get(i.id) as ConnectorElement | undefined;
+    if (!c) return;
+    const other = i.which === "start" ? c.end : c.start;
+    const target = this.dropTarget(world, i.id);
+    const valid = target && target.id !== other.id ? target : null;
+    this.targetId = valid?.id ?? null;
+    i.tx.update(i.id, {
+      [i.which]: valid
+        ? { id: valid.id, side: this.edgeSide(valid, world), x: world.x, y: world.y }
+        : freeEnd(this.snapValue(world.x), this.snapValue(world.y)),
+    });
   }
 
   // ---------------------------------------------------------------- commands
@@ -548,7 +1000,8 @@ export class Editor {
 
   deleteSelection() {
     if (!this.guard() || this.scene.selection.size === 0) return;
-    const ids = [...this.scene.selection];
+    const ids = new Set(this.scene.selection);
+    for (const id of [...ids]) for (const c of this.scene.connectorsOf(id)) ids.add(c);
     this.scene.transact("Delete", (tx) => ids.forEach((id) => tx.remove(id)), []);
   }
 
@@ -559,6 +1012,163 @@ export class Editor {
       "Duplicate",
       (tx) => clones.forEach((c) => tx.add(c)),
       clones.map((c) => c.id),
+    );
+  }
+
+  /**
+   * Quick add (⌥ + arrow, or a click on a connection dot): a copy of the element on that side,
+   * joined by a connector. Sticky notes are added without a connector.
+   */
+  quickAdd(id: ElementId, side: Side): BoardElement | null {
+    if (!this.guard()) return null;
+    const src = this.scene.get(id);
+    if (!src || !isConnectable(src)) return null;
+    const sticky = src.type === "sticky";
+    const gap = sticky ? 24 : QUICK_ADD_GAP;
+    const d = { top: [0, -1], bottom: [0, 1], left: [-1, 0], right: [1, 0] }[side] as [number, number];
+    let x = src.x + d[0] * (src.w + gap);
+    let y = src.y + d[1] * (src.h + gap);
+    // step sideways until the spot is free
+    const others = this.scene.ordered().filter((e) => e.type !== "connector" && e.type !== "section");
+    for (let k = 0; k < 20; k++) {
+      const r = { x, y, w: src.w, h: src.h };
+      if (!others.some((o) => rectsIntersect(o, { x: r.x + 1, y: r.y + 1, w: r.w - 2, h: r.h - 2 }))) break;
+      if (d[0] !== 0) y += src.h + gap / 2;
+      else x += src.w + gap / 2;
+    }
+    const copy = cloneElements([src], 0, 0)[0]!;
+    const el = { ...copy, x, y, groupIds: [], ...(hasText(copy) ? { text: "" } : {}) } as BoardElement;
+    const opposite = { top: "bottom", bottom: "top", left: "right", right: "left" }[side] as Side;
+    this.scene.transact(
+      "Quick add",
+      (tx) => {
+        tx.add(el);
+        if (!sticky)
+          tx.add(
+            makeConnector(
+              { id: src.id, side, x: src.x, y: src.y },
+              { id: el.id, side: opposite, x: el.x, y: el.y },
+            ),
+          );
+      },
+      [el.id],
+    );
+    return el;
+  }
+
+  // ---------------------------------------------------------------- text editing
+  /** Starts editing the text of `id` in the HTML overlay (one undo step for the whole edit). */
+  startEditing(id: ElementId) {
+    const el = this.scene.get(id);
+    if (!el || !hasText(el) || el.locked || this.scene.inTransaction) return;
+    this.scene.setSelection([id]);
+    this.editTx = this.scene.begin("Edit text");
+    this.editingId = id;
+    this.dotsFor = null;
+    this.notify();
+  }
+
+  /** Live text update while typing; text blocks and shapes grow to fit. */
+  setEditText(text: string) {
+    const el = this.editingId ? this.scene.get(this.editingId) : undefined;
+    if (!el || !this.editTx || !hasText(el)) return;
+    const patch: Record<string, unknown> = { text };
+    if (el.type === "text") patch.h = Math.max(24, textHeight(text, el.w, el.font));
+    if (el.type === "shape") {
+      const box = textBox(el.shape, el);
+      const need = textHeight(text, box.w, el.font);
+      if (need > box.h)
+        patch.h = Math.ceil((el.h + (need - box.h) * (el.h / Math.max(1, box.h))) / GRID) * GRID;
+    }
+    this.editTx.update(el.id, patch);
+  }
+
+  /** Ends editing; empty text blocks are removed. */
+  stopEditing() {
+    if (!this.editTx || !this.editingId) return;
+    const id = this.editingId;
+    const el = this.scene.get(id);
+    if (el?.type === "text" && !el.text.trim()) this.editTx.remove(id);
+    this.editTx.commit(this.scene.get(id) ? [id] : []);
+    this.editTx = null;
+    this.editingId = null;
+    this.notify();
+  }
+
+  /** Where the overlay text field goes (screen px) and how it is styled. */
+  editingLayout(): {
+    box: Rect;
+    font: TextStyle;
+    valign: "top" | "middle";
+    text: string;
+    multiline: boolean;
+  } | null {
+    const el = this.editingId ? this.scene.get(this.editingId) : undefined;
+    if (!el || !hasText(el)) return null;
+    const z = this.camera.zoom;
+    let box: Rect;
+    let font: TextStyle;
+    let valign: "top" | "middle" = "top";
+    switch (el.type) {
+      case "shape":
+        box = textBox(el.shape, el);
+        font = el.font;
+        valign = "middle";
+        break;
+      case "sticky":
+        box = { x: el.x + 14, y: el.y + 14, w: el.w - 28, h: el.h - 28 };
+        font = el.font;
+        break;
+      case "text":
+        box = { x: el.x, y: el.y, w: el.w, h: Math.max(el.h, el.font.size * LINE_HEIGHT) };
+        font = el.font;
+        break;
+      case "section":
+        box = { x: el.x + SECTION_TITLE.pad + 4, y: el.y + 6, w: Math.max(120, el.w - 28), h: 22 };
+        font = { size: SECTION_TITLE.size, bold: true, align: "left" };
+        break;
+      case "connector": {
+        const m = flatten(el);
+        const mid = m[Math.floor(m.length / 2)]!;
+        const c = connectorMid(el);
+        void mid;
+        box = { x: c.x - 80, y: c.y - 10, w: 160, h: 20 };
+        font = { size: 13, bold: false, align: "center" };
+        valign = "middle";
+        break;
+      }
+    }
+    const tl = worldToScreenPt(this.camera, { x: box.x, y: box.y });
+    return {
+      box: { x: tl.x, y: tl.y, w: box.w * z, h: box.h * z },
+      font: { ...font, size: font.size * z },
+      valign,
+      text: el.text,
+      multiline: el.type !== "section",
+    };
+  }
+
+  // ---------------------------------------------------------------- styling helpers
+  setConnector(patch: Partial<Pick<ConnectorElement, "routing" | "arrowStart" | "arrowEnd">>) {
+    if (!this.guard()) return;
+    const cs = this.scene.selected().filter((e): e is ConnectorElement => e.type === "connector");
+    if (cs.length === 0) return;
+    this.scene.transact("Connector style", (tx) => cs.forEach((c) => tx.update(c.id, patch)));
+  }
+
+  setFont(patch: Partial<TextStyle>) {
+    if (!this.guard()) return;
+    const els = this.scene
+      .selected()
+      .filter((e) => e.type === "shape" || e.type === "text" || e.type === "sticky");
+    if (els.length === 0) return;
+    this.scene.transact("Text style", (tx) =>
+      els.forEach((e) => {
+        const font = { ...(e as { font: TextStyle }).font, ...patch };
+        const p: Record<string, unknown> = { font };
+        if (e.type === "text") p.h = Math.max(24, textHeight(e.text, e.w, font));
+        tx.update(e.id, p);
+      }),
     );
   }
 
@@ -678,6 +1288,7 @@ export class Editor {
 
   /** Esc: cancel gesture → back to selector → deselect → leave drawing/wireframe mode. */
   escape() {
+    if (this.editingId) return this.stopEditing();
     if (this.cancelInteraction()) return;
     if (this.tool !== "select") return this.setTool("select");
     if (this.scene.selection.size > 0) return this.scene.setSelection([]);
@@ -798,6 +1409,54 @@ export class Editor {
       },
       // tools
       { id: "rect", key: "r", modes: shapeModes, run: () => this.setTool("rect"), label: "Rectangle" },
+      ...DIAGRAM_SHAPE_KEYS.map(([key, kind]) => ({
+        id: "shape-" + kind,
+        key,
+        modes: ["diagram"] as BoardMode[],
+        run: () => this.setTool(kind),
+        label: kind,
+      })),
+      { id: "oval-wf", key: "o", modes: ["wireframe"], run: () => this.setTool("oval"), label: "Circle" },
+      { id: "sticky", key: "n", modes: shapeModes, run: () => this.setTool("sticky"), label: "Sticky note" },
+      { id: "text", key: "t", modes: shapeModes, run: () => this.setTool("text"), label: "Text" },
+      {
+        id: "connector",
+        key: "c",
+        modes: shapeModes,
+        run: () => this.setTool("connector"),
+        label: "Connector",
+      },
+      {
+        id: "connectorL",
+        key: "l",
+        modes: ["diagram"],
+        run: () => this.setTool("connector"),
+        label: "Connector",
+      },
+      { id: "section", key: ".", modes: shapeModes, run: () => this.setTool("section"), label: "Section" },
+      {
+        id: "allTools",
+        key: "/",
+        modes: shapeModes,
+        run: () => this.setTool(this.tool === "all" ? "select" : "all"),
+        label: "All tools",
+      },
+      {
+        id: "editText",
+        key: "Enter",
+        when: () => this.scene.selection.size === 1,
+        run: () => this.startEditing([...this.scene.selection][0]!),
+        label: "Edit text",
+      },
+      // "S then H": hexagon from the shapes panel (H alone enters drawing mode)
+      {
+        id: "panelHexagon",
+        key: "h",
+        modes: ["diagram"],
+        when: () => this.tool === "shapes" || this.tool === "all",
+        run: () => this.setTool("hexagon"),
+        label: "Hexagon",
+      },
       {
         id: "shapes",
         key: "s",
@@ -847,6 +1506,18 @@ export class Editor {
       const m = e.shiftKey ? GRID : 1;
       this.nudge(dx * m, dy * m);
     };
+    const quick = (side: Side) => () => {
+      const id = [...this.scene.selection][0];
+      if (id) this.quickAdd(id, side);
+    };
+    const single = () =>
+      this.scene.selection.size === 1 && isConnectable(this.scene.get([...this.scene.selection][0]!)!);
+    this.keymap.register(
+      { id: "quickL", key: "ArrowLeft", alt: true, when: single, run: quick("left"), label: "Quick add" },
+      { id: "quickR", key: "ArrowRight", alt: true, when: single, run: quick("right"), label: "Quick add" },
+      { id: "quickU", key: "ArrowUp", alt: true, when: single, run: quick("top"), label: "Quick add" },
+      { id: "quickD", key: "ArrowDown", alt: true, when: single, run: quick("bottom"), label: "Quick add" },
+    );
     for (const shift of [false, true]) {
       this.keymap.register(
         { id: "nudgeL", key: "ArrowLeft", shift, allowRepeat: true, when: has, run: nudge(-1, 0) },
@@ -857,6 +1528,19 @@ export class Editor {
     }
   }
 }
+
+/** Diagram-mode shape letters (spec §1.4). H is the drawing-mode key; hexagon is "S then H". */
+export const DIAGRAM_SHAPE_KEYS: [string, ShapeKind][] = [
+  ["u", "pill"],
+  ["o", "oval"],
+  ["d", "diamond"],
+  ["a", "trapezoid"],
+  ["g", "triangle"],
+  ["y", "cylinder"],
+  ["b", "bracket"],
+  ["v", "star"],
+  ["j", "cloud"],
+];
 
 export function handlePoint(b: Rect, h: Handle): Point {
   const cx = b.x + b.w / 2;
@@ -923,3 +1607,21 @@ export function resizeBounds(
   }
   return { x, y, w, h: hh };
 }
+
+function connectorMid(c: ConnectorElement): Point {
+  const pts = flatten(c);
+  let total = 0;
+  for (let i = 1; i < pts.length; i++)
+    total += Math.hypot(pts[i]!.x - pts[i - 1]!.x, pts[i]!.y - pts[i - 1]!.y);
+  let left = total / 2;
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1]!;
+    const b = pts[i]!;
+    const seg = Math.hypot(b.x - a.x, b.y - a.y);
+    if (left <= seg && seg > 0)
+      return { x: a.x + ((b.x - a.x) * left) / seg, y: a.y + ((b.y - a.y) * left) / seg };
+    left -= seg;
+  }
+  return pts[0] ?? { x: 0, y: 0 };
+}
+void connectorLayout;

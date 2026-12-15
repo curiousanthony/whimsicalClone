@@ -55,14 +55,14 @@ const SELECT_GROUP: ToolDef[] = [
 ];
 
 const SHARED_GROUP: ToolDef[] = [
-  { id: "connector", label: "Connector", icon: "connector", keys: ["C"], phase: 4 },
-  { id: "text", label: "Text", icon: "text", keys: ["T"], phase: 4 },
+  { id: "connector", label: "Connector", icon: "connector", keys: ["C"] },
+  { id: "text", label: "Text", icon: "text", keys: ["T"] },
   { id: "icons", label: "Icons", icon: "icons", keys: ["X"], panel: "icons", phase: 8 },
   { id: "link", label: "Link", icon: "link", keys: ["K"], phase: 9 },
   { id: "pencil", label: "Pencil", icon: "pencil", keys: ["H"], enterMode: "drawing" },
-  { id: "section", label: "Section", icon: "section", keys: ["."], phase: 4 },
+  { id: "section", label: "Section", icon: "section", keys: ["."] },
   { id: "layout", label: "Layout", icon: "layout", phase: 9 },
-  { id: "all", label: "All tools", icon: "plus", keys: ["/"], phase: 9 },
+  { id: "all", label: "All tools", icon: "plus", keys: ["/"], panel: "all" },
 ];
 
 export const TOOL_GROUPS: Record<Exclude<BoardMode, "drawing">, ToolDef[][]> = {
@@ -70,7 +70,7 @@ export const TOOL_GROUPS: Record<Exclude<BoardMode, "drawing">, ToolDef[][]> = {
     SELECT_GROUP,
     [
       { id: "shapes", label: "Shapes", icon: "shapes", keys: ["S"], panel: "shapes" },
-      { id: "sticky", label: "Sticky note", icon: "sticky", keys: ["N"], phase: 4 },
+      { id: "sticky", label: "Sticky note", icon: "sticky", keys: ["N"] },
       { id: "mindmap", label: "Mind map", icon: "mindmap", keys: ["M"], phase: 5 },
     ],
     SHARED_GROUP,
@@ -106,16 +106,16 @@ export const PANELS: Record<string, PanelDef> = {
     search: "Search shapes",
     items: [
       { id: "rect", label: "Rectangle", keys: ["R"], tool: "rect" },
-      { id: "pill", label: "Pill", keys: ["U"], phase: 4 },
-      { id: "oval", label: "Oval", keys: ["O"], phase: 4 },
-      { id: "diamond", label: "Diamond", keys: ["D"], phase: 4 },
-      { id: "trapezoid", label: "Trapezoid", keys: ["A"], phase: 4 },
-      { id: "triangle", label: "Triangle", keys: ["G"], phase: 4 },
-      { id: "hexagon", label: "Hexagon", keys: ["S", "H"], phase: 4 },
-      { id: "cylinder", label: "Cylinder", keys: ["Y"], phase: 4 },
-      { id: "bracket", label: "Bracket", keys: ["B"], phase: 4 },
-      { id: "star", label: "Star", keys: ["V"], phase: 4 },
-      { id: "cloud", label: "Cloud", keys: ["J"], phase: 4 },
+      { id: "pill", label: "Pill", keys: ["U"], tool: "pill" },
+      { id: "oval", label: "Oval", keys: ["O"], tool: "oval" },
+      { id: "diamond", label: "Diamond", keys: ["D"], tool: "diamond" },
+      { id: "trapezoid", label: "Trapezoid", keys: ["A"], tool: "trapezoid" },
+      { id: "triangle", label: "Triangle", keys: ["G"], tool: "triangle" },
+      { id: "hexagon", label: "Hexagon", keys: ["S", "H"], tool: "hexagon" },
+      { id: "cylinder", label: "Cylinder", keys: ["Y"], tool: "cylinder" },
+      { id: "bracket", label: "Bracket", keys: ["B"], tool: "bracket" },
+      { id: "star", label: "Star", keys: ["V"], tool: "star" },
+      { id: "cloud", label: "Cloud", keys: ["J"], tool: "cloud" },
     ],
   },
   components: {
@@ -145,6 +145,30 @@ export const PANELS: Record<string, PanelDef> = {
   },
   icons: { id: "icons", search: "Search icons", items: [] },
 };
+
+/** All tools (/): everything the toolbar and panels offer, searchable. */
+PANELS.all = {
+  id: "all",
+  search: "Search all tools",
+  items: [
+    ...PANELS.shapes!.items,
+    { id: "sticky", label: "Sticky note", keys: ["N"], tool: "sticky" },
+    { id: "text", label: "Text", keys: ["T"], tool: "text" },
+    { id: "connector", label: "Connector", keys: ["C"], tool: "connector" },
+    { id: "section", label: "Section", keys: ["."], tool: "section" },
+    { id: "mindmap", label: "Mind map", keys: ["M"], phase: 5 },
+    { id: "wireframe", label: "Wireframe mode", keys: ["W"], tool: "mode:wireframe" },
+    { id: "drawing", label: "Drawing mode", keys: ["H"], tool: "mode:drawing" },
+    { id: "icons", label: "Icon", keys: ["X"], phase: 8 },
+  ],
+};
+
+/** Tools armed from a panel keep that panel's toolbar button highlighted. */
+export function panelOwning(tool: string): string | null {
+  if (PANELS.shapes!.items.some((i) => i.tool === tool)) return "shapes";
+  if (PANELS.components!.items.some((i) => i.tool === tool)) return "components";
+  return null;
+}
 
 /** Drawing-mode toolbar (replaces the normal toolbar while drawing). */
 export const DRAW_TOOLS = [

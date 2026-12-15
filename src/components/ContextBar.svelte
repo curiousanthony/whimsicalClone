@@ -2,6 +2,9 @@
   import { Copy, BringToFront, SendToBack, Group, Ungroup, Lock, LockOpen, Trash2, X } from "@lucide/svelte";
   import type { Editor } from "../lib/canvas/editor";
   import { PALETTE, applyStyleKind, type ShapeStyleKind } from "../lib/canvas/style";
+  import { STICKY_COLOURS } from "../lib/canvas/elements";
+  import { TEXT_SIZES } from "../lib/canvas/text";
+  import type { Arrowhead, ConnectorElement, Routing, TextStyle } from "../lib/canvas/types";
 
   let { editor, version }: { editor: Editor; version: number } = $props();
 
@@ -22,9 +25,28 @@
           : "border";
     const grouped = sel.some((e) => e.groupIds.length > 0);
     const locked = sel.every((e) => e.locked);
-    const top = b.y - 52 < 56 ? b.y + b.h + 12 : b.y - 52;
-    const left = Math.max(80, Math.min(editor.viewport.w - 380, b.x + b.w / 2 - 170));
-    return { colour, kind, grouped, locked, count: sel.length, top, left };
+    const top = b.y - 70 < 56 ? b.y + b.h + 28 : b.y - 70;
+    const left = Math.max(80, Math.min(editor.viewport.w - 460, b.x + b.w / 2 - 200));
+    const types = new Set(sel.map((e) => e.type));
+    const only = types.size === 1 ? first.type : null;
+    const conn = only === "connector" ? (first as ConnectorElement) : null;
+    const fontEl = sel.find((e) => e.type === "shape" || e.type === "text" || e.type === "sticky") as
+      { font: TextStyle } | undefined;
+    if (editor.editingId) return null;
+    return {
+      colour,
+      kind,
+      grouped,
+      locked,
+      count: sel.length,
+      top,
+      left,
+      shapes: only === "shape",
+      sticky: only === "sticky",
+      conn,
+      size: fontEl?.font.size ?? null,
+      fill: first.style.fill,
+    };
   });
 
   function setColour(c: (typeof PALETTE)[number]) {
@@ -35,6 +57,25 @@
   function setKind(kind: ShapeStyleKind) {
     const c = info?.colour ?? PALETTE[0]!;
     editor.updateSelected("Style", () => ({ style: styleFor(c, kind) }));
+  }
+  function setSticky(fill: string) {
+    editor.updateSelected("Colour", (e) => ({ style: { ...e.style, fill } }));
+    paletteOpen = false;
+  }
+  function setRouting(routing: Routing) {
+    editor.setConnector({ routing });
+  }
+  function toggleArrow(which: "arrowStart" | "arrowEnd", cur: Arrowhead) {
+    editor.setConnector({ [which]: cur === "none" ? "arrow" : "none" });
+  }
+  function toggleDashed() {
+    editor.updateSelected("Line style", (e) => ({
+      style: { ...e.style, strokeStyle: e.style.strokeStyle === "dashed" ? "solid" : "dashed" },
+    }));
+  }
+  function setLineColour(stroke: string) {
+    editor.updateSelected("Colour", (e) => ({ style: { ...e.style, stroke } }));
+    paletteOpen = false;
   }
   function styleFor(c: (typeof PALETTE)[number], kind: ShapeStyleKind) {
     const s = applyStyleKind(c, kind);
@@ -51,46 +92,163 @@
     role="toolbar"
     aria-label="Selection"
   >
-    <div class="pal-wrap">
-      <button class="cbtn" aria-label="Colour" onclick={() => (paletteOpen = !paletteOpen)}>
-        <span
-          class="swatch"
-          style:background={info.kind === "fill" ? info.colour.stroke : info.colour.fill}
-          style:border-color={info.colour.stroke}
-        ></span>
-      </button>
-      {#if paletteOpen}
-        <div class="palette glass" role="listbox" aria-label="Colours">
-          {#each PALETTE as c (c.name)}
-            <button
-              class="pcell"
-              class:on={c === info.colour}
-              title={c.name}
-              aria-label={c.name}
-              onclick={() => setColour(c)}
-              style:background={c.fill}
-              style:border-color={c.stroke}
-            ></button>
-          {/each}
-        </div>
-      {/if}
-    </div>
-    <div class="seg" role="radiogroup" aria-label="Shape style">
-      {#each [["fill", "Fill"], ["border", "Border"], ["dashed", "Dashed"]] as [k, label] (k)}
-        <button
-          class="cbtn sm"
-          class:active={info.kind === k}
-          role="radio"
-          aria-checked={info.kind === k}
-          aria-label={label}
-          title={label}
-          onclick={() => setKind(k as ShapeStyleKind)}
-        >
-          <span class="kind {k}"></span>
+    {#if info.shapes}
+      <div class="pal-wrap">
+        <button class="cbtn" aria-label="Colour" onclick={() => (paletteOpen = !paletteOpen)}>
+          <span
+            class="swatch"
+            style:background={info.kind === "fill" ? info.colour.stroke : info.colour.fill}
+            style:border-color={info.colour.stroke}
+          ></span>
         </button>
-      {/each}
-    </div>
-    <span class="csep"></span>
+        {#if paletteOpen}
+          <div class="palette glass" role="listbox" aria-label="Colours">
+            {#each PALETTE as c (c.name)}
+              <button
+                class="pcell"
+                class:on={c === info.colour}
+                title={c.name}
+                aria-label={c.name}
+                onclick={() => setColour(c)}
+                style:background={c.fill}
+                style:border-color={c.stroke}
+              ></button>
+            {/each}
+          </div>
+        {/if}
+      </div>
+      <div class="seg" role="radiogroup" aria-label="Shape style">
+        {#each [["fill", "Fill"], ["border", "Border"], ["dashed", "Dashed"]] as [k, label] (k)}
+          <button
+            class="cbtn sm"
+            class:active={info.kind === k}
+            role="radio"
+            aria-checked={info.kind === k}
+            aria-label={label}
+            title={label}
+            onclick={() => setKind(k as ShapeStyleKind)}
+          >
+            <span class="kind {k}"></span>
+          </button>
+        {/each}
+      </div>
+      <span class="csep"></span>
+    {:else if info.sticky}
+      <div class="pal-wrap">
+        <button class="cbtn" aria-label="Colour" onclick={() => (paletteOpen = !paletteOpen)}>
+          <span class="swatch" style:background={info.fill} style:border-color="rgba(41,56,69,.25)"></span>
+        </button>
+        {#if paletteOpen}
+          <div class="palette glass sticky" role="listbox" aria-label="Colours">
+            {#each STICKY_COLOURS as c (c.name)}
+              <button
+                class="pcell"
+                class:on={c.fill === info.fill}
+                title={c.name}
+                aria-label={c.name}
+                onclick={() => setSticky(c.fill)}
+                style:background={c.fill}
+                style:border-color="rgba(41,56,69,.2)"
+              ></button>
+            {/each}
+          </div>
+        {/if}
+      </div>
+      <span class="csep"></span>
+    {:else if info.conn}
+      {@const conn = info.conn}
+      <div class="pal-wrap">
+        <button class="cbtn" aria-label="Line colour" onclick={() => (paletteOpen = !paletteOpen)}>
+          <span class="swatch line" style:background={conn.style.stroke}></span>
+        </button>
+        {#if paletteOpen}
+          <div class="palette glass" role="listbox" aria-label="Colours">
+            {#each PALETTE as c (c.name)}
+              <button
+                class="pcell"
+                class:on={c.stroke === conn.style.stroke}
+                title={c.name}
+                aria-label={c.name}
+                onclick={() => setLineColour(c.stroke)}
+                style:background={c.stroke}
+                style:border-color={c.stroke}
+              ></button>
+            {/each}
+          </div>
+        {/if}
+      </div>
+      <div class="seg" role="radiogroup" aria-label="Line type">
+        {#each [["elbow", "Elbow"], ["straight", "Straight"], ["curved", "Curved"]] as [k, label] (k)}
+          <button
+            class="cbtn sm"
+            class:active={conn.routing === k}
+            role="radio"
+            aria-checked={conn.routing === k}
+            aria-label={label}
+            title={label}
+            onclick={() => setRouting(k as Routing)}
+          >
+            <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+              {#if k === "elbow"}<path d="M3 13V8h10V3" />{:else if k === "straight"}<path
+                  d="M3 13 13 3"
+                />{:else}<path d="M3 13C3 6 13 10 13 3" />{/if}
+            </svg>
+          </button>
+        {/each}
+      </div>
+      <button
+        class="cbtn sm"
+        class:active={conn.arrowStart !== "none"}
+        aria-label="Start arrow"
+        title="Start arrow"
+        onclick={() => toggleArrow("arrowStart", conn.arrowStart)}
+      >
+        <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+          <path d="M14 8H3M7 4 3 8l4 4" />
+        </svg>
+      </button>
+      <button
+        class="cbtn sm"
+        class:active={conn.arrowEnd !== "none"}
+        aria-label="End arrow"
+        title="End arrow"
+        onclick={() => toggleArrow("arrowEnd", conn.arrowEnd)}
+      >
+        <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+          <path d="M2 8h11M9 4l4 4-4 4" />
+        </svg>
+      </button>
+      <button
+        class="cbtn sm"
+        class:active={conn.style.strokeStyle === "dashed"}
+        aria-label="Dashed line"
+        title="Dashed line"
+        onclick={toggleDashed}
+      >
+        <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+          <path d="M2 8h3M7 8h3M12 8h2" />
+        </svg>
+      </button>
+      <span class="csep"></span>
+    {/if}
+    {#if info.size !== null}
+      <div class="seg" role="radiogroup" aria-label="Text size">
+        {#each TEXT_SIZES as t (t.label)}
+          <button
+            class="cbtn sm txt"
+            class:active={info.size === t.size}
+            role="radio"
+            aria-checked={info.size === t.size}
+            aria-label="Text size {t.label}"
+            title="Text size {t.label}"
+            onclick={() => editor.setFont({ size: t.size })}
+          >
+            {t.label}
+          </button>
+        {/each}
+      </div>
+      <span class="csep"></span>
+    {/if}
     <button class="cbtn" aria-label="Duplicate" title="Duplicate  ⌘D" onclick={() => editor.duplicate()}>
       <Copy size={17} />
     </button>
@@ -227,5 +385,25 @@
   .pcell.on {
     outline: 2px solid var(--accent);
     outline-offset: 2px;
+  }
+  .cbtn svg {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.6;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .cbtn.txt {
+    font-size: 11px;
+    font-weight: 600;
+    min-width: 26px;
+  }
+  .swatch.line {
+    height: 4px;
+    border-radius: 2px;
+    border: 0;
+  }
+  .palette.sticky {
+    grid-template-columns: repeat(7, 1fr);
   }
 </style>

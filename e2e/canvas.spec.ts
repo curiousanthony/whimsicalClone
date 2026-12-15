@@ -125,7 +125,9 @@ test("performance: 2,000 elements pan and zoom well inside a 60 fps frame budget
       const y = Math.floor(i / 50) * 60;
       tx.add({
         id: "p" + i,
-        type: "rect",
+        type: "shape",
+        shape: "rect",
+        font: { size: 14, bold: false, align: "center" },
         x,
         y,
         w: 48,
