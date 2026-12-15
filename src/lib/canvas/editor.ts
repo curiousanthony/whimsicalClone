@@ -1605,7 +1605,16 @@ export class Editor {
     const mod = isModPressed(e, this.mac);
     // typing on a selected mind map node replaces its text
     const node = this.selectedMind();
-    if (node && !mod && !e.ctrlKey && !e.altKey && e.key.length === 1 && e.key !== " " && !node.locked) {
+    if (
+      node &&
+      !mod &&
+      !e.ctrlKey &&
+      !e.metaKey &&
+      !e.altKey &&
+      e.key.length === 1 &&
+      e.key !== " " &&
+      !node.locked
+    ) {
       this.startEditing(node.id);
       this.editSeed = e.key;
       this.setEditText(e.key);

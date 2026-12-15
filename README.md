@@ -141,3 +141,21 @@ The browser build (`pnpm dev`, Playwright) uses the same code with an in-browser
 - **Quick add**: ⌥ + arrow, or a click on a connection dot, adds a connected copy on that side, stepping aside if the spot is taken.
 - **Snapping**: grid (12 px) plus object snapping to edges and centres, with red guides. Hold ⌘ for grid only, backtick for no snapping.
 - The look of shapes, connectors, colours and panels is this app's own design. The shortcuts and behaviour follow Whimsical's documentation.
+
+## Mind maps (Phase 5)
+
+- **M** then a click starts a map: type the central topic, then:
+  - **Tab** adds a child.
+  - **↩** adds a sibling.
+  - **⌘↩** adds a sibling above.
+  - **⌥↩** inserts a parent.
+  - **⇧↩** adds a line break.
+- With a node selected:
+  - Arrow keys move between nodes.
+  - Typing replaces the node's text, and ↩ / Tab work without editing first.
+  - **⌘/** collapses or expands the node.
+  - **⌃⌘]** / **⌃⌘[** indent and outdent it.
+  - Deleting the node deletes its branch.
+- **Layout and moving:** the map lays itself out to the right of the root. Siblings never overlap, and each main branch gets its own colour. Dragging the root moves the whole map; dragging a node onto another node moves the branch there.
+- **⇧X** (icon on a node) is a stub until the icon picker lands in Phase 8.
+- Nodes, collapse state and layout are saved in the board file.
