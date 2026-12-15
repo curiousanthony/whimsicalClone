@@ -1,0 +1,88 @@
+@font-face {
+  font-family: "Dinsical";
+  src: url("./assets/fonts/Dinsical.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: block;
+}
+
+:root {
+  --canvas: #f0f4f7;
+  --dot: #c9d3dc;
+  --ink: #293845;
+  --muted: #6b7a88;
+  --accent: #7b4fe0;
+  --accent-soft: rgba(123, 79, 224, 0.12);
+  --purple: #6558f5;
+  --danger: #d64545;
+  --glass-bg: rgba(255, 255, 255, 0.62);
+  --glass-strong: rgba(255, 255, 255, 0.78);
+  --glass-edge: rgba(255, 255, 255, 0.85);
+  --glass-hover: rgba(41, 56, 69, 0.08);
+  --glass-shadow: 0 10px 30px rgba(24, 36, 48, 0.14), 0 1px 2px rgba(24, 36, 48, 0.1);
+  --radius-panel: 16px;
+  --titlebar-h: 46px;
+  font-family:
+    "Dinsical",
+    -apple-system,
+    BlinkMacSystemFont,
+    "Helvetica Neue",
+    sans-serif;
+  font-size: 14px;
+  color: var(--ink);
+  -webkit-font-smoothing: antialiased;
+  color-scheme: light;
+}
+
+* {
+  box-sizing: border-box;
+}
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  /* Transparent so the native window vibrancy shows through behind the home screen. */
+  background: transparent;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: default;
+}
+#app {
+  height: 100%;
+}
+button,
+input {
+  font: inherit;
+  color: inherit;
+}
+button {
+  cursor: default;
+}
+kbd {
+  font-family: inherit;
+}
+
+.glass {
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: blur(22px) saturate(1.7);
+  backdrop-filter: blur(22px) saturate(1.7);
+  border: 1px solid var(--glass-edge);
+  border-radius: var(--radius-panel);
+  box-shadow:
+    var(--glass-shadow),
+    inset 0 1px 0 rgba(255, 255, 255, 0.6);
+}
+@media (prefers-reduced-transparency: reduce) {
+  .glass {
+    background: #fff;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+}

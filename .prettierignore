@@ -1,0 +1,10 @@
+dist
+node_modules
+src-tauri/target
+src-tauri/gen
+prototypes
+pnpm-lock.yaml
+playwright-report
+test-results
+src-tauri/icons
+*.md

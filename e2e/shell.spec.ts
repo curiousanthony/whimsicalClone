@@ -1,0 +1,22 @@
+import { expect, test } from "@playwright/test";
+
+test("opens on the home screen and enters a board shell", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Recent" })).toBeVisible();
+  await page.getByRole("button", { name: "New board" }).click();
+  await expect(page.getByRole("navigation", { name: "Tools" })).toBeVisible();
+  await expect(page.getByRole("group", { name: "Zoom" })).toBeVisible();
+  await page.getByRole("button", { name: "Back to home" }).click();
+  await expect(page.getByRole("heading", { name: "Recent" })).toBeVisible();
+});
+
+test("makes no network request outside the app origin", async ({ page }) => {
+  const external: string[] = [];
+  page.on("request", (r) => {
+    if (!r.url().startsWith("http://localhost:4173") && !r.url().startsWith("data:")) external.push(r.url());
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "New board" }).click();
+  await page.waitForLoadState("networkidle");
+  expect(external).toEqual([]);
+});
