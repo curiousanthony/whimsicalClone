@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Higher-fi: Canvas with a wireframe and a mind map</title>
+<link rel="stylesheet" href="hifi.css">
+</head>
+<body data-mode="diagram">
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <symbol id="i-diagram" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="8" y="3" width="8" height="5" rx="1.2"/><rect x="3" y="16" width="7" height="5" rx="1.2"/><rect x="14" y="16" width="7" height="5" rx="1.2"/><path d="M12 8v4M6.5 16v-4h11v4"/></symbol>
+  <symbol id="i-wire" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M9 9v11"/></symbol>
+  <symbol id="i-shapes" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="8" height="8" rx="1.5"/><circle cx="16.5" cy="16.5" r="4.5"/></symbol>
+  <symbol id="i-frames" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/></symbol>
+  <symbol id="i-comp" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="6" width="18" height="5" rx="2.5"/><rect x="3" y="14" width="11" height="5" rx="1.5"/></symbol>
+  <symbol id="i-mind" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="5" cy="12" r="2.2"/><circle cx="19" cy="5" r="2"/><circle cx="19" cy="12" r="2"/><circle cx="19" cy="19" r="2"/><path d="M7.2 12c5 0 5-7 9.8-7M7.2 12h9.6M7.2 12c5 0 5 7 9.8 7"/></symbol>
+  <symbol id="i-note" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 4h16v11l-5 5H4z"/><path d="M20 15h-5v5"/></symbol>
+  <symbol id="i-conn" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19V9a3 3 0 0 1 3-3h11"/><path d="M15 3l3 3-3 3"/></symbol>
+  <symbol id="i-text" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 6V4.5h14V6M12 4.5v15M9 19.5h6"/></symbol>
+  <symbol id="i-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><circle cx="12" cy="8" r="3.2"/><path d="M5 20c1-4 4-5.5 7-5.5s6 1.5 7 5.5"/><path d="M18.5 3.5l.6 1.4 1.4.6-1.4.6-.6 1.4-.6-1.4-1.4-.6 1.4-.6z" fill="currentColor"/></symbol>
+  <symbol id="i-draw" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20l4-1L19.5 7.5a2.1 2.1 0 0 0-3-3L5 16z"/><path d="M14.5 6.5l3 3"/></symbol>
+  <symbol id="i-section" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></symbol>
+  <symbol id="i-star" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1.1 5.9L12 16.9l-5.3 2.8 1.1-5.9L3.5 9.7l5.9-.8z"/></symbol>
+  <symbol id="i-heart" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 20s-7-4.4-7-9.5A4 4 0 0 1 12 8a4 4 0 0 1 7 2.5C19 15.6 12 20 12 20z"/></symbol>
+  <symbol id="i-home" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M4 11l8-7 8 7v9H4z"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="8" r="3.5"/><path d="M5 20c1-4 4-6 7-6s6 2 7 6"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+  <symbol id="i-cal" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/></symbol>
+  <symbol id="i-mail" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="5.5" width="18" height="13" rx="2"/><path d="M3.5 7l8.5 6 8.5-6"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20a2 2 0 0 0 4 0"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/></symbol>
+  <symbol id="i-cloud" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M7 18h10a4 4 0 0 0 .5-8A6 6 0 0 0 6 9a4.5 4.5 0 0 0 1 9z"/></symbol>
+  <symbol id="i-bolt" viewBox="0 0 24 24" fill="currentColor"><path d="M13 2L4 14h6l-1 8 9-12h-6z"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+  <symbol id="i-img" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3.5" y="5" width="17" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M4 17l5-4 4 3 3-2 4 3"/></symbol>
+</defs></svg>
+
+<div class="canvas" id="canvas"></div>
+
+<header class="titlebar">
+  <div class="traffic"><i></i><i></i><i></i></div>
+  <span class="file-icon"><svg width="14" height="14"><use href="#i-diagram"/></svg></span>
+  <span class="title">Product ideas <span class="chev">&#9662;</span></span>
+  <span class="spacer"></span>
+  <span class="saved">Saved on this Mac</span>
+  <button class="tb-btn" id="glass-toggle" title="Switch glass style">Glass: dark</button>
+  <button class="tb-btn">Export</button>
+</header>
+
+<nav class="toolbar glass" aria-label="Tools">
+  <div class="modes">
+    <button class="tbtn" data-mode-btn="diagram"><svg><use href="#i-diagram"/></svg><span class="tip">Diagramming mode</span></button>
+    <button class="tbtn" data-mode-btn="wireframe"><svg><use href="#i-wire"/></svg><span class="tip">Wireframe mode<kbd>W</kbd></span></button>
+  </div>
+  <div class="sep"></div>
+  <div data-show-mode="diagram drawing" style="display:contents">
+    <button class="tbtn" data-tool><svg><use href="#i-shapes"/></svg><span class="tip">Diagram shapes<kbd>S</kbd></span></button>
+    <button class="tbtn" data-tool><svg><use href="#i-mind"/></svg><span class="tip">Mind map<kbd>M</kbd></span></button>
+    <button class="tbtn" data-tool><svg><use href="#i-note"/></svg><span class="tip">Sticky note<kbd>N</kbd></span></button>
+  </div>
+  <div data-show-mode="wireframe" style="display:contents">
+    <button class="tbtn" data-tool><svg><use href="#i-frames"/></svg><span class="tip">Frames<kbd>F</kbd></span></button>
+    <button class="tbtn" data-tool><svg><use href="#i-comp"/></svg><span class="tip">Components<kbd>E</kbd></span></button>
+    <button class="tbtn" data-tool><svg><use href="#i-note"/></svg><span class="tip">Sticky note<kbd>N</kbd></span></button>
+  </div>
+  <div class="sep"></div>
+  <button class="tbtn" data-tool><svg><use href="#i-conn"/></svg><span class="tip">Connector<kbd>C</kbd></span></button>
+  <button class="tbtn" data-tool><svg><use href="#i-text"/></svg><span class="tip">Text<kbd>T</kbd></span></button>
+  <button class="tbtn" data-tool data-opens="icon-picker"><svg><use href="#i-icon"/></svg><span class="tip">Icon<kbd>X</kbd></span></button>
+  <button class="tbtn" data-tool data-mode-btn="drawing"><svg><use href="#i-draw"/></svg><span class="tip">Freehand drawing<kbd>H</kbd></span></button>
+  <button class="tbtn" data-tool><svg><use href="#i-section"/></svg><span class="tip">Section<kbd>.</kbd></span></button>
+  <div class="sep"></div>
+  <button class="tbtn" data-toggle="all-tools"><svg><use href="#i-plus"/></svg><span class="tip">All tools<kbd>/</kbd></span></button>
+</nav>
+
+<!-- Wireframe: phone -->
+<div class="wf-frame" id="wf" style="left:150px; top:120px">
+  <div class="frame-name">Mobile &middot; Home</div>
+  <div class="wf-screen">
+    <div class="wf-status"><span>9:41</span><span>&#9679;&#9679;&#9679; &#9646;</span></div>
+    <div class="wf-nav"><span>Discover</span><svg width="22" height="22" style="color:#6b7a88"><use href="#i-user"/></svg></div>
+    <div class="wf-search"><svg width="15" height="15"><use href="#i-search"/></svg>Search</div>
+    <div class="wf-card"><div class="wf-thumb"></div><div class="wf-lines" style="flex:1"><i style="width:80%"></i><i style="width:55%"></i></div></div>
+    <div class="wf-card"><div class="wf-thumb"></div><div class="wf-lines" style="flex:1"><i style="width:70%"></i><i style="width:45%"></i></div></div>
+    <div class="wf-card" id="wf-card3"><div class="wf-thumb"></div><div class="wf-lines" style="flex:1"><i style="width:75%"></i><i style="width:60%"></i></div></div>
+    <div class="wf-btn">Get started</div>
+    <div class="wf-tabs">
+      <div class="on"><svg width="18" height="18"><use href="#i-home"/></svg>Home</div>
+      <div><svg width="18" height="18"><use href="#i-search"/></svg>Search</div>
+      <div><svg width="18" height="18"><use href="#i-heart"/></svg>Saved</div>
+      <div><svg width="18" height="18"><use href="#i-user"/></svg>Profile</div>
+    </div>
+  </div>
+</div>
+<svg style="position:absolute; left:440px; top:470px; width:90px; height:60px; overflow:visible; pointer-events:none" aria-hidden="true"><path d="M80 40 C50 40 30 20 6 6" stroke="#d9b94a" stroke-width="1.6" fill="none"/><path d="M6 6 l9 1 M6 6 l3 8" stroke="#d9b94a" stroke-width="1.6" fill="none"/></svg>
+<div class="wf-annot" style="left:520px; top:500px"><span class="n">1</span><span>Cards open the detail screen. Pull down to refresh.</span></div>
+
+<div class="selection" id="sel-wf" style="left:175px; top:397px; width:250px; height:76px">
+  <span class="h tl"></span><span class="h tm"></span><span class="h tr"></span><span class="h ml"></span><span class="h mr"></span><span class="h bl"></span><span class="h bm"></span><span class="h br"></span>
+</div>
+
+<div class="contextbar glass" id="ctx-wf" style="left:150px; top:338px">
+  <button class="cbtn" style="font-weight:700">T</button>
+  <button class="cbtn"><svg><use href="#i-icon"/></svg></button>
+  <span class="csep"></span>
+  <button class="cbtn"><span class="swatch" style="background:#fff"></span></button>
+  <button class="cbtn active"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3" fill="currentColor"/></svg></button>
+  <button class="cbtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="4" width="16" height="16" rx="3"/></svg></button>
+  <span class="csep"></span>
+  <button class="cbtn"><svg><use href="#i-copy"/></svg></button>
+  <button class="cbtn"><svg><use href="#i-more"/></svg></button>
+  <span class="csep"></span>
+  <button class="cbtn" data-close="ctx-wf"><svg><use href="#i-close"/></svg></button>
+</div>
+
+<!-- Mind map -->
+<svg class="mm" id="mm" style="position:absolute; left:720px; top:150px; width:640px; height:560px; overflow:visible">
+  <path d="M170 280 C250 280 250 90 340 90" stroke="#b455c9" stroke-width="3.5" fill="none" stroke-linecap="round"/>
+  <path d="M170 280 C250 280 250 185 340 185" stroke="#3b82d6" stroke-width="3.5" fill="none" stroke-linecap="round"/>
+  <path d="M170 280 C250 280 250 340 340 340" stroke="#1fa39a" stroke-width="3.5" fill="none" stroke-linecap="round"/>
+  <path d="M170 280 C250 280 250 480 340 480" stroke="#e2803a" stroke-width="3.5" fill="none" stroke-linecap="round"/>
+  <path d="M440 185 C480 185 480 150 520 150" stroke="#3b82d6" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+  <path d="M440 185 C480 185 480 222 520 222" stroke="#3b82d6" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+  <path d="M470 340 C505 340 505 305 540 305" stroke="#1fa39a" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+  <path d="M470 340 C505 340 505 375 540 375" stroke="#1fa39a" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+
+  <rect class="root-box" x="20" y="254" width="150" height="52" rx="8"/>
+  <text class="root-text" x="95" y="286" text-anchor="middle">Product ideas</text>
+
+  <text x="344" y="84">Research</text>
+  <text x="344" y="179">Design</text>
+  <text x="344" y="334">Build</text>
+  <text x="344" y="474">Launch</text>
+  <text x="524" y="144" style="font-size:14px">Interviews</text>
+  <text x="524" y="216" style="font-size:14px">Survey</text>
+  <text x="544" y="299" style="font-size:14px">Prototype</text>
+  <text x="544" y="369" style="font-size:14px">Beta</text>
+
+  <rect class="node-sel" id="mm-sel" x="336" y="160" width="62" height="27" rx="4"/>
+  <circle class="add" cx="318" cy="173" r="9"/><path class="add-glyph" d="M313 173h10"/>
+  <circle class="add" cx="416" cy="173" r="9"/><path class="add-glyph" d="M416 168v10M411 173h10"/>
+  <circle class="add" cx="367" cy="143" r="9"/><path class="add-glyph" d="M362 143h10M367 138v10"/>
+</svg>
+
+<div class="contextbar glass" id="ctx-mm" style="left:985px; top:232px">
+  <button class="cbtn" style="font-weight:700">B</button>
+  <button class="cbtn" style="font-style:italic">I</button>
+  <span class="csep"></span>
+  <button class="cbtn active"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 17C9 17 8 7 20 7"/></svg></button>
+  <button class="cbtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 17h7V7h9"/></svg></button>
+  <span class="csep"></span>
+  <button class="cbtn"><span class="swatch" style="background:#3b82d6"></span></button>
+  <button class="cbtn"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="6" cy="6" r="1.6"/><circle cx="12" cy="6" r="1.6"/><circle cx="18" cy="6" r="1.6"/><circle cx="6" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="18" cy="12" r="1.6"/><circle cx="6" cy="18" r="1.6"/><circle cx="12" cy="18" r="1.6"/><circle cx="18" cy="18" r="1.6"/></svg></button>
+  <button class="cbtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg></button>
+  <button class="cbtn"><svg><use href="#i-img"/></svg></button>
+  <button class="cbtn"><svg><use href="#i-icon"/></svg></button>
+  <span class="csep"></span>
+  <button class="cbtn"><svg><use href="#i-more"/></svg></button>
+  <span class="csep"></span>
+  <button class="cbtn" data-close="ctx-mm"><svg><use href="#i-close"/></svg></button>
+</div>
+
+<div class="panel glass icon-picker hidden" id="icon-picker" style="left:78px; top:300px; width:290px">
+  <div style="display:flex; align-items:center; gap:8px">
+    <input class="search" id="icon-search" placeholder="Search icons&hellip;">
+    <div class="style-toggle"><button class="active" data-style="colored" title="Coloured">&#9673;</button><button data-style="filled" title="Filled">&#9679;</button><button data-style="outline" title="Outlined">&#9675;</button></div>
+  </div>
+  <h3 style="margin-top:12px">General</h3>
+  <div class="icon-grid">
+    <button data-icon-name="star"><svg><use href="#i-star"/></svg></button>
+    <button data-icon-name="heart"><svg><use href="#i-heart"/></svg></button>
+    <button data-icon-name="user"><svg><use href="#i-user"/></svg></button>
+    <button data-icon-name="home"><svg><use href="#i-home"/></svg></button>
+    <button data-icon-name="search"><svg><use href="#i-search"/></svg></button>
+    <button data-icon-name="check"><svg><use href="#i-check"/></svg></button>
+    <button data-icon-name="calendar"><svg><use href="#i-cal"/></svg></button>
+    <button data-icon-name="mail"><svg><use href="#i-mail"/></svg></button>
+    <button data-icon-name="bell"><svg><use href="#i-bell"/></svg></button>
+    <button data-icon-name="lock"><svg><use href="#i-lock"/></svg></button>
+    <button data-icon-name="cloud"><svg><use href="#i-cloud"/></svg></button>
+    <button data-icon-name="image"><svg><use href="#i-img"/></svg></button>
+  </div>
+</div>
+
+<div class="panel glass hidden" id="all-tools" style="left:78px; bottom:20px; width:260px">
+  <h3>All tools</h3>
+  <input class="search" placeholder="Search tools&hellip;">
+  <div style="margin-top:10px; line-height:2">Rectangle <kbd>R</kbd><br>Mind map <kbd>M</kbd><br>Sticky note <kbd>N</kbd><br>Frame <kbd>F</kbd><br>Section <kbd>.</kbd></div>
+</div>
+
+<div class="zoombar">
+  <div class="glass"><button title="Undo">&#8630;</button><button title="Redo">&#8631;</button></div>
+  <div class="glass"><button title="Pan">&#9995;</button></div>
+  <div class="glass"><button>&minus;</button><button class="pct">100%</button><button>+</button></div>
+  <div class="glass"><button title="Command menu"><svg width="18" height="18" style="vertical-align:-3px"><use href="#i-bolt"/></svg></button><button title="Help">?</button></div>
+</div>
+
+<div class="legend glass">Prototype &middot; <kbd>W</kbd> wireframe &middot; <kbd>Q</kbd> back to diagram &middot; <kbd>H</kbd> draw &middot; <kbd>X</kbd> icons &middot; <kbd>/</kbd> all tools &middot; click the wireframe or the mind map to select it</div>
+
+<script src="proto.js"></script>
+<script>
+  var gt = document.getElementById("glass-toggle");
+  gt.addEventListener("click", function () { document.body.classList.toggle("light-glass"); gt.textContent = document.body.classList.contains("light-glass") ? "Glass: light" : "Glass: dark"; });
+  function select(which) {
+    document.getElementById("sel-wf").classList.toggle("hidden", which !== "wf");
+    document.getElementById("ctx-wf").classList.toggle("hidden", which !== "wf");
+    document.getElementById("mm-sel").style.display = which === "mm" ? "" : "none";
+    document.getElementById("ctx-mm").classList.toggle("hidden", which !== "mm");
+  }
+  document.getElementById("wf").addEventListener("click", function () { select("wf"); });
+  document.getElementById("mm").addEventListener("click", function () { select("mm"); });
+  select("wf");
+  var p = new URLSearchParams(location.search);
+  if (p.get("glass") === "light") gt.click();
+  if (p.get("select")) select(p.get("select"));
+  if (p.get("icons")) document.getElementById("icon-picker").classList.remove("hidden");
+  if (p.get("mode")) document.querySelector('[data-mode-btn="' + p.get("mode") + '"]').click();
+</script>
+</body>
+</html>

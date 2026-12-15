@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Phase 0 prototypes: Whimsical clone</title>
+<link rel="stylesheet" href="lofi.css">
+<style>
+  body { background: #fafafa; }
+  main { max-width: 980px; margin: 0 auto; padding: 28px 20px 60px; }
+  h1 { font-size: 24px; margin: 0 0 6px; }
+  .sub { color: #666; margin: 0 0 24px; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 18px; }
+  .card { display: block; text-decoration: none; color: inherit; background: #fff; border: 1.5px solid #999; border-radius: 8px; overflow: hidden; }
+  .card:hover { border-color: #333; }
+  .card .thumb { height: 170px; background: #f1f1f1; border-bottom: 1px solid #ccc; position: relative; overflow: hidden; }
+  .card .thumb iframe { width: 1440px; height: 900px; border: 0; transform: scale(.21); transform-origin: 0 0; pointer-events: none; }
+  .card .meta { padding: 10px 12px; }
+  .card .meta h2 { font-size: 15px; margin: 0 0 4px; }
+  .card .meta p { margin: 0; color: #555; font-size: 12.5px; line-height: 1.4; }
+  .tag { display: inline-block; font-size: 10.5px; border: 1px solid #999; border-radius: 3px; padding: 0 5px; margin-bottom: 6px; text-transform: uppercase; letter-spacing: .04em; }
+  .notes { margin-top: 32px; background: #fff; border: 1px solid #ccc; border-radius: 8px; padding: 14px 18px; line-height: 1.5; }
+  .notes h2 { font-size: 15px; margin: 0 0 6px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Phase 0 prototypes: offline Whimsical clone</h1>
+  <p class="sub">Static HTML/CSS prototypes for review. Figma is dropped. Nothing here is app code. Open any screen by clicking its card.</p>
+  <div class="cards">
+    <a class="card" href="lofi-board-chrome.html"><div class="thumb"><iframe src="lofi-board-chrome.html" tabindex="-1"></iframe></div>
+      <div class="meta"><span class="tag">Low-fi</span><h2>1. Board chrome</h2><p>Window, title bar, optional board list sidebar, left toolbar, context bar, bottom-right zoom cluster. Toggle the sidebar.</p></div></a>
+    <a class="card" href="lofi-toolbar.html"><div class="thumb"><iframe src="lofi-toolbar.html" tabindex="-1"></iframe></div>
+      <div class="meta"><span class="tag">Low-fi</span><h2>2. Toolbar and tools</h2><p>Left toolbar per mode (Diagram, Wireframe, Drawing), tool options flyout, All tools menu, icon picker.</p></div></a>
+    <a class="card" href="lofi-mode-switcher.html"><div class="thumb"><iframe src="lofi-mode-switcher.html" tabindex="-1"></iframe></div>
+      <div class="meta"><span class="tag">Low-fi</span><h2>3. Mode switcher and new board</h2><p>New-board "Start with" choice and switching modes on an existing board. Compares with how Whimsical does it.</p></div></a>
+    <a class="card" href="hifi-canvas.html"><div class="thumb"><iframe src="hifi-canvas.html" tabindex="-1"></iframe></div>
+      <div class="meta"><span class="tag">Higher-fi</span><h2>4. Canvas: wireframe + mind map</h2><p>Whimsical look and feel (colours, dot grid, selection, context bar) with a light Liquid Glass touch on the chrome. Dark or light glass.</p></div></a>
+  </div>
+  <div class="notes">
+    <h2>How to open</h2>
+    <p>Download or clone the branch <code>phase0/prototypes</code>, then double-click <code>prototypes/index.html</code>. No server, no build step, works offline. The research spec is in issue #2.</p>
+    <h2>Shortcuts used in the prototypes</h2>
+    <p>Click a tool or press its key: <span class="kbd">W</span> wireframe mode, <span class="kbd">Q</span> leave wireframe mode, <span class="kbd">H</span> drawing, <span class="kbd">X</span> icon picker, <span class="kbd">/</span> All tools, <span class="kbd">Esc</span> close panels.</p>
+  </div>
+</main>
+</body>
+</html>
