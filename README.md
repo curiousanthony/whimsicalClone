@@ -48,3 +48,34 @@ CI also builds the `.app` on `macos-latest` for every pull request and uploads i
 ## Window and Liquid Glass
 
 `src-tauri/tauri.conf.json`: transparent window, `macOSPrivateApi`, `titleBarStyle: Overlay`, `hiddenTitle`, traffic lights inset at (18, 22), native `sidebar` vibrancy behind the page, light theme forced. The page background is transparent; glass panels use CSS `backdrop-filter` with a translucent white fill and a bright edge (`.glass` in `src/app.css`). With *Reduce transparency* on, panels fall back to solid white. The top bar is a `data-tauri-drag-region`, so the window drags from it.
+
+## Canvas engine (Phase 2)
+
+**Rendering: one Canvas2D `<canvas>`, redrawn on demand.** The board is drawn by `src/lib/canvas/renderer.ts`. It draws the dot grid, then the elements (culled to the viewport, and simplified when they are tiny on screen), then the selection overlay in screen space. It redraws only when something changes, at most once per animation frame. With 2,000 elements, a full redraw while panning and zooming takes about **2.4 ms median and 3.8 ms p95** in headless Chromium on the build box. That's well inside the 16.7 ms budget for 60 fps (checked by `e2e/canvas.spec.ts`).
+
+Why not the alternatives:
+- **DOM or SVG nodes per element**: thousands of nodes make layout and style recalculation the bottleneck when panning or zooming at 2,000+ elements.
+- **WebGL libraries** (PixiJS and similar): faster in theory, but they bring a large dependency, worse text rendering, and complex hit-testing. Canvas2D already fits the budget with room to spare, and WebKit's Canvas2D is GPU-accelerated on macOS.
+- **Konva or Fabric**: they keep a retained scene graph of objects that would duplicate our own scene model.
+
+Text editing and other rich inputs (later phases) will be HTML overlays placed over the canvas.
+
+**Pure TypeScript core** (`src/lib/canvas/`), with no Svelte and no Tauri, unit-tested with Vitest:
+
+| Module | Role |
+|---|---|
+| `types.ts` | Serialisable scene model (`SceneData`: elements by id plus paint order; groups via `groupIds`). |
+| `scene.ts` | `Scene`: transactions, a diff-based undo/redo history (one step per gesture), selection, and a `revision` counter (used by autosave and thumbnails). |
+| `camera.ts` | Pan and zoom maths (`screen = world × zoom + offset`), zoom steps, fit. |
+| `keyboard.ts` | A mode-aware keymap that fires on the **character typed** (AZERTY). Later phases only `register()` keys. |
+| `editor.ts` | Tools, pointer gestures (select, marquee, move, resize, ⌥-drag duplicate, create, pan), Esc-to-cancel, and commands (duplicate, clipboard, z-order, group, lock, nudge, zoom). |
+| `toolbar.ts` | Data-driven left toolbar, modelled on Whimsical's: mode block, Select/Hand, mode tools, shared tools, tool panels, and the drawing toolbar. |
+| `renderer.ts` | Canvas2D renderer. |
+
+Keyboard (Phase 2):
+- **Zoom:** `=` / `-` zoom, `0` goes to 100 %, `1` fits the content, `2` fits the selection. Pinch or ⌘ + scroll also zooms, and Z + click zooms in.
+- **Pan:** Space + drag, or scroll.
+- **Edit:** ⌘Z / ⌘⇧Z, ⌘C / ⌘X / ⌘V, ⌘D, ⌘A, Delete, ⌘G / ⌘⇧G, `]` `[` ⌘] ⌘[, ⌘⇧L, arrow keys (⇧ = 12 px).
+- **Tools:** R rectangle, S shapes panel, E components panel (wireframe).
+- **Modes:** W wireframe, H drawing, Q / Esc leave the current mode.
+- Hold `\`` while dragging to move freely instead of snapping to the 12 px grid.

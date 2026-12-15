@@ -1,0 +1,231 @@
+<script lang="ts">
+  import { Copy, BringToFront, SendToBack, Group, Ungroup, Lock, LockOpen, Trash2, X } from "@lucide/svelte";
+  import type { Editor } from "../lib/canvas/editor";
+  import { PALETTE, applyStyleKind, type ShapeStyleKind } from "../lib/canvas/style";
+
+  let { editor, version }: { editor: Editor; version: number } = $props();
+
+  let paletteOpen = $state(false);
+
+  const info = $derived.by(() => {
+    void version;
+    const sel = editor.scene.selected();
+    const b = editor.selectionScreenBounds();
+    if (!b || sel.length === 0 || editor.isTransforming || editor.interactionKind === "marquee") return null;
+    const first = sel[0]!;
+    const colour = PALETTE.find((p) => p.stroke === first.style.stroke) ?? PALETTE[0]!;
+    const kind: ShapeStyleKind =
+      first.style.strokeStyle === "dashed"
+        ? "dashed"
+        : first.style.strokeStyle === "none"
+          ? "fill"
+          : "border";
+    const grouped = sel.some((e) => e.groupIds.length > 0);
+    const locked = sel.every((e) => e.locked);
+    const top = b.y - 52 < 56 ? b.y + b.h + 12 : b.y - 52;
+    const left = Math.max(80, Math.min(editor.viewport.w - 380, b.x + b.w / 2 - 170));
+    return { colour, kind, grouped, locked, count: sel.length, top, left };
+  });
+
+  function setColour(c: (typeof PALETTE)[number]) {
+    const kind = info?.kind ?? "border";
+    editor.updateSelected("Colour", () => ({ style: styleFor(c, kind) }));
+    paletteOpen = false;
+  }
+  function setKind(kind: ShapeStyleKind) {
+    const c = info?.colour ?? PALETTE[0]!;
+    editor.updateSelected("Style", () => ({ style: styleFor(c, kind) }));
+  }
+  function styleFor(c: (typeof PALETTE)[number], kind: ShapeStyleKind) {
+    const s = applyStyleKind(c, kind);
+    if (kind === "fill" && c.name === "White") s.fill = "#ffffff";
+    return s;
+  }
+</script>
+
+{#if info}
+  <div
+    class="contextbar glass"
+    style:top="{info.top}px"
+    style:left="{info.left}px"
+    role="toolbar"
+    aria-label="Selection"
+  >
+    <div class="pal-wrap">
+      <button class="cbtn" aria-label="Colour" onclick={() => (paletteOpen = !paletteOpen)}>
+        <span
+          class="swatch"
+          style:background={info.kind === "fill" ? info.colour.stroke : info.colour.fill}
+          style:border-color={info.colour.stroke}
+        ></span>
+      </button>
+      {#if paletteOpen}
+        <div class="palette glass" role="listbox" aria-label="Colours">
+          {#each PALETTE as c (c.name)}
+            <button
+              class="pcell"
+              class:on={c === info.colour}
+              title={c.name}
+              aria-label={c.name}
+              onclick={() => setColour(c)}
+              style:background={c.fill}
+              style:border-color={c.stroke}
+            ></button>
+          {/each}
+        </div>
+      {/if}
+    </div>
+    <div class="seg" role="radiogroup" aria-label="Shape style">
+      {#each [["fill", "Fill"], ["border", "Border"], ["dashed", "Dashed"]] as [k, label] (k)}
+        <button
+          class="cbtn sm"
+          class:active={info.kind === k}
+          role="radio"
+          aria-checked={info.kind === k}
+          aria-label={label}
+          title={label}
+          onclick={() => setKind(k as ShapeStyleKind)}
+        >
+          <span class="kind {k}"></span>
+        </button>
+      {/each}
+    </div>
+    <span class="csep"></span>
+    <button class="cbtn" aria-label="Duplicate" title="Duplicate  ⌘D" onclick={() => editor.duplicate()}>
+      <Copy size={17} />
+    </button>
+    <button
+      class="cbtn"
+      aria-label="Bring to front"
+      title="Bring to front  ]"
+      onclick={() => editor.reorder("front")}
+    >
+      <BringToFront size={17} />
+    </button>
+    <button
+      class="cbtn"
+      aria-label="Send to back"
+      title="Send to back  ["
+      onclick={() => editor.reorder("back")}
+    >
+      <SendToBack size={17} />
+    </button>
+    {#if info.grouped}
+      <button class="cbtn" aria-label="Ungroup" title="Ungroup  ⌘⇧G" onclick={() => editor.ungroup()}>
+        <Ungroup size={17} />
+      </button>
+    {:else if info.count > 1}
+      <button class="cbtn" aria-label="Group" title="Group  ⌘G" onclick={() => editor.group()}>
+        <Group size={17} />
+      </button>
+    {/if}
+    <button
+      class="cbtn"
+      aria-label={info.locked ? "Unlock" : "Lock"}
+      title="Lock  ⌘⇧L"
+      onclick={() => editor.toggleLock()}
+    >
+      {#if info.locked}<Lock size={17} />{:else}<LockOpen size={17} />{/if}
+    </button>
+    <button class="cbtn" aria-label="Delete" title="Delete  ⌫" onclick={() => editor.deleteSelection()}>
+      <Trash2 size={17} />
+    </button>
+    <span class="csep"></span>
+    <button
+      class="cbtn"
+      aria-label="Deselect"
+      title="Deselect  Esc"
+      onclick={() => editor.scene.setSelection([])}
+    >
+      <X size={17} />
+    </button>
+  </div>
+{/if}
+
+<style>
+  .contextbar {
+    position: absolute;
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    padding: 5px;
+    border-radius: 14px;
+    z-index: 12;
+    color: var(--ink);
+  }
+  .cbtn {
+    min-width: 32px;
+    height: 32px;
+    padding: 0 7px;
+    border: 0;
+    border-radius: 9px;
+    background: transparent;
+    display: grid;
+    place-items: center;
+  }
+  .cbtn.sm {
+    min-width: 28px;
+    padding: 0 5px;
+  }
+  .cbtn:hover {
+    background: var(--glass-hover);
+  }
+  .cbtn.active {
+    background: var(--accent);
+    color: #fff;
+  }
+  .csep {
+    width: 1px;
+    height: 20px;
+    background: currentColor;
+    opacity: 0.15;
+    margin: 0 3px;
+  }
+  .swatch {
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    border: 2px solid;
+  }
+  .seg {
+    display: flex;
+    gap: 2px;
+  }
+  .kind {
+    width: 14px;
+    height: 14px;
+    border-radius: 3px;
+    border: 1.5px solid currentColor;
+  }
+  .kind.fill {
+    background: currentColor;
+  }
+  .kind.dashed {
+    border-style: dashed;
+  }
+  .pal-wrap {
+    position: relative;
+  }
+  .palette {
+    position: absolute;
+    top: 42px;
+    left: -5px;
+    display: grid;
+    grid-template-columns: repeat(5, 26px);
+    gap: 6px;
+    padding: 10px;
+    border-radius: 14px;
+    background: var(--glass-strong);
+  }
+  .pcell {
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    border: 2px solid;
+    padding: 0;
+  }
+  .pcell.on {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+</style>
