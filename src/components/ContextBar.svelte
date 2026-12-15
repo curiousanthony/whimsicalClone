@@ -34,7 +34,8 @@
           : "border";
     const grouped = sel.some((e) => e.groupIds.length > 0);
     const locked = sel.every((e) => e.locked);
-    const top = b.y - 70 < 56 ? b.y + b.h + 28 : b.y - 70;
+    // above the selection; below it when there is no room; kept on screen for very tall selections
+    const top = b.y - 70 >= 56 ? b.y - 70 : Math.min(b.y + b.h + 28, editor.viewport.h - 64);
     const left = Math.max(80, Math.min(editor.viewport.w - 460, b.x + b.w / 2 - 200));
     const types = new Set(sel.map((e) => e.type));
     const only = types.size === 1 ? first.type : null;

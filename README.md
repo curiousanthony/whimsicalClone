@@ -159,3 +159,22 @@ The browser build (`pnpm dev`, Playwright) uses the same code with an in-browser
 - **Layout and moving:** the map lays itself out to the right of the root. Siblings never overlap, and each main branch gets its own colour. Dragging the root moves the whole map; dragging a node onto another node moves the branch there.
 - **⇧X** (icon on a node) is a stub until the icon picker lands in Phase 8.
 - Nodes, collapse state and layout are saved in the board file.
+
+## Wireframing (Phase 6)
+
+- **Enter and leave:** **W** (or the wireframe button) enters wireframe mode; **Q**, Esc or the diagram button leaves it. The toolbar swaps to frames and components, the dot grid hides, and positions snap to whole pixels instead of the 12 px grid.
+- **Frames:**
+  - **F** places a phone frame. The Frame button lists phone, tablet and desktop.
+  - A frame's title sits above it: drag the title to move the frame and everything inside it, and press ↩ (or double-click the title) to rename it.
+  - The context bar switches a frame between Phone, Tablet and Desktop.
+- **Components (letters work in wireframe mode):**
+  - **B** button, **P** text input, **L** or **D** line, **G** image, **V** avatar, **A** annotation (numbered automatically), **R** rectangle, **O** circle, **T** text, **C** connector.
+  - **E** opens the components panel, which also has link, checkbox, radio button, switch, dropdown, textarea, tabs, table, slider, progress bar and placeholder cross.
+  - All of them are also in All tools (**/**), so they can be used on any board.
+- **Labels and states:**
+  - ↩ edits a component's label. Links, checkboxes, radios and switches size themselves to their label.
+  - Tabs and table headers take comma-separated names ("Home, Search, Profile").
+  - The context bar toggles Filled (button), Checked, Selected and On.
+- **Lines:** a line follows your drag direction. **⇧**-click places a vertical line. **⌘**-click spans the frame you clicked in.
+- **Connecting frames:** connectors join frames to sketch a user flow.
+- **Not in v1:** components (reusable symbols) are out for v1, per spec decision 8.

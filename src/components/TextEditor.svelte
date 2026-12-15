@@ -68,6 +68,7 @@
     )}px"
     style:font="{layout.font.bold ? 600 : 400} {layout.font.size}px/{LINE_HEIGHT} {FONT_FAMILY}"
     style:text-align={layout.font.align}
+    style:color={layout.colour}
     bind:value
     oninput={() => editor.setEditText(value)}
     {onkeydown}

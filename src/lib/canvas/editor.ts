@@ -47,7 +47,7 @@ import {
 import { childrenOf, changedOnly, isMind, layoutMindMap, makeMindNode, nodeSize, subtree } from "./mindmap";
 import { textHeight, LINE_HEIGHT } from "./text";
 import { textBox } from "./shapes";
-import { DOT_OFFSET, SIDES, SECTION_TITLE, dotPositions } from "./renderer";
+import { DOT_OFFSET, SIDES, SECTION_TITLE, dotPositions, isDark } from "./renderer";
 import {
   SHAPE_KINDS,
   hasText,
@@ -1495,6 +1495,8 @@ export class Editor {
     valign: "top" | "middle";
     text: string;
     multiline: boolean;
+    /** Text colour, so light text on a dark fill stays readable while editing. */
+    colour: string;
   } | null {
     const el = this.editingId ? this.scene.get(this.editingId) : undefined;
     if (!el || !hasText(el)) return null;
@@ -1502,11 +1504,13 @@ export class Editor {
     let box: Rect;
     let font: TextStyle;
     let valign: "top" | "middle" = "top";
+    let colour = "#293845";
     switch (el.type) {
       case "shape":
         box = textBox(el.shape, el);
         font = el.font;
         valign = "middle";
+        if (el.style.strokeStyle === "none" && isDark(el.style.fill)) colour = "#ffffff";
         break;
       case "sticky":
         box = { x: el.x + 14, y: el.y + 14, w: el.w - 28, h: el.h - 28 };
@@ -1542,6 +1546,7 @@ export class Editor {
         box = el.kind === "link" ? { ...t.box, w: Math.max(t.box.w, 120) } : t.box;
         font = el.kind === "tabs" || el.kind === "table" ? { ...el.font, align: "left" } : el.font;
         valign = t.valign;
+        colour = t.colour;
         break;
       }
       case "connector": {
@@ -1561,6 +1566,7 @@ export class Editor {
       font: { ...font, size: font.size * z },
       valign,
       text: el.text,
+      colour,
       multiline:
         el.type !== "section" && el.type !== "frame" && !(el.type === "wire" && el.kind !== "textarea"),
     };
