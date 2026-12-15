@@ -93,6 +93,8 @@ test("Relink… a board whose file was moved", async ({ page }) => {
   await page.getByRole("button", { name: "New board" }).click();
   await page.waitForFunction(() => !!window.__wc);
   await drawRect(page);
+  // let the autosave land first, so it can't recreate the file after it is moved
+  await expect(page.getByRole("status").filter({ hasText: "Saved" })).toBeVisible();
   await page.getByRole("button", { name: "Back to home" }).click();
   const path = await page.evaluate(async () => {
     const lib = window.__wclib!;
