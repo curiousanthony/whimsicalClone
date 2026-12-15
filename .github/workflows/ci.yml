@@ -67,6 +67,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
+      - run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
       - run: pnpm install --frozen-lockfile
       - run: pnpm tauri build --bundles app --target universal-apple-darwin
       - name: Package the .app
