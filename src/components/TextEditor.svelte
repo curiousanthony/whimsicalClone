@@ -14,10 +14,13 @@
     if (editingId !== lastId) {
       lastId = editingId;
       if (editingId && layout) {
-        value = layout.text;
+        const seed = editor.editSeed;
+        editor.editSeed = null;
+        value = seed ?? layout.text;
         queueMicrotask(() => {
           field?.focus();
-          field?.select();
+          if (seed === null) field?.select();
+          else field?.setSelectionRange(value.length, value.length);
         });
       }
     }
@@ -25,6 +28,10 @@
 
   function onkeydown(e: KeyboardEvent) {
     e.stopPropagation();
+    if (editor.editKey(e)) {
+      e.preventDefault();
+      return;
+    }
     if (e.key === "Escape" || (e.key === "Enter" && (e.metaKey || e.ctrlKey))) {
       e.preventDefault();
       editor.stopEditing();

@@ -10,6 +10,7 @@ import type {
   BoardElement,
   ConnectorElement,
   ElementId,
+  MindNodeElement,
   Point,
   Rect,
   SectionElement,
@@ -87,7 +88,9 @@ export function renderScene(ctx: CanvasRenderingContext2D, s: RenderState): Rend
   for (const id of s.order) {
     const el = s.elements[id];
     if (!el) continue;
-    if (!rectsIntersect(view, pad(el, 8))) {
+    if (el.type === "mindnode" && el.hidden) continue;
+    const reach = el.type === "mindnode" && el.anchor ? unionPt(el, el.anchor) : el;
+    if (!rectsIntersect(view, pad(reach, 8))) {
       culled++;
       continue;
     }
@@ -127,7 +130,7 @@ export function renderScene(ctx: CanvasRenderingContext2D, s: RenderState): Rend
     const onlyConnectors = sel.every((e) => e.type === "connector");
     if (!onlyConnectors) {
       strokeScreenRect(ctx, b, COLORS.accent, 1.5);
-      if (s.showHandles !== false && !sel.some((e) => e.locked)) drawHandles(ctx, b);
+      if (s.showHandles !== false && !sel.some((e) => e.locked || e.type === "mindnode")) drawHandles(ctx, b);
     }
   }
   if (s.dotsFor) {
@@ -144,6 +147,11 @@ export function renderScene(ctx: CanvasRenderingContext2D, s: RenderState): Rend
   return { drawn, culled };
 }
 
+const unionPt = (r: Rect, p: Point): Rect => {
+  const x = Math.min(r.x, p.x);
+  const y = Math.min(r.y, p.y);
+  return { x, y, w: Math.max(r.x + r.w, p.x) - x, h: Math.max(r.y + r.h, p.y) - y };
+};
 const pad = (r: Rect, p: number): Rect => ({ x: r.x - p, y: r.y - p, w: r.w + 2 * p, h: r.h + 2 * p });
 
 function drawGrid(ctx: CanvasRenderingContext2D, c: Camera, width: number, height: number) {
@@ -181,6 +189,9 @@ export function drawElement(ctx: CanvasRenderingContext2D, el: BoardElement, zoo
       break;
     case "connector":
       drawConnector(ctx, el, zoom, editing);
+      break;
+    case "mindnode":
+      drawMindNode(ctx, el, zoom, editing);
       break;
   }
   ctx.globalAlpha = 1;
@@ -246,6 +257,78 @@ function drawSticky(ctx: CanvasRenderingContext2D, el: StickyElement, zoom: numb
       zoom,
       "top",
     );
+}
+
+/** Translucent version of a #rrggbb colour. */
+export function tint(hex: string, alpha: number): string {
+  const n = parseInt(hex.slice(1), 16);
+  return `rgba(${n >> 16}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`;
+}
+
+/**
+ * Mind map node: the root is a white card; main branches are tinted chips in their branch colour;
+ * deeper nodes are white chips with a thin coloured border. Branch lines are smooth curves.
+ */
+function drawMindNode(ctx: CanvasRenderingContext2D, el: MindNodeElement, zoom: number, editing: boolean) {
+  const root = !el.parentId;
+  const level1 = !!el.anchor && el.font.bold && !root;
+  if (el.anchor) {
+    const a = el.anchor;
+    const b = { x: el.x, y: el.y + el.h / 2 };
+    const k = Math.max(16, (b.x - a.x) * 0.5);
+    ctx.beginPath();
+    ctx.moveTo(a.x, a.y);
+    ctx.bezierCurveTo(a.x + k, a.y, b.x - k, b.y, b.x, b.y);
+    ctx.strokeStyle = el.colour;
+    ctx.lineWidth = level1 ? 2.5 : 1.75;
+    ctx.lineCap = "round";
+    ctx.stroke();
+  }
+  ctx.beginPath();
+  ctx.roundRect(el.x, el.y, el.w, el.h, root ? 12 : 8);
+  ctx.fillStyle = root ? "#ffffff" : level1 ? mix(el.colour, 0.14) : "#ffffff";
+  ctx.fill();
+  ctx.lineWidth = root ? 2 : level1 ? 1.5 : 1.25;
+  ctx.strokeStyle = root ? COLORS.ink : level1 ? el.colour : tint(el.colour, 0.55);
+  ctx.stroke();
+  if (!editing && el.text) {
+    const pad = root ? 18 : 12;
+    drawTextIn(
+      ctx,
+      el.text,
+      { x: el.x + pad, y: el.y, w: el.w - pad * 2 + 1, h: el.h },
+      el.font,
+      COLORS.ink,
+      zoom,
+      "middle",
+    );
+  }
+  if (el.collapsed) {
+    const cx = el.x + el.w + 12;
+    const cy = el.y + el.h / 2;
+    ctx.beginPath();
+    ctx.moveTo(el.x + el.w, cy);
+    ctx.lineTo(cx - 8, cy);
+    ctx.strokeStyle = el.colour;
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(cx, cy, 8, 0, Math.PI * 2);
+    ctx.fillStyle = el.colour;
+    ctx.fill();
+    ctx.fillStyle = "#ffffff";
+    ctx.font = `600 10px ${FONT_FAMILY}`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("+", cx, cy + 0.5);
+  }
+}
+
+/** Opaque light version of a colour over white (so branch lines don't show through). */
+function mix(hex: string, alpha: number): string {
+  const n = parseInt(hex.slice(1), 16);
+  const m = (c: number) => Math.round(255 - (255 - c) * alpha);
+  return `rgb(${m(n >> 16)}, ${m((n >> 8) & 255)}, ${m(n & 255)})`;
 }
 
 export const SECTION_TITLE = { size: 13, pad: 10, height: 30 };

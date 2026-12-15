@@ -110,7 +110,31 @@ export interface ConnectorElement extends ElementBase {
   points: Point[];
 }
 
-export type BoardElement = ShapeElement | TextElement | StickyElement | SectionElement | ConnectorElement;
+/**
+ * Mind map node. Nodes of one map share `rootId`; the root has `parentId: null`.
+ * Position, size, colour, `hidden` and `anchor` are written by the automatic layout.
+ */
+export interface MindNodeElement extends ElementBase {
+  type: "mindnode";
+  rootId: ElementId;
+  parentId: ElementId | null;
+  /** Order among siblings (fractional, so inserting between two never renumbers). */
+  index: number;
+  collapsed: boolean;
+  /** Inside a collapsed branch: not drawn, not hit. */
+  hidden: boolean;
+  text: string;
+  font: TextStyle;
+  /** Branch colour (each main branch has its own). */
+  colour: string;
+  /** Where the branch line from the parent starts (null for the root). */
+  anchor: Point | null;
+  /** Optional icon id (Phase 8 icon picker). */
+  icon: string | null;
+}
+
+export type BoardElement =
+  ShapeElement | TextElement | StickyElement | SectionElement | ConnectorElement | MindNodeElement;
 export type ElementType = BoardElement["type"];
 /** Kept for older call sites: a rectangle is a shape. */
 export type RectElement = ShapeElement;
