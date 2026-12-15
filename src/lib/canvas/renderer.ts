@@ -5,6 +5,7 @@ import { shapePath, textBox, isOpenShape } from "./shapes";
 import { FONT_FAMILY, LINE_HEIGHT, fontCss, wrapText } from "./text";
 import { flatten, midpoint, sidePoint } from "./connectors";
 import type { Guide } from "./snapping";
+import { FRAME_TITLE, drawFrame, drawWire } from "./wireframe";
 import type {
   Arrowhead,
   BoardElement,
@@ -89,7 +90,12 @@ export function renderScene(ctx: CanvasRenderingContext2D, s: RenderState): Rend
     const el = s.elements[id];
     if (!el) continue;
     if (el.type === "mindnode" && el.hidden) continue;
-    const reach = el.type === "mindnode" && el.anchor ? unionPt(el, el.anchor) : el;
+    const reach =
+      el.type === "mindnode" && el.anchor
+        ? unionPt(el, el.anchor)
+        : el.type === "frame"
+          ? unionPt(el, { x: el.x, y: el.y - FRAME_TITLE.height })
+          : el;
     if (!rectsIntersect(view, pad(reach, 8))) {
       culled++;
       continue;
@@ -192,6 +198,12 @@ export function drawElement(ctx: CanvasRenderingContext2D, el: BoardElement, zoo
       break;
     case "mindnode":
       drawMindNode(ctx, el, zoom, editing);
+      break;
+    case "wire":
+      drawWire(ctx, el, zoom, editing);
+      break;
+    case "frame":
+      drawFrame(ctx, el, zoom, editing);
       break;
   }
   ctx.globalAlpha = 1;

@@ -133,8 +133,63 @@ export interface MindNodeElement extends ElementBase {
   icon: string | null;
 }
 
+export const WIRE_KINDS = [
+  "button",
+  "input",
+  "checkbox",
+  "radio",
+  "switch",
+  "avatar",
+  "image",
+  "line",
+  "annotation",
+  "link",
+  "cross",
+  "dropdown",
+  "tabs",
+  "textarea",
+  "slider",
+  "progress",
+  "table",
+] as const;
+export type WireKind = (typeof WIRE_KINDS)[number];
+
+/** Wireframe component (button, input, checkbox…). Drawn in greyscale, low fidelity on purpose. */
+export interface WireElement extends ElementBase {
+  type: "wire";
+  kind: WireKind;
+  text: string;
+  font: TextStyle;
+  /** Checkbox, radio and switch state; primary (filled) button. */
+  checked: boolean;
+  /** Slider and progress position, 0..1. */
+  value: number;
+}
+
+export type DeviceKind = "phone" | "tablet" | "desktop";
+
+/** Wireframe device frame: title above it, drawn behind everything, carries what sits inside it. */
+export interface FrameElement extends ElementBase {
+  type: "frame";
+  device: DeviceKind;
+  text: string;
+}
+
 export type BoardElement =
-  ShapeElement | TextElement | StickyElement | SectionElement | ConnectorElement | MindNodeElement;
+  | ShapeElement
+  | TextElement
+  | StickyElement
+  | SectionElement
+  | ConnectorElement
+  | MindNodeElement
+  | WireElement
+  | FrameElement;
+
+/** Sections and device frames: painted behind, moving them moves what sits inside. */
+export type ContainerElement = SectionElement | FrameElement;
+export function isContainer(el: BoardElement | undefined | null): el is ContainerElement {
+  return !!el && (el.type === "section" || el.type === "frame");
+}
 export type ElementType = BoardElement["type"];
 /** Kept for older call sites: a rectangle is a shape. */
 export type RectElement = ShapeElement;

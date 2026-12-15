@@ -79,7 +79,7 @@ export const TOOL_GROUPS: Record<Exclude<BoardMode, "drawing">, ToolDef[][]> = {
     SELECT_GROUP,
     [
       { id: "components", label: "Components", icon: "components", keys: ["E"], panel: "components" },
-      { id: "device", label: "Device frame", icon: "device", keys: ["F"], phase: 6 },
+      { id: "device", label: "Frame", icon: "device", keys: ["F"], panel: "devices" },
     ],
     SHARED_GROUP,
   ],
@@ -123,24 +123,33 @@ export const PANELS: Record<string, PanelDef> = {
     search: "Search components",
     items: [
       { id: "rect", label: "Rectangle", keys: ["R"], tool: "rect" },
-      { id: "button", label: "Button", keys: ["B"], phase: 6 },
-      { id: "link", label: "Link", phase: 6 },
-      { id: "line", label: "Line", keys: ["L"], phase: 6 },
-      { id: "annotation", label: "Annotation", keys: ["A"], phase: 6 },
-      { id: "cross", label: "Cross", keys: ["S", "C"], phase: 6 },
-      { id: "image", label: "Image", keys: ["G"], phase: 6 },
-      { id: "input", label: "Text input", keys: ["P"], phase: 6 },
-      { id: "avatar", label: "Avatar", keys: ["V"], phase: 6 },
-      { id: "circle", label: "Circle", keys: ["O"], phase: 6 },
-      { id: "checkbox", label: "Checkbox", phase: 6 },
-      { id: "radio", label: "Radio button", phase: 6 },
-      { id: "dropdown", label: "Dropdown", phase: 6 },
-      { id: "tabs", label: "Tabs", phase: 6 },
-      { id: "textarea", label: "Textarea", phase: 6 },
-      { id: "slider", label: "Slider", phase: 6 },
-      { id: "progress", label: "Progress bar", phase: 6 },
-      { id: "table", label: "Table", phase: 6 },
-      { id: "switch", label: "Switch", phase: 6 },
+      { id: "circle", label: "Circle", keys: ["O"], tool: "oval" },
+      { id: "button", label: "Button", keys: ["B"], tool: "wire:button" },
+      { id: "input", label: "Text input", keys: ["P"], tool: "wire:input" },
+      { id: "line", label: "Line", keys: ["L"], tool: "wire:line" },
+      { id: "image", label: "Image", keys: ["G"], tool: "wire:image" },
+      { id: "avatar", label: "Avatar", keys: ["V"], tool: "wire:avatar" },
+      { id: "annotation", label: "Annotation", keys: ["A"], tool: "wire:annotation" },
+      { id: "link", label: "Link", tool: "wire:link" },
+      { id: "checkbox", label: "Checkbox", tool: "wire:checkbox" },
+      { id: "radio", label: "Radio button", tool: "wire:radio" },
+      { id: "switch", label: "Switch", tool: "wire:switch" },
+      { id: "dropdown", label: "Dropdown", tool: "wire:dropdown" },
+      { id: "textarea", label: "Textarea", tool: "wire:textarea" },
+      { id: "tabs", label: "Tabs", tool: "wire:tabs" },
+      { id: "table", label: "Table", tool: "wire:table" },
+      { id: "slider", label: "Slider", tool: "wire:slider" },
+      { id: "progress", label: "Progress bar", tool: "wire:progress" },
+      { id: "cross", label: "Placeholder cross", tool: "wire:cross" },
+    ],
+  },
+  devices: {
+    id: "devices",
+    search: "Search frames",
+    items: [
+      { id: "phone", label: "Phone frame", keys: ["F"], tool: "frame:phone" },
+      { id: "tablet", label: "Tablet frame", tool: "frame:tablet" },
+      { id: "desktop", label: "Desktop frame", tool: "frame:desktop" },
     ],
   },
   icons: { id: "icons", search: "Search icons", items: [] },
@@ -158,6 +167,9 @@ PANELS.all = {
     { id: "section", label: "Section", keys: ["."], tool: "section" },
     { id: "mindmap", label: "Mind map", keys: ["M"], tool: "mindmap" },
     { id: "wireframe", label: "Wireframe mode", keys: ["W"], tool: "mode:wireframe" },
+    // wireframe pieces work on any board; their letters only apply in wireframe mode, so no key chips here
+    ...PANELS.devices!.items.map(({ keys: _k, ...i }) => i),
+    ...PANELS.components!.items.filter((i) => i.tool?.startsWith("wire:")).map(({ keys: _k, ...i }) => i),
     { id: "drawing", label: "Drawing mode", keys: ["H"], tool: "mode:drawing" },
     { id: "icons", label: "Icon", keys: ["X"], phase: 8 },
   ],
@@ -166,7 +178,8 @@ PANELS.all = {
 /** Tools armed from a panel keep that panel's toolbar button highlighted. */
 export function panelOwning(tool: string): string | null {
   if (PANELS.shapes!.items.some((i) => i.tool === tool)) return "shapes";
-  if (PANELS.components!.items.some((i) => i.tool === tool)) return "components";
+  if (tool.startsWith("wire:")) return "components";
+  if (tool.startsWith("frame:")) return "devices";
   return null;
 }
 
