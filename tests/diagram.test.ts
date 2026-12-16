@@ -234,6 +234,7 @@ describe("quick add and layout help", () => {
     const e = setup();
     e.keyDown(key("d"));
     click(e, 300, 300);
+    e.escape(); // leave the text the new shape opened
     const a = last(e) as ShapeElement;
     e.keyDown(key("ArrowRight", { altKey: true }));
     const b = shapes(e).find((s) => s.id !== a.id)!;
@@ -253,6 +254,7 @@ describe("quick add and layout help", () => {
     const e = setup();
     e.keyDown(key("u"));
     click(e, 100, 100);
+    e.escape();
     for (let i = 1; i < 30; i++) {
       const dir = i % 6 === 0 ? "ArrowDown" : Math.floor(i / 6) % 2 === 0 ? "ArrowRight" : "ArrowLeft";
       e.keyDown(key(dir, { altKey: true }));

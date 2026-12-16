@@ -13,6 +13,7 @@
   import type { UiRequest } from "../lib/canvas/arrange";
   import type { Editor } from "../lib/canvas/editor";
   import { isTypingTarget } from "../lib/canvas/keyboard";
+  import { copyPng } from "../lib/canvas/exportImage";
 
   let {
     editor,
@@ -52,6 +53,14 @@
   }
   function ui(r: UiRequest) {
     menuAt = null;
+    if (r === "copy-png") {
+      void copyPng(editor.scene, new Set(editor.scene.selection), false).then(
+        () => say("Image copied to the clipboard"),
+        (err: unknown) => say("Couldn't copy: " + (err instanceof Error ? err.message : String(err))),
+      );
+      return;
+    }
+    if (r === "saved-default") return say("New ones will look like this");
     if (r === "search") return onSearch?.();
     if (r === "link" && editor.scene.selection.size === 0) return say("Select something to add a link to it");
     overlay = overlay === r ? null : r;
@@ -92,7 +101,14 @@
   <ZoomBar {editor} {version} />
   {#if hint}<div class="notice glass" role="status">{hint}</div>{/if}
   {#if menuAt}
-    <ContextMenu {editor} x={menuAt.x} y={menuAt.y} onClose={() => (menuAt = null)} onUi={ui} />
+    <ContextMenu
+      {editor}
+      x={menuAt.x}
+      y={menuAt.y}
+      onClose={() => (menuAt = null)}
+      onUi={ui}
+      onNotice={say}
+    />
   {/if}
   {#if overlay === "commands"}<CommandMenu {editor} onClose={() => (overlay = null)} />{/if}
   {#if overlay === "shortcuts"}<ShortcutSheet {editor} onClose={() => (overlay = null)} />{/if}

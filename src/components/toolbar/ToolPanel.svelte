@@ -4,10 +4,65 @@
   import Keys from "./Keys.svelte";
   import Tip from "./Tip.svelte";
 
-  let { panel, onClose, onPick }: { panel: PanelDef; onClose: () => void; onPick: (tool: string) => void } =
-    $props();
+  let {
+    panel,
+    armed = null,
+    onClose,
+    onPick,
+  }: {
+    panel: PanelDef;
+    /** Tool currently armed from this panel (highlighted, follows the cursor on the canvas). */
+    armed?: string | null;
+    onClose: () => void;
+    onPick: (tool: string) => void;
+  } = $props();
   let q = $state("");
+  let hi = $state(0);
+  let input: HTMLInputElement | undefined = $state();
+  let list: HTMLElement | undefined = $state();
   const items = $derived(panel.items.filter((i) => i.label.toLowerCase().includes(q.trim().toLowerCase())));
+
+  // Opening the panel puts the cursor in its search, as in Whimsical
+  $effect(() => {
+    void panel.id;
+    input?.focus();
+  });
+  $effect(() => {
+    void q;
+    hi = 0;
+  });
+  $effect(() => {
+    void hi;
+    list?.querySelector<HTMLElement>('[data-hi="true"]')?.scrollIntoView({ block: "nearest" });
+  });
+  function pick(tool: string | undefined) {
+    if (!tool) return;
+    onPick(tool);
+    // keep typing in the search after a click on an item
+    input?.focus();
+  }
+  function key(e: KeyboardEvent) {
+    const n = items.length;
+    if (e.key === "Escape") {
+      e.preventDefault();
+      if (q) q = "";
+      else onClose();
+    } else if (e.key === "ArrowDown" && n) {
+      e.preventDefault();
+      hi = Math.min(n - 1, hi + 1);
+    } else if (e.key === "ArrowUp" && n) {
+      e.preventDefault();
+      hi = Math.max(0, hi - 1);
+    } else if (e.key === "Enter" && n) {
+      e.preventDefault();
+      const it = items[Math.min(hi, n - 1)];
+      if (it?.tool) {
+        onPick(it.tool);
+        // Enter arms the item: move focus to the canvas so it follows the cursor right away
+        input?.blur();
+      }
+    }
+  }
 </script>
 
 <section class="panel" aria-label={panel.search.replace("Search ", "")}>
@@ -19,13 +74,24 @@
   <input
     class="search"
     placeholder={panel.search}
+    aria-label={panel.search}
+    bind:this={input}
     bind:value={q}
-    onkeydown={(e) => e.key === "Escape" && onClose()}
+    onkeydown={key}
   />
-  <ul>
-    {#each items as it (it.id)}
+  <ul bind:this={list}>
+    {#each items as it, i (it.id)}
       <li>
-        <button class:soon={!it.tool} aria-disabled={!it.tool} onclick={() => it.tool && onPick(it.tool)}>
+        <button
+          class:soon={!it.tool}
+          class:hi={i === hi && !!q.trim()}
+          class:armed={!!it.tool && it.tool === armed}
+          data-hi={i === hi}
+          aria-disabled={!it.tool}
+          aria-pressed={!!it.tool && it.tool === armed}
+          onpointerenter={() => (hi = i)}
+          onclick={() => pick(it.tool)}
+        >
           <span class="label">
             {it.label}{#if it.phase}<em>Phase {it.phase}</em>{/if}
           </span>
@@ -97,8 +163,12 @@
     font-weight: 500;
     text-align: left;
   }
-  li button:hover {
+  li button:hover,
+  li button.hi {
     background: rgba(255, 255, 255, 0.08);
+  }
+  li button.armed {
+    background: #7c3aed;
   }
   li button.soon {
     color: rgba(255, 255, 255, 0.55);
