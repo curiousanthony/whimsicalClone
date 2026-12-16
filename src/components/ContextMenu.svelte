@@ -60,6 +60,19 @@
     disabled?: boolean;
     sub?: Item[];
   }
+  /** Keeps a submenu on screen: nudged up when it would run past the bottom, flipped left at the right edge. */
+  function fit(node: HTMLElement) {
+    const r = node.getBoundingClientRect();
+    const dy = Math.max(0, r.bottom - (window.innerHeight - 8));
+    const dx = r.right > window.innerWidth - 8 ? -(r.width + (node.parentElement?.offsetWidth ?? 0)) : 0;
+    if (dx || dy) node.style.transform = "translate(" + dx + "px, " + -dy + "px)";
+  }
+  /** One chip per key, as Whimsical shows them: "⌥⌘C" → ⌥ ⌘ C, "Ctrl+Alt+C" → Ctrl Alt C. */
+  function chips(k: string): string[] {
+    if (k.length > 1 && k.includes("+")) return k.split("+");
+    const m = /^([⌃⌥⇧⌘]*)(.+)$/u.exec(k);
+    return m ? [...Array.from(m[1]!), m[2]!] : [k];
+  }
   const keysOf = (id: string) => {
     const b = editor.keymap.list().find((k) => k.id === id);
     return b ? formatBinding(b, editor.mac) : undefined;
@@ -250,11 +263,13 @@
         >
           <it.icon size={14} />
           <span class="l">{it.label}</span>
-          {#if it.keys}<kbd>{it.keys}</kbd>{/if}
+          {#if it.keys}<span class="keys">
+              {#each chips(it.keys) as c, j (j)}<kbd>{c}</kbd>{/each}
+            </span>{/if}
           {#if it.sub}<ChevronRight size={14} />{/if}
         </button>
         {#if it.sub && open === i && !it.disabled}
-          <div class="cmenu sub" role="menu" aria-label={it.label}>
+          <div class="cmenu sub" role="menu" aria-label={it.label} use:fit>
             {#each it.sub as s (s.label)}
               <button
                 role="menuitem"
@@ -264,7 +279,9 @@
               >
                 <s.icon size={14} />
                 <span class="l">{s.label}</span>
-                {#if s.keys}<kbd>{s.keys}</kbd>{/if}
+                {#if s.keys}<span class="keys">
+                    {#each chips(s.keys) as c, j (j)}<kbd>{c}</kbd>{/each}
+                  </span>{/if}
               </button>
             {/each}
           </div>
@@ -321,10 +338,16 @@
     flex: 1;
     white-space: nowrap;
   }
+  .keys {
+    display: inline-flex;
+    gap: 2px;
+  }
   kbd {
     font-family: inherit;
     font-size: 10.5px;
-    padding: 1px 5px;
+    min-width: 16px;
+    text-align: center;
+    padding: 1px 4px;
     border-radius: 4px;
     background: rgba(255, 255, 255, 0.12);
     color: rgba(255, 255, 255, 0.8);
