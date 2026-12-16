@@ -1,0 +1,217 @@
+import { newId } from "./ids";
+import { defaultStyle } from "./style";
+import { LINE_HEIGHT, textHeight, textWidth } from "./text";
+import type { BoardElement, ElementId, MindNodeElement, Point, TextStyle } from "./types";
+
+/** Horizontal gap between a node and its children, and vertical gap between siblings. */
+export const MIND_GAP_X = 56;
+export const MIND_GAP_Y = 14;
+export const MIND_MAX_W = 260;
+export const MIND_PAD = { root: { x: 18, y: 12 }, node: { x: 12, y: 6 } };
+
+/** One colour per main branch (cycled). */
+export const BRANCH_COLOURS = [
+  "#7b4fe0",
+  "#2f80ed",
+  "#14a38b",
+  "#f2711c",
+  "#d6409f",
+  "#3aa14b",
+  "#e0a800",
+  "#e5484d",
+];
+
+export function mindFont(level: number): TextStyle {
+  if (level === 0) return { size: 18, bold: true, align: "center" };
+  if (level === 1) return { size: 15, bold: true, align: "left" };
+  return { size: 14, bold: false, align: "left" };
+}
+
+export function makeMindNode(
+  at: Point,
+  extra: Partial<MindNodeElement> & { rootId?: ElementId } = {},
+): MindNodeElement {
+  const id = extra.id ?? newId("e");
+  return {
+    id,
+    type: "mindnode",
+    x: at.x,
+    y: at.y,
+    w: 120,
+    h: 44,
+    rotation: 0,
+    groupIds: [],
+    locked: false,
+    style: { ...defaultStyle(), strokeWidth: 1.5 },
+    rootId: extra.rootId ?? id,
+    parentId: null,
+    index: 0,
+    collapsed: false,
+    hidden: false,
+    text: "",
+    font: mindFont(0),
+    colour: BRANCH_COLOURS[0]!,
+    anchor: null,
+    icon: null,
+    ...extra,
+  };
+}
+
+type Els = Record<ElementId, BoardElement>;
+
+export function isMind(el: BoardElement | undefined | null): el is MindNodeElement {
+  return el?.type === "mindnode";
+}
+
+/** Children of `id` in sibling order. */
+export function childrenOf(els: Els, order: ElementId[], id: ElementId): MindNodeElement[] {
+  const out: MindNodeElement[] = [];
+  for (const cid of order) {
+    const e = els[cid];
+    if (isMind(e) && e.parentId === id) out.push(e);
+  }
+  return out.sort((a, b) => a.index - b.index);
+}
+
+/** `id` and every node below it. */
+export function subtree(els: Els, order: ElementId[], id: ElementId): ElementId[] {
+  const kids = new Map<ElementId, ElementId[]>();
+  for (const cid of order) {
+    const e = els[cid];
+    if (isMind(e) && e.parentId) {
+      if (!kids.has(e.parentId)) kids.set(e.parentId, []);
+      kids.get(e.parentId)!.push(cid);
+    }
+  }
+  const out: ElementId[] = [];
+  const stack = [id];
+  while (stack.length) {
+    const cur = stack.pop()!;
+    out.push(cur);
+    for (const k of kids.get(cur) ?? []) stack.push(k);
+  }
+  return out;
+}
+
+export function levelOf(els: Els, el: MindNodeElement): number {
+  let n = 0;
+  let cur: BoardElement | undefined = el;
+  while (isMind(cur) && cur.parentId) {
+    n++;
+    cur = els[cur.parentId];
+    if (n > 200) break;
+  }
+  return n;
+}
+
+/** Size of a node for its text and level. */
+export function nodeSize(text: string, level: number): { w: number; h: number } {
+  const f = mindFont(level);
+  const pad = level === 0 ? MIND_PAD.root : MIND_PAD.node;
+  const tw = Math.min(MIND_MAX_W, Math.max(level === 0 ? 72 : 24, textWidth(text || " ", f)));
+  const th = Math.max(f.size * LINE_HEIGHT, textHeight(text || " ", tw + 1, f));
+  return { w: Math.ceil(tw + pad.x * 2 + 1), h: Math.ceil(th + pad.y * 2) };
+}
+
+export type Patch = Partial<MindNodeElement>;
+
+/**
+ * Tidy tree layout, growing to the right of the root. The root stays where it is; every
+ * subtree is centred on its parent and siblings never overlap.
+ */
+export function layoutMindMap(els: Els, order: ElementId[], rootId: ElementId): Map<ElementId, Patch> {
+  const root = els[rootId];
+  const out = new Map<ElementId, Patch>();
+  if (!isMind(root)) return out;
+  const kids = new Map<ElementId, MindNodeElement[]>();
+  for (const cid of order) {
+    const e = els[cid];
+    if (isMind(e) && e.rootId === rootId && e.parentId) {
+      if (!kids.has(e.parentId)) kids.set(e.parentId, []);
+      kids.get(e.parentId)!.push(e);
+    }
+  }
+  for (const list of kids.values()) list.sort((a, b) => a.index - b.index);
+
+  const size = new Map<ElementId, { w: number; h: number }>();
+  const block = new Map<ElementId, number>();
+  const measure = (n: MindNodeElement, level: number): number => {
+    const s = nodeSize(n.text, level);
+    size.set(n.id, s);
+    const children = n.collapsed ? [] : (kids.get(n.id) ?? []);
+    let total = 0;
+    children.forEach((c, i) => {
+      total += measure(c, level + 1) + (i > 0 ? MIND_GAP_Y : 0);
+    });
+    if (n.collapsed) for (const c of kids.get(n.id) ?? []) measureHidden(c, level + 1);
+    const h = Math.max(s.h, total);
+    block.set(n.id, h);
+    return h;
+  };
+  const measureHidden = (n: MindNodeElement, level: number) => {
+    size.set(n.id, nodeSize(n.text, level));
+    for (const c of kids.get(n.id) ?? []) measureHidden(c, level + 1);
+  };
+  measure(root, 0);
+
+  const place = (
+    n: MindNodeElement,
+    x: number,
+    cy: number,
+    level: number,
+    colour: string,
+    hidden: boolean,
+    anchor: Point | null,
+  ) => {
+    const s = size.get(n.id)!;
+    const y = cy - s.h / 2;
+    const patch: Patch = { x, y, w: s.w, h: s.h, font: mindFont(level), colour, hidden, anchor };
+    out.set(n.id, patch);
+    const children = kids.get(n.id) ?? [];
+    const childX = x + s.w + MIND_GAP_X;
+    const from = { x: x + s.w, y: level === 0 ? cy : y + s.h };
+    if (n.collapsed || hidden) {
+      for (const c of children) hideAll(c, from, level + 1, level === 0 ? BRANCH_COLOURS[0]! : colour);
+      return;
+    }
+    let top = cy - block.get(n.id)! / 2 + Math.max(0, (block.get(n.id)! - sumBlocks(children)) / 2);
+    children.forEach((c, i) => {
+      const bh = block.get(c.id)!;
+      const ccol = level === 0 ? BRANCH_COLOURS[i % BRANCH_COLOURS.length]! : colour;
+      place(c, childX, top + bh / 2, level + 1, ccol, false, from);
+      top += bh + MIND_GAP_Y;
+    });
+  };
+  const sumBlocks = (cs: MindNodeElement[]) =>
+    cs.reduce((a, c, i) => a + block.get(c.id)! + (i > 0 ? MIND_GAP_Y : 0), 0);
+  const hideAll = (n: MindNodeElement, at: Point, level: number, colour: string) => {
+    const s = size.get(n.id) ?? { w: 0, h: 0 };
+    out.set(n.id, {
+      x: at.x,
+      y: at.y - s.h / 2,
+      w: s.w,
+      h: s.h,
+      hidden: true,
+      font: mindFont(level),
+      colour,
+      anchor: at,
+    });
+    for (const c of kids.get(n.id) ?? []) hideAll(c, at, level + 1, colour);
+  };
+  // the root keeps its left edge and vertical centre
+  place(root, root.x, root.y + root.h / 2, 0, root.colour, false, null);
+  return out;
+}
+
+/** Strip layout patches that change nothing (keeps undo history small). */
+export function changedOnly(els: Els, patches: Map<ElementId, Patch>): Map<ElementId, Patch> {
+  const out = new Map<ElementId, Patch>();
+  for (const [id, p] of patches) {
+    const e = els[id] as unknown as Record<string, unknown> | undefined;
+    if (!e) continue;
+    const diff: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(p)) if (JSON.stringify(e[k]) !== JSON.stringify(v)) diff[k] = v;
+    if (Object.keys(diff).length) out.set(id, diff as Patch);
+  }
+  return out;
+}

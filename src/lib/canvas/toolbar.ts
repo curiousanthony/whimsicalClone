@@ -71,7 +71,7 @@ export const TOOL_GROUPS: Record<Exclude<BoardMode, "drawing">, ToolDef[][]> = {
     [
       { id: "shapes", label: "Shapes", icon: "shapes", keys: ["S"], panel: "shapes" },
       { id: "sticky", label: "Sticky note", icon: "sticky", keys: ["N"] },
-      { id: "mindmap", label: "Mind map", icon: "mindmap", keys: ["M"], phase: 5 },
+      { id: "mindmap", label: "Mind map", icon: "mindmap", keys: ["M"] },
     ],
     SHARED_GROUP,
   ],
@@ -156,7 +156,7 @@ PANELS.all = {
     { id: "text", label: "Text", keys: ["T"], tool: "text" },
     { id: "connector", label: "Connector", keys: ["C"], tool: "connector" },
     { id: "section", label: "Section", keys: ["."], tool: "section" },
-    { id: "mindmap", label: "Mind map", keys: ["M"], phase: 5 },
+    { id: "mindmap", label: "Mind map", keys: ["M"], tool: "mindmap" },
     { id: "wireframe", label: "Wireframe mode", keys: ["W"], tool: "mode:wireframe" },
     { id: "drawing", label: "Drawing mode", keys: ["H"], tool: "mode:drawing" },
     { id: "icons", label: "Icon", keys: ["X"], phase: 8 },

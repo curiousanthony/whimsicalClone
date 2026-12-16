@@ -25,6 +25,8 @@ export interface Binding {
   mod?: boolean;
   shift?: boolean;
   alt?: boolean;
+  /** Needs ⌃ as well as ⌘ on a Mac (⌃⌘[ / ⌃⌘]); elsewhere Ctrl+Alt. */
+  ctrl?: boolean;
   /** Modes where this binding is active; all modes when omitted. */
   modes?: BoardMode[];
   /** Extra guard, e.g. "only when something is selected". */
@@ -40,6 +42,7 @@ const NAMED = new Set([
   "Backspace",
   "Delete",
   "Tab",
+  "F2",
   "ArrowLeft",
   "ArrowRight",
   "ArrowUp",
@@ -67,6 +70,10 @@ export function matches(b: Binding, e: KeyInput, mode: BoardMode, mac: boolean):
   if (e.repeat && !b.allowRepeat) return false;
   const mod = isModPressed(e, mac);
   if (!!b.mod !== mod) return false;
+  if (b.ctrl) {
+    if (mac ? !e.ctrlKey : !e.altKey) return false;
+    return e.key === b.key || (e.code !== undefined && codeChar(e.code) === b.key);
+  }
   // the other platform modifier must not be held (e.g. Ctrl on a Mac)
   if (mac ? e.ctrlKey : e.metaKey) return false;
   if (NAMED.has(b.key)) {
@@ -79,6 +86,10 @@ export function matches(b: Binding, e: KeyInput, mode: BoardMode, mac: boolean):
   }
   // non-letter character: compare the character typed, ignore Shift/⌥ needed to produce it
   return e.key === b.key;
+}
+
+function codeChar(code: string): string | null {
+  return code === "BracketLeft" ? "[" : code === "BracketRight" ? "]" : null;
 }
 
 export class Keymap {
