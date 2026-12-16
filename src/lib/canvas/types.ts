@@ -131,6 +131,8 @@ export interface MindNodeElement extends ElementBase {
   anchor: Point | null;
   /** Optional icon id (Phase 8 icon picker). */
   icon: string | null;
+  /** Set by layout on a collapsed node: how many nodes are folded inside it (shown in its circle). */
+  hiddenCount?: number;
 }
 
 export const WIRE_KINDS = [

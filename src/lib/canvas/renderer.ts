@@ -5,6 +5,7 @@ import { shapePath, textBox, isOpenShape } from "./shapes";
 import { FONT_FAMILY, LINE_HEIGHT, fontCss, wrapText } from "./text";
 import { flatten, midpoint, sidePoint } from "./connectors";
 import type { Guide } from "./snapping";
+import { MIND_PAD, MIND_STUB } from "./mindmap";
 import { drawStroke } from "./strokes";
 import { FRAME_TITLE, drawFrame, drawWire } from "./wireframe";
 import type {
@@ -340,11 +341,7 @@ export function tint(hex: string, alpha: number): string {
   return `rgba(${n >> 16}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`;
 }
 
-/**
- * Mind map node: the root is a white card; main branches are tinted chips in their branch colour;
- * deeper nodes are white chips with a thin coloured border. Branch lines are smooth curves.
- */
-/** Selection/hover for a mind map node: a blue underline (Whimsical) instead of a box. */
+/** Hover/selection for a mind map node: a thin blue box hugging the label (Whimsical 06). */
 function mindOrOutline(
   ctx: CanvasRenderingContext2D,
   c: Camera,
@@ -355,59 +352,63 @@ function mindOrOutline(
 ) {
   if (el.type !== "mindnode") return outline(ctx, c, el, color, width);
   const r = worldRectToScreen(c, el);
-  if (!selected) {
-    // hover: a light underline, like Whimsical's hover on a node
-    const y = Math.round(r.y + r.h) + 0.5;
-    ctx.beginPath();
-    ctx.moveTo(r.x, y);
-    ctx.lineTo(r.x + r.w, y);
-    ctx.strokeStyle = color;
-    ctx.globalAlpha = 0.6;
-    ctx.lineWidth = width;
-    ctx.lineCap = "round";
-    ctx.stroke();
-    ctx.globalAlpha = 1;
-    return;
-  }
-  // selected: a thin blue square box around the node, with a small blue dot on the side its
-  // children grow to (Whimsical reference 06-mind-map-node-selected).
-  const pad = 5;
-  const x = Math.round(r.x - pad) + 0.5,
-    y = Math.round(r.y - pad) + 0.5,
-    w = Math.round(r.w + pad * 2),
-    h = Math.round(r.h + pad * 2 - 1);
+  const x = Math.round(r.x) + 0.5,
+    y = Math.round(r.y) + 0.5,
+    w = Math.round(r.w),
+    h = Math.round(r.h);
   ctx.beginPath();
   ctx.rect(x, y, w, h);
   ctx.strokeStyle = color;
-  ctx.lineWidth = 1.5;
+  ctx.globalAlpha = selected ? 1 : 0.55;
+  ctx.lineWidth = selected ? 1.5 : 1;
   ctx.stroke();
+  ctx.globalAlpha = 1;
+  if (!selected) return;
+  // the small dot on the side children grow to (Tab adds one there)
   ctx.beginPath();
-  ctx.arc(x + w + 12, y + h / 2, 3.5, 0, Math.PI * 2);
+  ctx.arc(x + w + 10, y + h / 2, 3.5, 0, Math.PI * 2);
   ctx.fillStyle = color;
   ctx.fill();
+  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = "#ffffff";
+  ctx.stroke();
 }
 
 function drawMindNode(ctx: CanvasRenderingContext2D, el: MindNodeElement, zoom: number, editing: boolean) {
   const root = !el.parentId;
-  const level1 = !!el.anchor && el.font.bold && !root;
-  const base = el.y + el.h;
+  const mid = el.y + el.h / 2;
   if (el.anchor) {
+    // Whimsical: a short stub after the parent's label, then a smooth S-curve that arrives just
+    // before this node's label, at text mid-height. Nodes themselves have no border.
     const a = el.anchor;
-    const b = { x: el.x, y: base };
-    const k = Math.max(16, (b.x - a.x) * 0.5);
+    const fromRoot = el.parentId === el.rootId;
+    const stub = fromRoot ? 0 : MIND_STUB;
+    const s = { x: a.x + stub, y: a.y };
+    const b = { x: el.x, y: mid };
+    const k = Math.max(10, (b.x - s.x) * 0.55);
     ctx.beginPath();
     ctx.moveTo(a.x, a.y);
-    ctx.bezierCurveTo(a.x + k, a.y, b.x - k, b.y, b.x, b.y);
-    // The branch continues as an underline beneath the node's text (Whimsical style).
-    ctx.lineTo(el.x + el.w, base);
+    if (stub) ctx.lineTo(s.x, s.y);
+    ctx.bezierCurveTo(s.x + k, s.y, b.x - k, b.y, b.x, b.y);
     ctx.strokeStyle = el.colour;
-    ctx.lineWidth = level1 ? 2.5 : 2;
+    ctx.lineWidth = fromRoot ? 3 : 2.5;
     ctx.lineCap = "round";
     ctx.lineJoin = "round";
     ctx.stroke();
   }
+  if (root) {
+    ctx.save();
+    ctx.shadowColor = "rgba(24, 36, 48, 0.08)";
+    ctx.shadowBlur = 6;
+    ctx.shadowOffsetY = 1;
+    ctx.beginPath();
+    ctx.roundRect(el.x, el.y, el.w, el.h, 6);
+    ctx.fillStyle = "#ffffff";
+    ctx.fill();
+    ctx.restore();
+  }
   if (!editing && el.text) {
-    const pad = root ? 4 : 6;
+    const pad = root ? MIND_PAD.root.x : MIND_PAD.node.x;
     drawTextIn(
       ctx,
       el.text,
@@ -419,24 +420,26 @@ function drawMindNode(ctx: CanvasRenderingContext2D, el: MindNodeElement, zoom: 
     );
   }
   if (el.collapsed) {
-    const cy = root ? el.y + el.h / 2 : base;
-    const cx = el.x + el.w + 12;
+    // a short coloured stub and a filled circle with the number of folded nodes
+    const r = 8;
+    const cx = el.x + el.w + MIND_STUB + r;
     ctx.beginPath();
-    ctx.moveTo(el.x + el.w, cy);
-    ctx.lineTo(cx - 8, cy);
+    ctx.moveTo(el.x + el.w, mid);
+    ctx.lineTo(cx - r, mid);
     ctx.strokeStyle = el.colour;
-    ctx.lineWidth = 1.5;
+    ctx.lineWidth = 2.5;
+    ctx.lineCap = "round";
     ctx.stroke();
     ctx.beginPath();
-
-    ctx.arc(cx, cy, 8, 0, Math.PI * 2);
+    ctx.arc(cx, mid, r, 0, Math.PI * 2);
     ctx.fillStyle = el.colour;
     ctx.fill();
     ctx.fillStyle = "#ffffff";
-    ctx.font = `600 10px ${FONT_FAMILY}`;
+    ctx.font = "600 10px " + FONT_FAMILY;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText("+", cx, cy + 0.5);
+    const n = el.hiddenCount ?? 0;
+    ctx.fillText(n > 99 ? "99+" : String(Math.max(1, n)), cx, mid + 0.5);
   }
 }
 

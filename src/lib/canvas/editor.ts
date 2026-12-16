@@ -55,7 +55,16 @@ import {
   strokeHitBySweep,
   type StrokePoint,
 } from "./strokes";
-import { childrenOf, changedOnly, isMind, layoutMindMap, makeMindNode, nodeSize, subtree } from "./mindmap";
+import {
+  childrenOf,
+  changedOnly,
+  isMind,
+  layoutMindMap,
+  makeMindNode,
+  MIND_PAD,
+  nodeSize,
+  subtree,
+} from "./mindmap";
 import { textHeight, LINE_HEIGHT } from "./text";
 import { textBox } from "./shapes";
 import { DOT_OFFSET, SIDES, SECTION_TITLE, dotPositions, isDark } from "./renderer";
@@ -1686,7 +1695,7 @@ export class Editor {
         font = el.font;
         break;
       case "mindnode": {
-        const pad = el.parentId ? 12 : 18;
+        const pad = el.parentId ? MIND_PAD.node.x : MIND_PAD.root.x;
         box = { x: el.x + pad, y: el.y, w: Math.max(40, el.w - pad * 2 + 1), h: el.h };
         font = el.font;
         valign = "middle";
