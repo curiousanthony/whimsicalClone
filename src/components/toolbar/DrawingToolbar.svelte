@@ -10,7 +10,7 @@
 </script>
 
 <nav class="dtoolbar" aria-label="Drawing tools">
-  <button class="close" aria-label="Exit drawing mode" onclick={() => editor.setMode("diagram")}>
+  <button class="close" aria-label="Exit drawing mode" onclick={() => editor.exitDrawing()}>
     <X size={16} /><Tip label="Exit drawing" keys={["Esc"]} />
   </button>
   <div class="pens">

@@ -72,7 +72,7 @@ describe("library", () => {
     await expect(lib.saveBoard(b.id, sceneWith("v2", "v2"))).rejects.toThrow();
     const loaded = await lib.loadBoard(b.id);
     expect(loaded.scene.order).toHaveLength(1);
-    expect(Object.values(loaded.scene.elements)[0]!.text).toBe("v1");
+    expect((Object.values(loaded.scene.elements)[0] as { text: string }).text).toBe("v1");
     // a crash on the main file write (after the backup) also leaves v1 in place
     const before = fs.files.get(b.path);
     const orig = fs.writeTextAtomic.bind(fs);
@@ -96,7 +96,7 @@ describe("library", () => {
     const loaded = await lib.loadBoard(b.id);
     expect(loaded.fromBackup).toBe(true);
     expect(loaded.problem).toBe("damaged");
-    expect(Object.values(loaded.scene.elements)[0]!.text).toBe("safe");
+    expect((Object.values(loaded.scene.elements)[0] as { text: string }).text).toBe("safe");
   });
 
   it("Save as… moves the board, keeping id, folder and name", async () => {

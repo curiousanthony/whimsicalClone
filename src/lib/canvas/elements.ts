@@ -143,6 +143,7 @@ export function isConnectable(el: BoardElement): boolean {
   return (
     el.type !== "connector" &&
     el.type !== "section" &&
+    el.type !== "stroke" &&
     !(el.type === "wire" && (el.kind === "line" || el.kind === "annotation"))
   );
 }

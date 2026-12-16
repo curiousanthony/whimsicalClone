@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
+
   import type { Editor } from "../lib/canvas/editor";
   import { renderScene, type RenderStats } from "../lib/canvas/renderer";
 
@@ -8,6 +9,7 @@
   let canvas: HTMLCanvasElement;
   let host: HTMLDivElement;
   let frame = 0;
+  let eraserAt = $state<{ x: number; y: number } | null>(null);
   const cursor = $derived((void version, editor.cursor));
   let lastStats: RenderStats = { drawn: 0, culled: 0 };
 
@@ -41,6 +43,9 @@
       usedSides: editor.dotsFor ? editor.usedSides(editor.dotsFor) : undefined,
       // wireframe mode hides the dot grid (and snaps to whole pixels), spec §1.8
       showGrid: editor.mode !== "wireframe",
+      liveStroke: editor.liveStroke,
+      eraser:
+        editor.mode === "drawing" && editor.draw.tool === "eraser" && eraserAt ? { ...eraserAt, r: 8 } : null,
     });
     canvas.dataset.drawn = String(lastStats.drawn);
     canvas.dataset.frameMs = (performance.now() - t0).toFixed(2);
@@ -61,6 +66,8 @@
   }
   function pointer(e: PointerEvent | MouseEvent) {
     return {
+      pressure: "pressure" in e && e.pointerType === "pen" ? e.pressure : undefined,
+      time: e.timeStamp,
       ...local(e),
       button: e.button,
       shiftKey: e.shiftKey,
@@ -126,7 +133,11 @@
       canvas.setPointerCapture(e.pointerId);
       editor.pointerDown(pointer(e));
     }}
-    onpointermove={(e) => editor.pointerMove(pointer(e))}
+    onpointermove={(e) => {
+      const q = pointer(e);
+      if (editor.mode === "drawing" && editor.draw.tool === "eraser") eraserAt = { x: q.x, y: q.y };
+      editor.pointerMove(q);
+    }}
     onpointerup={(e) => {
       if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
       editor.pointerUp(pointer(e));
@@ -134,6 +145,7 @@
     onpointercancel={() => editor.cancelInteraction()}
     ondblclick={(e) => editor.doubleClick(pointer(e))}
     onpointerleave={() => {
+      eraserAt = null;
       if (editor.interactionKind === "idle" && (editor.dotsFor || editor.hoverId)) {
         editor.dotsFor = null;
         editor.hoverDot = null;

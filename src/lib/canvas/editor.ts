@@ -44,6 +44,16 @@ import {
   wireKindOf,
   wireTextBox,
 } from "./wireframe";
+import {
+  ERASER_RADIUS,
+  STROKE_WIDTHS,
+  distToStroke,
+  makeStroke,
+  scaleStroke,
+  speedPressure,
+  strokeHitBySweep,
+  type StrokePoint,
+} from "./strokes";
 import { childrenOf, changedOnly, isMind, layoutMindMap, makeMindNode, nodeSize, subtree } from "./mindmap";
 import { textHeight, LINE_HEIGHT } from "./text";
 import { textBox } from "./shapes";
@@ -62,6 +72,7 @@ import {
   type RectElement,
   type ShapeKind,
   type Side,
+  type StrokeElement,
   type TextStyle,
 } from "./types";
 
@@ -106,6 +117,10 @@ export interface PointerInput {
   altKey: boolean;
   metaKey: boolean;
   ctrlKey: boolean;
+  /** Stylus pressure 0..1; undefined or 0.5 for a mouse. */
+  pressure?: number;
+  /** Event time in ms, for speed-based stroke pressure. */
+  time?: number;
 }
 
 export interface WheelInput {
@@ -162,7 +177,16 @@ type Interaction =
       /** Started on a connection dot: a click without drag quick-adds a shape on that side. */
       dot: Side | null;
     }
-  | { kind: "endpoint"; tx: Transaction; id: ElementId; which: "start" | "end" };
+  | { kind: "endpoint"; tx: Transaction; id: ElementId; which: "start" | "end" }
+  | {
+      kind: "draw";
+      pen: "marker" | "highlighter";
+      size: number;
+      pts: StrokePoint[];
+      lastTime: number;
+      pressure: number;
+    }
+  | { kind: "erase"; tx: Transaction; last: Point; removed: number };
 
 interface Clip {
   elements: BoardElement[];
@@ -348,6 +372,7 @@ export class Editor {
   }
   get cursor(): string {
     const i = this.interaction;
+    if (this.mode === "drawing" && this.draw.tool !== "lasso" && !this.spaceHeld) return "none";
     if (i.kind === "pan") return "grabbing";
     if (this.spaceHeld || this.tool === "hand") return "grab";
     if (this.zHeld) return "zoom-in";
@@ -419,14 +444,44 @@ export class Editor {
     this.zoomTo(this.gestureZoom0 * scale, anchor);
   }
 
+  private updateLiveStroke(i: Extract<Interaction, { kind: "draw" }>) {
+    this.liveStroke = { ...makeStroke(i.pen, this.draw.colour, i.size, i.pts), id: "live" };
+  }
+
+  /** Removes every stroke the eraser passes over between a and b (whole strokes, spec §1.7). */
+  private eraseAt(i: Extract<Interaction, { kind: "erase" }>, a: Point, b: Point) {
+    const r = ERASER_RADIUS / this.camera.zoom;
+    for (const el of this.scene.ordered()) {
+      if (el.type !== "stroke" || el.locked) continue;
+      if (!rectsIntersect(padRect(el, r + el.size), segBox(a, b))) continue;
+      if (strokeHitBySweep(el, a, b, r)) {
+        i.tx.remove(el.id);
+        i.removed++;
+      }
+    }
+  }
+
   // ---------------------------------------------------------------- modes & tools
+  /** Mode to go back to when leaving drawing mode (drawing can start from wireframe mode). */
+  private modeBeforeDrawing: BoardMode = "diagram";
+  /** Live stroke being drawn (rendered on top), and eraser cursor position (screen). */
+  liveStroke: StrokeElement | null = null;
+  eraserAt: Point | null = null;
+
   setMode(m: BoardMode) {
     if (this.mode === m) return;
     this.cancelInteraction();
     this.stopEditing();
+    if (m === "drawing" && this.mode !== "drawing") this.modeBeforeDrawing = this.mode;
     this.mode = m;
     this.tool = "select";
+    this.eraserAt = null;
+    if (m === "drawing") this.scene.setSelection([]);
     this.notify();
+  }
+  /** Leaves drawing mode for the mode it was entered from. */
+  exitDrawing() {
+    this.setMode(this.modeBeforeDrawing === "drawing" ? "diagram" : this.modeBeforeDrawing);
   }
   setTool(t: Tool) {
     this.stopEditing();
@@ -453,6 +508,10 @@ export class Editor {
       const el = this.scene.data.elements[order[i]!]!;
       if (opts.skip?.has(el.id)) continue;
       if (el.type === "mindnode" && el.hidden) continue;
+      if (el.type === "stroke") {
+        if (rectContainsPoint(el, world, tol) && distToStroke(el, world) <= tol + el.size / 2) return el;
+        continue;
+      }
       if (el.type === "connector") {
         if (
           rectContainsPoint(el, world, tol + 6 / this.camera.zoom) &&
@@ -570,6 +629,26 @@ export class Editor {
       return this.zoomTo(z, screen);
     }
     this.stopEditing();
+    if (this.mode === "drawing" && this.draw.tool !== "lasso") {
+      if (this.draw.tool === "eraser") {
+        const tx = this.scene.begin("Erase");
+        this.interaction = { kind: "erase", tx, last: world, removed: 0 };
+        this.eraseAt(this.interaction, world, world);
+      } else {
+        const pen = this.draw.tool;
+        this.scene.setSelection([]);
+        this.interaction = {
+          kind: "draw",
+          pen,
+          size: STROKE_WIDTHS[pen][this.draw.thick ? 1 : 0],
+          pts: [{ x: world.x, y: world.y, p: 0.6 }],
+          lastTime: p.time ?? 0,
+          pressure: 0.6,
+        };
+        this.updateLiveStroke(this.interaction);
+      }
+      return this.notify();
+    }
     if (CREATE_TOOLS.has(this.tool)) {
       this.interaction = {
         kind: "create",
@@ -723,6 +802,22 @@ export class Editor {
         } else this.notify();
         return;
       }
+      case "draw": {
+        const last = i.pts[i.pts.length - 1]!;
+        const dist = Math.hypot(world.x - last.x, world.y - last.y) * this.camera.zoom;
+        if (dist < 0.8) return;
+        const pen = p.pressure && p.pressure !== 0.5 ? p.pressure : null;
+        const dt = p.time && i.lastTime ? p.time - i.lastTime : 16;
+        i.pressure = pen ?? speedPressure(dist, dt, i.pressure);
+        i.lastTime = p.time ?? i.lastTime;
+        i.pts.push({ x: world.x, y: world.y, p: i.pressure });
+        this.updateLiveStroke(i);
+        return this.notify();
+      }
+      case "erase":
+        this.eraseAt(i, i.last, world);
+        i.last = world;
+        return this.notify();
       case "connect":
         return this.updateConnect(i, screen, world);
       case "endpoint":
@@ -760,6 +855,31 @@ export class Editor {
     this.targetId = null;
     let editAfter: ElementId | null = null;
     switch (i.kind) {
+      case "draw": {
+        this.liveStroke = null;
+        const pts = i.pts.length === 1 ? i.pts : i.pts;
+        const stroke = makeStroke(i.pen, this.draw.colour, i.size, pts);
+        // highlighters go behind other strokes' ink but on top of shapes: added last is fine for markers;
+        // a highlighter is inserted under existing marker strokes so it never covers writing
+        this.scene.transact("Draw", (tx) => {
+          if (i.pen === "highlighter") {
+            const order = this.scene.data.order;
+            let at = order.length;
+            while (
+              at > 0 &&
+              this.scene.data.elements[order[at - 1]!]?.type === "stroke" &&
+              (this.scene.data.elements[order[at - 1]!] as StrokeElement).pen === "marker"
+            )
+              at--;
+            tx.add(stroke, at);
+          } else tx.add(stroke);
+        });
+        break;
+      }
+      case "erase":
+        if (i.removed > 0) i.tx.commit();
+        else i.tx.cancel();
+        break;
       case "marquee":
         if (i.click && Math.hypot(p.x - i.startScreen.x, p.y - i.startScreen.y) < DRAG_THRESHOLD)
           this.scene.setSelection([i.click]);
@@ -851,6 +971,12 @@ export class Editor {
         i.tx?.cancel();
         break;
       case "resize":
+        i.tx.cancel();
+        break;
+      case "draw":
+        this.liveStroke = null;
+        break;
+      case "erase":
         i.tx.cancel();
         break;
       case "create":
@@ -1059,6 +1185,7 @@ export class Editor {
         h: Math.max(MIN_SIZE, o.h * sy),
       };
       const el = this.scene.get(id);
+      if (el?.type === "stroke") i.tx.update(id, { pts: scaleStroke(el.pts, o, r) });
       if (el?.type === "wire" && el.kind === "line") {
         // a line only changes length; its thickness stays put
         if (o.w >= o.h) Object.assign(r, { y: r.y + (r.h - o.h) / 2, h: o.h });
@@ -1738,6 +1865,7 @@ export class Editor {
     if (this.cancelInteraction()) return;
     if (this.tool !== "select") return this.setTool("select");
     if (this.scene.selection.size > 0) return this.scene.setSelection([]);
+    if (this.mode === "drawing") return this.exitDrawing();
     if (this.mode !== "diagram") this.setMode("diagram");
   }
 
@@ -1867,7 +1995,7 @@ export class Editor {
         id: "exitMode",
         key: "q",
         modes: ["wireframe", "drawing"],
-        run: () => this.setMode("diagram"),
+        run: () => (this.mode === "drawing" ? this.exitDrawing() : this.setMode("diagram")),
         label: "Exit mode",
       },
       // tools
@@ -2198,3 +2326,10 @@ function connectorMid(c: ConnectorElement): Point {
   return pts[0] ?? { x: 0, y: 0 };
 }
 void connectorLayout;
+
+const padRect = (r: Rect, p: number): Rect => ({ x: r.x - p, y: r.y - p, w: r.w + 2 * p, h: r.h + 2 * p });
+function segBox(a: Point, b: Point): Rect {
+  const x = Math.min(a.x, b.x);
+  const y = Math.min(a.y, b.y);
+  return { x, y, w: Math.max(a.x, b.x) - x, h: Math.max(a.y, b.y) - y };
+}

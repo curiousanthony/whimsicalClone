@@ -5,8 +5,10 @@ import { shapePath, textBox, isOpenShape } from "./shapes";
 import { FONT_FAMILY, LINE_HEIGHT, fontCss, wrapText } from "./text";
 import { flatten, midpoint, sidePoint } from "./connectors";
 import type { Guide } from "./snapping";
+import { drawStroke } from "./strokes";
 import { FRAME_TITLE, drawFrame, drawWire } from "./wireframe";
 import type {
+  StrokeElement,
   Arrowhead,
   BoardElement,
   ConnectorElement,
@@ -57,6 +59,10 @@ export interface RenderState {
   /** Element whose text is being edited in the HTML overlay (its text is not painted). */
   editingId?: ElementId | null;
   guides?: Guide[];
+  /** Stroke being drawn right now. */
+  liveStroke?: StrokeElement | null;
+  /** Eraser position (screen) while the eraser is the drawing tool. */
+  eraser?: { x: number; y: number; r: number } | null;
   /** Element highlighted as the drop target of a connector end. */
   targetId?: ElementId | null;
   /** Element showing its four connection dots. */
@@ -143,6 +149,20 @@ export function renderScene(ctx: CanvasRenderingContext2D, s: RenderState): Rend
     const el = s.elements[s.dotsFor];
     if (el) drawDots(ctx, c, el, s.hoverDot ?? null, s.usedSides);
   }
+  if (s.liveStroke) {
+    ctx.setTransform(dpr * c.zoom, 0, 0, dpr * c.zoom, dpr * c.ox, dpr * c.oy);
+    drawStroke(ctx, s.liveStroke);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  if (s.eraser) {
+    ctx.beginPath();
+    ctx.arc(s.eraser.x, s.eraser.y, s.eraser.r, 0, Math.PI * 2);
+    ctx.fillStyle = "rgba(255,255,255,0.6)";
+    ctx.fill();
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = "#8a99a8";
+    ctx.stroke();
+  }
   if (s.guides?.length) drawGuides(ctx, c, s.guides);
   if (s.marquee) {
     const r = worldRectToScreen(c, s.marquee);
@@ -204,6 +224,9 @@ export function drawElement(ctx: CanvasRenderingContext2D, el: BoardElement, zoo
       break;
     case "frame":
       drawFrame(ctx, el, zoom, editing);
+      break;
+    case "stroke":
+      drawStroke(ctx, el);
       break;
   }
   ctx.globalAlpha = 1;
