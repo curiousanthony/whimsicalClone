@@ -25,7 +25,12 @@
   import BoardInfo from "./BoardInfo.svelte";
   import type { HomeActions } from "../lib/actions";
 
-  let { lib, version, actions }: { lib: Library; version: number; actions: HomeActions } = $props();
+  let {
+    lib,
+    version,
+    actions,
+    focusSearch = false,
+  }: { lib: Library; version: number; actions: HomeActions; focusSearch?: boolean } = $props();
 
   type View =
     | { kind: "recent" }
@@ -139,6 +144,8 @@
   }
 
   onMount(() => {
+    // ⌘J on a board comes back here with the search field ready
+    if (focusSearch) queueMicrotask(() => searchEl?.focus());
     const onKey = (e: KeyboardEvent) => {
       const mod = e.metaKey || e.ctrlKey;
       if (

@@ -68,9 +68,10 @@ import {
   subtree,
 } from "./mindmap";
 import { ICON_DEFAULT } from "./icons";
+import { registerArrangeBindings, type UiRequest } from "./arrange";
 import { textHeight, LINE_HEIGHT } from "./text";
 import { textBox } from "./shapes";
-import { DOT_OFFSET, SIDES, SECTION_TITLE, dotPositions, isDark } from "./renderer";
+import { DOT_OFFSET, LINK_BADGE_R, SIDES, SECTION_TITLE, dotPositions, isDark, linkBadge } from "./renderer";
 import {
   SHAPE_KINDS,
   hasText,
@@ -359,7 +360,28 @@ export class Editor {
       opts.mac ?? (typeof navigator !== "undefined" && /Mac/.test(navigator.platform || navigator.userAgent));
     scene.subscribe(() => this.notify());
     this.registerCoreBindings();
+    registerArrangeBindings(this, (r) => this.onUi?.(r));
   }
+
+  /** World point under a screen point. */
+  toWorld(p: Point): Point {
+    return screenToWorld(this.camera, p);
+  }
+
+  /** Link of the badge under a screen point, if any (topmost first). */
+  linkAt(screen: Point): string | null {
+    const order = this.scene.data.order;
+    for (let i = order.length - 1; i >= 0; i--) {
+      const el = this.scene.data.elements[order[i]!]!;
+      if (!el.link || (el.type === "mindnode" && el.hidden)) continue;
+      const b = linkBadge(this.camera, el);
+      if (Math.hypot(screen.x - b.x, screen.y - b.y) <= LINK_BADGE_R + 2) return el.link;
+    }
+    return null;
+  }
+
+  /** Set by the board view: opens the command menu, shortcut sheet, link popover or board search. */
+  onUi: ((r: UiRequest) => void) | null = null;
 
   // ---------------------------------------------------------------- subscriptions
   subscribe(fn: () => void): () => void {

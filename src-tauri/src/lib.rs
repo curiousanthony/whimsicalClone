@@ -85,6 +85,26 @@ async fn fs_cleanup_temp(dir: String) -> Result<usize, String> {
         .map_err(|e| format!("Io: {e}"))?
 }
 
+/// Opens an element's web link in the default browser or mail app. Only http(s) and mailto links.
+#[tauri::command]
+fn open_url(url: String) -> Result<(), String> {
+    let lower = url.to_ascii_lowercase();
+    if !(lower.starts_with("https://") || lower.starts_with("http://") || lower.starts_with("mailto:")) {
+        return Err("Only web and mail links can be opened".into());
+    }
+    #[cfg(target_os = "macos")]
+    let mut cmd = std::process::Command::new("open");
+    #[cfg(target_os = "windows")]
+    let mut cmd = {
+        let mut c = std::process::Command::new("rundll32");
+        c.arg("url.dll,FileProtocolHandler");
+        c
+    };
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let mut cmd = std::process::Command::new("xdg-open");
+    cmd.arg(&url).spawn().map(|_| ()).map_err(|e| format!("Io: {e}"))
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -98,7 +118,8 @@ pub fn run() {
             fs_status,
             fs_remove,
             fs_move,
-            fs_cleanup_temp
+            fs_cleanup_temp,
+            open_url
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

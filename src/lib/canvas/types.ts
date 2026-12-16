@@ -38,6 +38,8 @@ export interface ElementBase {
   groupIds: GroupId[];
   locked: boolean;
   style: ElementStyle;
+  /** Web link opened from the element's link badge (Phase 9, Link tool K). */
+  link?: string;
 }
 
 export const SHAPE_KINDS = [

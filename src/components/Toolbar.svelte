@@ -1,13 +1,15 @@
 <script lang="ts">
   import type { Editor } from "../lib/canvas/editor";
   import { MODE_BUTTONS, TOOL_GROUPS, PANELS, panelOwning, type ToolDef } from "../lib/canvas/toolbar";
+  import { tidyUp } from "../lib/canvas/arrange";
   import ToolIcon from "./toolbar/ToolIcon.svelte";
   import Tip from "./toolbar/Tip.svelte";
   import ToolPanel from "./toolbar/ToolPanel.svelte";
   import IconPanel from "./toolbar/IconPanel.svelte";
   import DrawingToolbar from "./toolbar/DrawingToolbar.svelte";
 
-  let { editor, version }: { editor: Editor; version: number } = $props();
+  let { editor, version, onNotice }: { editor: Editor; version: number; onNotice?: (msg: string) => void } =
+    $props();
 
   const mode = $derived((void version, editor.mode));
   const tool = $derived((void version, editor.tool));
@@ -22,6 +24,12 @@
 
   function pick(t: ToolDef) {
     if (t.phase) return;
+    // one-shot actions rather than armed tools
+    if (t.id === "link") return editor.onUi?.("link");
+    if (t.id === "layout") {
+      if (tidyUp(editor) === 0) onNotice?.("Connect a few shapes with arrows to tidy them up");
+      return;
+    }
     if (t.enterMode) return editor.setMode(t.enterMode);
     editor.setTool(tool === t.id && t.id !== "select" ? "select" : t.id);
   }

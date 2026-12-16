@@ -28,6 +28,8 @@
   let open = $state<OpenBoard | null>(null);
   let infoOpen = $state(false);
   let toast = $state("");
+  /** Set by ⌘J on a board: Home opens with its search field focused. */
+  let focusSearch = $state(false);
   let dialogs: Dialogs = new PromptDialogs();
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -173,7 +175,14 @@
         status={saveStatus}
         {offline}
         notice={open.notice}
-        onHome={goHome}
+        onHome={() => {
+          focusSearch = false;
+          void goHome();
+        }}
+        onSearch={() => {
+          focusSearch = true;
+          void goHome();
+        }}
         onRename={(n) => open && lib?.rename(open.entry.id, n)}
         onInfo={() => (infoOpen = true)}
         onSaveAs={() => open && actions.saveAs(open.entry.id)}
@@ -192,7 +201,7 @@
       />
     {/if}
   {:else}
-    <HomeScreen {lib} version={libVersion} {actions} />
+    <HomeScreen {lib} version={libVersion} {actions} {focusSearch} />
   {/if}
 {/if}
 
