@@ -49,6 +49,7 @@ import {
   STROKE_WIDTHS,
   distToStroke,
   makeStroke,
+  recogniseShape,
   scaleStroke,
   speedPressure,
   strokeHitBySweep,
@@ -298,7 +299,7 @@ export class Editor {
   tool: Tool = "select";
   viewport = { w: 800, h: 600 };
   /** Drawing-mode toolbar state (strokes arrive in Phase 7). */
-  draw: DrawSettings = { tool: "marker", thick: false, colour: "#293845", detectShapes: false };
+  draw: DrawSettings = { tool: "marker", thick: false, colour: "#2f80ed", detectShapes: false };
   hoverId: ElementId | null = null;
   /** Element whose text is being edited in the overlay, and the open edit transaction. */
   editingId: ElementId | null = null;
@@ -369,6 +370,27 @@ export class Editor {
   selectionScreenBounds(): Rect | null {
     const b = this.selectionBounds();
     return b ? worldRectToScreen(this.camera, b) : null;
+  }
+  /** Screen bounds of every visible node of the mind maps touched by the selection. */
+  mindMapScreenBounds(): Rect | null {
+    const roots = new Set<ElementId>();
+    for (const id of this.scene.selection) {
+      const el = this.scene.get(id);
+      if (el?.type === "mindnode") roots.add(el.rootId);
+    }
+    if (!roots.size) return null;
+    let x0 = Infinity,
+      y0 = Infinity,
+      x1 = -Infinity,
+      y1 = -Infinity;
+    for (const el of this.scene.ordered()) {
+      if (el.type !== "mindnode" || el.hidden || !roots.has(el.rootId)) continue;
+      x0 = Math.min(x0, el.x);
+      y0 = Math.min(y0, el.y);
+      x1 = Math.max(x1, el.x + el.w + (el.collapsed ? 24 : 0));
+      y1 = Math.max(y1, el.y + el.h);
+    }
+    return worldRectToScreen(this.camera, { x: x0, y: y0, w: x1 - x0, h: y1 - y0 });
   }
   get cursor(): string {
     const i = this.interaction;
@@ -492,6 +514,8 @@ export class Editor {
   }
   setDraw(patch: Partial<DrawSettings>) {
     this.draw = { ...this.draw, ...patch };
+    this.hoverId = null;
+    this.dotsFor = null;
     this.notify();
   }
 
@@ -537,7 +561,8 @@ export class Editor {
         continue;
       }
       if (el.type === "section") {
-        const onTitle = world.y <= el.y + SECTION_TITLE.height;
+        const onTab = world.y >= el.y - 22 && world.y < el.y && world.x <= el.x + Math.min(el.w, 220);
+        const onTitle = onTab || world.y <= el.y + SECTION_TITLE.height;
         const edge = 6 / this.camera.zoom;
         const onBorder =
           world.x - el.x < edge || el.x + el.w - world.x < edge || el.y + el.h - world.y < edge;
@@ -631,6 +656,7 @@ export class Editor {
     this.stopEditing();
     if (this.mode === "drawing" && this.draw.tool !== "lasso") {
       if (this.draw.tool === "eraser") {
+        this.scene.setSelection([]);
         const tx = this.scene.begin("Erase");
         this.interaction = { kind: "erase", tx, last: world, removed: 0 };
         this.eraseAt(this.interaction, world, world);
@@ -784,11 +810,14 @@ export class Editor {
     switch (i.kind) {
       case "idle": {
         const handle = this.tool === "select" ? this.handleAt(screen) : null;
-        const dotsFor = handle ? null : this.dotsTarget(screen, world);
+        const inkTool = this.mode === "drawing" && this.draw.tool !== "lasso";
+        const dotsFor = handle || inkTool ? null : this.dotsTarget(screen, world);
         if (dotsFor !== this.dotsFor) this.dotsFor = dotsFor;
         const hoverDot = dotsFor ? this.dotAt(screen) : null;
         const hover =
-          this.tool === "select" && !handle && !hoverDot ? (this.hitTest(world)?.id ?? null) : null;
+          this.tool === "select" && !inkTool && !handle && !hoverDot
+            ? (this.hitTest(world)?.id ?? null)
+            : null;
         if (
           hover !== this.hoverId ||
           handle !== this.hoverHandle ||
@@ -859,6 +888,15 @@ export class Editor {
         this.liveStroke = null;
         const pts = i.pts.length === 1 ? i.pts : i.pts;
         const stroke = makeStroke(i.pen, this.draw.colour, i.size, pts);
+        if (this.draw.detectShapes && i.pen === "marker") {
+          const rec = recogniseShape(i.pts);
+          if (rec) {
+            const shape = makeShape(rec.kind, rec.rect);
+            shape.style = { ...shape.style, fill: "#ffffff", stroke: this.draw.colour, strokeStyle: "solid" };
+            this.scene.transact("Draw shape", (tx) => tx.add(shape));
+            break;
+          }
+        }
         // highlighters go behind other strokes' ink but on top of shapes: added last is fine for markers;
         // a highlighter is inserted under existing marker strokes so it never covers writing
         this.scene.transact("Draw", (tx) => {
@@ -1655,7 +1693,7 @@ export class Editor {
         break;
       }
       case "section":
-        box = { x: el.x + SECTION_TITLE.pad + 4, y: el.y + 6, w: Math.max(120, el.w - 28), h: 22 };
+        box = { x: el.x + 7, y: el.y - 21, w: Math.max(120, el.w - 14), h: 22 };
         font = { size: SECTION_TITLE.size, bold: true, align: "left" };
         break;
       case "frame":

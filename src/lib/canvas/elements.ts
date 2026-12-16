@@ -71,7 +71,7 @@ function base(r: Rect): Omit<ElementBase, "type"> {
     rotation: 0,
     groupIds: [],
     locked: false,
-    style: defaultStyle(),
+    style: { ...defaultStyle(), stroke: "#8a99a8" },
   };
 }
 

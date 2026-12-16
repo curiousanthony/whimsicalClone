@@ -35,6 +35,10 @@
       hoverId: editor.hoverId,
       marquee: editor.marqueeRect,
       showHandles: !editor.isTransforming || editor.interactionKind === "resize",
+      sizeLabel:
+        editor.interactionKind === "resize" && editor.selectionBounds()
+          ? Math.round(editor.selectionBounds()!.w) + " x " + Math.round(editor.selectionBounds()!.h)
+          : null,
       editingId: editor.editingId,
       guides: editor.guides,
       targetId: editor.targetId,

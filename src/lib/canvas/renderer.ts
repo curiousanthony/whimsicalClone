@@ -31,9 +31,9 @@ import type {
 export const COLORS = {
   canvas: "#f0f4f7",
   dot: "#c3cdd7",
-  accent: "#7b4fe0",
-  accentFill: "rgba(123, 79, 224, 0.08)",
-  handleStroke: "#7b4fe0",
+  accent: "#3b82f6",
+  accentFill: "rgba(59, 130, 246, 0.08)",
+  handleStroke: "#3b82f6",
   guide: "#e5484d",
   ink: "#293845",
 };
@@ -54,6 +54,8 @@ export interface RenderState {
   hoverId?: ElementId | null;
   marquee?: Rect | null;
   showHandles?: boolean;
+  /** "240 x 240" badge under the selection while resizing. */
+  sizeLabel?: string | null;
   showGrid?: boolean;
   background?: string | null;
   /** Element whose text is being edited in the HTML overlay (its text is not painted). */
@@ -114,11 +116,11 @@ export function renderScene(ctx: CanvasRenderingContext2D, s: RenderState): Rend
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   if (s.targetId) {
     const el = s.elements[s.targetId];
-    if (el) outline(ctx, c, el, COLORS.accent, 2);
+    if (el) mindOrOutline(ctx, c, el, COLORS.accent, 2);
   }
   if (s.hoverId && !s.selection?.has(s.hoverId)) {
     const el = s.elements[s.hoverId];
-    if (el) outline(ctx, c, el, COLORS.accent, 1.5);
+    if (el) mindOrOutline(ctx, c, el, COLORS.accent, 1.5);
   }
   const sel = s.selection
     ? [...s.selection].map((id) => s.elements[id]).filter((e): e is BoardElement => !!e)
@@ -140,10 +142,48 @@ export function renderScene(ctx: CanvasRenderingContext2D, s: RenderState): Rend
     }
     const b = { x: minX, y: minY, w: maxX - minX, h: maxY - minY };
     const onlyConnectors = sel.every((e) => e.type === "connector");
-    if (!onlyConnectors) {
+    const onlyMind = sel.every((e) => e.type === "mindnode");
+    if (onlyMind) {
+      for (const el of sel) mindOrOutline(ctx, c, el, COLORS.accent, 2, true);
+    } else if (!onlyConnectors) {
       strokeScreenRect(ctx, b, COLORS.accent, 1.5);
       if (s.showHandles !== false && !sel.some((e) => e.locked || e.type === "mindnode")) drawHandles(ctx, b);
+      if (s.sizeLabel && !onlyConnectors) {
+        const label = s.sizeLabel;
+        ctx.font = "500 11px " + FONT_FAMILY;
+        const tw = ctx.measureText(label).width;
+        const lw = tw + 12,
+          lh = 18;
+        const lx = b.x + b.w / 2 - lw / 2,
+          ly = b.y + b.h + 8;
+        ctx.beginPath();
+        ctx.roundRect(lx, ly, lw, lh, 4);
+        ctx.fillStyle = COLORS.accent;
+        ctx.fill();
+        ctx.fillStyle = "#ffffff";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(label, lx + lw / 2, ly + lh / 2 + 0.5);
+      }
     }
+  }
+  // a selected section's title tab gets the blue selection outline too (Whimsical 10a-section-selected)
+  if (sel.length === 1 && sel[0]!.type === "section") {
+    const el = sel[0] as SectionElement;
+    const r = worldRectToScreen(c, el);
+    ctx.save();
+    ctx.font = "600 " + SECTION_TITLE.size + "px " + FONT_FAMILY;
+    const tw = Math.min(ctx.measureText(el.text || "Section").width, Math.max(20, el.w - 24));
+    const tabW = tw + 14;
+    const tabH = 22;
+    ctx.beginPath();
+    ctx.roundRect(Math.round(r.x) + 0.5, Math.round(r.y - tabH + 1) + 0.5, tabW, tabH, [4, 4, 0, 0]);
+    ctx.strokeStyle = COLORS.accent;
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.fillStyle = el.style.fill;
+    ctx.fillRect(r.x + 1.5, r.y - 1.5, tabW - 2, 3);
+    ctx.restore();
   }
   if (s.dotsFor) {
     const el = s.elements[s.dotsFor];
@@ -304,43 +344,83 @@ export function tint(hex: string, alpha: number): string {
  * Mind map node: the root is a white card; main branches are tinted chips in their branch colour;
  * deeper nodes are white chips with a thin coloured border. Branch lines are smooth curves.
  */
+/** Selection/hover for a mind map node: a blue underline (Whimsical) instead of a box. */
+function mindOrOutline(
+  ctx: CanvasRenderingContext2D,
+  c: Camera,
+  el: BoardElement,
+  color: string,
+  width: number,
+  selected = false,
+) {
+  if (el.type !== "mindnode") return outline(ctx, c, el, color, width);
+  const r = worldRectToScreen(c, el);
+  if (!selected) {
+    // hover: a light underline, like Whimsical's hover on a node
+    const y = Math.round(r.y + r.h) + 0.5;
+    ctx.beginPath();
+    ctx.moveTo(r.x, y);
+    ctx.lineTo(r.x + r.w, y);
+    ctx.strokeStyle = color;
+    ctx.globalAlpha = 0.6;
+    ctx.lineWidth = width;
+    ctx.lineCap = "round";
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+    return;
+  }
+  // selected: a thin blue square box around the node, with a small blue dot on the side its
+  // children grow to (Whimsical reference 06-mind-map-node-selected).
+  const pad = 5;
+  const x = Math.round(r.x - pad) + 0.5,
+    y = Math.round(r.y - pad) + 0.5,
+    w = Math.round(r.w + pad * 2),
+    h = Math.round(r.h + pad * 2 - 1);
+  ctx.beginPath();
+  ctx.rect(x, y, w, h);
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(x + w + 12, y + h / 2, 3.5, 0, Math.PI * 2);
+  ctx.fillStyle = color;
+  ctx.fill();
+}
+
 function drawMindNode(ctx: CanvasRenderingContext2D, el: MindNodeElement, zoom: number, editing: boolean) {
   const root = !el.parentId;
   const level1 = !!el.anchor && el.font.bold && !root;
+  const base = el.y + el.h;
   if (el.anchor) {
     const a = el.anchor;
-    const b = { x: el.x, y: el.y + el.h / 2 };
+    const b = { x: el.x, y: base };
     const k = Math.max(16, (b.x - a.x) * 0.5);
     ctx.beginPath();
     ctx.moveTo(a.x, a.y);
     ctx.bezierCurveTo(a.x + k, a.y, b.x - k, b.y, b.x, b.y);
+    // The branch continues as an underline beneath the node's text (Whimsical style).
+    ctx.lineTo(el.x + el.w, base);
     ctx.strokeStyle = el.colour;
-    ctx.lineWidth = level1 ? 2.5 : 1.75;
+    ctx.lineWidth = level1 ? 2.5 : 2;
     ctx.lineCap = "round";
+    ctx.lineJoin = "round";
     ctx.stroke();
   }
-  ctx.beginPath();
-  ctx.roundRect(el.x, el.y, el.w, el.h, root ? 12 : 8);
-  ctx.fillStyle = root ? "#ffffff" : level1 ? mix(el.colour, 0.14) : "#ffffff";
-  ctx.fill();
-  ctx.lineWidth = root ? 2 : level1 ? 1.5 : 1.25;
-  ctx.strokeStyle = root ? COLORS.ink : level1 ? el.colour : tint(el.colour, 0.55);
-  ctx.stroke();
   if (!editing && el.text) {
-    const pad = root ? 18 : 12;
+    const pad = root ? 4 : 6;
     drawTextIn(
       ctx,
       el.text,
       { x: el.x + pad, y: el.y, w: el.w - pad * 2 + 1, h: el.h },
-      el.font,
+      { ...el.font, align: root ? "center" : "left" },
       COLORS.ink,
       zoom,
       "middle",
     );
   }
   if (el.collapsed) {
+    const cy = root ? el.y + el.h / 2 : base;
     const cx = el.x + el.w + 12;
-    const cy = el.y + el.h / 2;
     ctx.beginPath();
     ctx.moveTo(el.x + el.w, cy);
     ctx.lineTo(cx - 8, cy);
@@ -348,6 +428,7 @@ function drawMindNode(ctx: CanvasRenderingContext2D, el: MindNodeElement, zoom: 
     ctx.lineWidth = 1.5;
     ctx.stroke();
     ctx.beginPath();
+
     ctx.arc(cx, cy, 8, 0, Math.PI * 2);
     ctx.fillStyle = el.colour;
     ctx.fill();
@@ -359,32 +440,37 @@ function drawMindNode(ctx: CanvasRenderingContext2D, el: MindNodeElement, zoom: 
   }
 }
 
-/** Opaque light version of a colour over white (so branch lines don't show through). */
-function mix(hex: string, alpha: number): string {
-  const n = parseInt(hex.slice(1), 16);
-  const m = (c: number) => Math.round(255 - (255 - c) * alpha);
-  return `rgb(${m(n >> 16)}, ${m((n >> 8) & 255)}, ${m(n & 255)})`;
-}
-
 export const SECTION_TITLE = { size: 13, pad: 10, height: 30 };
 
 function drawSection(ctx: CanvasRenderingContext2D, el: SectionElement, zoom: number, editing: boolean) {
   ctx.beginPath();
-  ctx.roundRect(el.x, el.y, el.w, el.h, 10);
+  ctx.roundRect(el.x, el.y, el.w, el.h, 4);
   ctx.fillStyle = el.style.fill;
   ctx.fill();
   strokeWithStyle(ctx, el.style);
-  if (editing || zoom * el.w < 60) return;
-  ctx.fillStyle = "#5f6f7e";
+  if (zoom * el.w < 60) return;
+  // Title tab sitting on the top-left edge, like Whimsical sections.
+  const label = el.text || "Section";
   ctx.font = `600 ${SECTION_TITLE.size}px ${FONT_FAMILY}`;
+  const tw = Math.min(ctx.measureText(label).width, Math.max(20, el.w - 24));
+  const tabW = tw + 14;
+  const tabH = 22;
+  const ty = el.y - tabH + 1;
+  ctx.beginPath();
+  ctx.roundRect(el.x, ty, tabW, tabH, [4, 4, 0, 0]);
+  ctx.fillStyle = el.style.fill;
+  ctx.fill();
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = el.style.stroke && el.style.strokeStyle !== "none" ? el.style.stroke : "#c3cdd7";
+  ctx.stroke();
+  // Hide the seam between tab and body.
+  ctx.fillStyle = el.style.fill;
+  ctx.fillRect(el.x + 1, el.y - 1, tabW - 2, 3);
+  if (editing) return;
+  ctx.fillStyle = "#5f6f7e";
   ctx.textAlign = "left";
   ctx.textBaseline = "middle";
-  ctx.fillText(
-    el.text || "Section",
-    el.x + SECTION_TITLE.pad + 4,
-    el.y + SECTION_TITLE.height / 2 + 2,
-    el.w - 28,
-  );
+  ctx.fillText(label, el.x + 7, ty + tabH / 2 + 1, tabW - 14);
 }
 
 function drawConnector(ctx: CanvasRenderingContext2D, el: ConnectorElement, zoom: number, editing: boolean) {
@@ -552,7 +638,7 @@ function outline(ctx: CanvasRenderingContext2D, c: Camera, el: BoardElement, col
   if (el.type === "connector") {
     const pts = flatten(el).map((p) => worldToScreen(c, p));
     ctx.lineWidth = width + 3;
-    ctx.strokeStyle = "rgba(123, 79, 224, 0.3)";
+    ctx.strokeStyle = "rgba(59, 130, 246, 0.3)";
     ctx.lineJoin = "round";
     ctx.beginPath();
     ctx.moveTo(pts[0]!.x, pts[0]!.y);

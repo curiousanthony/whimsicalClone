@@ -203,3 +203,58 @@ export function strokeHitBySweep(el: StrokeElement, a: Point, b: Point, r: numbe
   }
   return false;
 }
+
+/**
+ * Shape recognition for the drawing toolbar toggle: turns a freehand marker stroke into a
+ * clean rectangle, oval or diamond when it is a closed loop that matches one of them,
+ * Returns null for open strokes and anything that does not match.
+ */
+export interface Recognised {
+  kind: "rect" | "oval" | "diamond";
+  rect: Rect;
+}
+
+export function recogniseShape(pts: StrokePoint[]): Recognised | null {
+  if (pts.length < 6) return null;
+  const xs = pts.map((q) => q.x);
+  const ys = pts.map((q) => q.y);
+  const x0 = Math.min(...xs),
+    x1 = Math.max(...xs),
+    y0 = Math.min(...ys),
+    y1 = Math.max(...ys);
+  const w = x1 - x0,
+    h = y1 - y0;
+  const diag = Math.hypot(w, h);
+  if (diag < 24) return null;
+  const first = pts[0]!,
+    last = pts[pts.length - 1]!;
+  const gap = Math.hypot(last.x - first.x, last.y - first.y);
+
+  // Open strokes (lines, arrows, writing) stay freehand.
+  if (gap > diag * 0.3) return null;
+  if (w < 12 || h < 12) return null;
+
+  // closed loop: score distance to rectangle edges, ellipse and diamond edges (normalised)
+  const cx = (x0 + x1) / 2,
+    cy = (y0 + y1) / 2;
+  let rectErr = 0,
+    ovalErr = 0,
+    diaErr = 0;
+  for (const q of pts) {
+    const nx = (q.x - cx) / (w / 2),
+      ny = (q.y - cy) / (h / 2);
+    rectErr += Math.abs(1 - Math.max(Math.abs(nx), Math.abs(ny)));
+    ovalErr += Math.abs(1 - Math.hypot(nx, ny));
+    diaErr += Math.abs(1 - (Math.abs(nx) + Math.abs(ny)));
+  }
+  const n = pts.length;
+  const scores: [Recognised["kind"], number][] = [
+    ["rect", rectErr / n],
+    ["oval", ovalErr / n],
+    ["diamond", diaErr / n],
+  ];
+  scores.sort((a, b) => a[1] - b[1]);
+  const [kind, err] = scores[0]!;
+  if (err > 0.16) return null;
+  return { kind, rect: { x: x0, y: y0, w, h } };
+}

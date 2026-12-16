@@ -7,7 +7,7 @@ import type { BoardElement, ElementId, MindNodeElement, Point, TextStyle } from 
 export const MIND_GAP_X = 56;
 export const MIND_GAP_Y = 14;
 export const MIND_MAX_W = 260;
-export const MIND_PAD = { root: { x: 18, y: 12 }, node: { x: 12, y: 6 } };
+export const MIND_PAD = { root: { x: 4, y: 8 }, node: { x: 6, y: 5 } };
 
 /** One colour per main branch (cycled). */
 export const BRANCH_COLOURS = [
