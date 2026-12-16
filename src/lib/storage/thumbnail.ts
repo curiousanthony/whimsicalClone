@@ -12,11 +12,17 @@ export async function renderThumbnail(scene: Scene): Promise<string> {
   canvas.height = THUMB_H;
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("No 2D context");
-  const b = scene.bounds();
+  // a custom thumbnail (right-click ▸ Set as board thumbnail) frames just the marked elements
+  const marked = scene
+    .ordered()
+    .filter((e) => e.thumb)
+    .map((e) => e.id);
+  const b = marked.length ? scene.bounds(new Set(marked)) : scene.bounds();
   const camera = b ? fitRect(b, THUMB_W, THUMB_H, 24, 1) : { ox: 0, oy: 0, zoom: 1 };
   renderScene(ctx, {
     elements: scene.data.elements,
-    order: scene.data.order,
+    // Whimsical draws only the chosen objects in a custom thumbnail
+    order: marked.length ? scene.data.order.filter((id) => marked.includes(id)) : scene.data.order,
     camera,
     width: THUMB_W,
     height: THUMB_H,

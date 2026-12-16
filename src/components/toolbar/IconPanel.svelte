@@ -7,6 +7,7 @@
   let {
     variant,
     attaching = false,
+    armed = null,
     onClose,
     onPick,
     onVariant,
@@ -14,6 +15,8 @@
     variant: IconVariant;
     /** ⇧X: the icon goes onto the selected mind map node. */
     attaching?: boolean;
+    /** Icon armed on the canvas (follows the cursor until placed). */
+    armed?: string | null;
     onClose: () => void;
     onPick: (name: string) => void;
     onVariant: (v: IconVariant) => void;
@@ -60,6 +63,8 @@
     } else if (e.key === "Enter" && n) {
       e.preventDefault();
       onPick(flat[Math.min(hi, n - 1)]!);
+      // the icon now follows the cursor: Esc should cancel it, not clear the search
+      input?.blur();
     } else if (e.key === "ArrowRight" && n) {
       e.preventDefault();
       hi = Math.min(n - 1, hi + 1);
@@ -85,6 +90,8 @@
   <button
     class="cell"
     class:hi={index === hi}
+    class:armed={name === armed}
+    aria-pressed={name === armed}
     data-hi={index === hi}
     title={iconLabel(name)}
     aria-label={iconLabel(name)}
@@ -299,6 +306,9 @@
   }
   .cell.hi {
     background: rgba(255, 255, 255, 0.1);
+  }
+  .cell.armed {
+    background: rgba(124, 58, 237, 0.55);
   }
   svg {
     fill: none;

@@ -13,14 +13,11 @@
 
   const mode = $derived((void version, editor.mode));
   const tool = $derived((void version, editor.tool));
-  const panelTool = $derived(
-    Object.values(TOOL_GROUPS)
-      .flat(2)
-      .find((t) => t.panel && t.id === tool && !t.phase),
-  );
+  /** The open tool panel replaces the toolbar, as in Whimsical; Esc or its X brings the toolbar back. */
+  const openPanel = $derived((void version, editor.openPanel));
   const iconVariant = $derived((void version, editor.icon.variant));
   const iconAttaching = $derived((void version, editor.iconTarget !== null));
-  const panel = $derived(panelTool?.panel ? PANELS[panelTool.panel] : undefined);
+  const panel = $derived(openPanel ? PANELS[openPanel] : undefined);
 
   function pick(t: ToolDef) {
     if (t.phase) return;
@@ -53,50 +50,52 @@
   <DrawingToolbar {editor} {version} />
 {:else}
   <div class="dock">
-    <nav class="toolbar" aria-label="Tools" data-mode={mode}>
-      <div class="modes" role="radiogroup" aria-label="Board mode">
-        {#each MODE_BUTTONS as m (m.id)}
-          <button
-            class="tbtn mode"
-            class:active={mode === m.id}
-            role="radio"
-            aria-checked={mode === m.id}
-            aria-label={m.label}
-            onclick={() => editor.setMode(m.id)}
-          >
-            <ToolIcon icon={m.icon} />
-            <Tip label={m.label} keys={m.keys} />
-          </button>
-        {/each}
-      </div>
-      {#each TOOL_GROUPS[mode] as group, gi (gi)}
-        <div class="sep"></div>
-        {#each group as t (t.id)}
-          <button
-            class="tbtn"
-            class:active={isActive(t)}
-            class:soon={!!t.phase}
-            aria-label={t.label}
-            aria-pressed={isActive(t)}
-            aria-disabled={!!t.phase}
-            onclick={() => pick(t)}
-          >
-            <ToolIcon icon={t.icon} />
-            <Tip label={t.label} keys={t.keys} note={t.phase ? `Phase ${t.phase}` : undefined} />
-          </button>
-        {/each}
-      {/each}
-    </nav>
     {#if panel?.id === "icons"}
       <IconPanel
         variant={iconVariant}
         attaching={iconAttaching}
+        armed={tool.startsWith("icon:") ? tool.slice(5) : null}
         onClose={() => editor.setTool("select")}
         onPick={(name) => editor.pickIcon(name)}
         onVariant={(v) => editor.setIconVariant(v)}
       />
     {:else if panel}
-      <ToolPanel {panel} onClose={() => editor.setTool("select")} onPick={pickFromPanel} />
+      <ToolPanel {panel} armed={tool} onClose={() => editor.setTool("select")} onPick={pickFromPanel} />
+    {:else}
+      <nav class="toolbar" aria-label="Tools" data-mode={mode}>
+        <div class="modes" role="radiogroup" aria-label="Board mode">
+          {#each MODE_BUTTONS as m (m.id)}
+            <button
+              class="tbtn mode"
+              class:active={mode === m.id}
+              role="radio"
+              aria-checked={mode === m.id}
+              aria-label={m.label}
+              onclick={() => editor.setMode(m.id)}
+            >
+              <ToolIcon icon={m.icon} />
+              <Tip label={m.label} keys={m.keys} />
+            </button>
+          {/each}
+        </div>
+        {#each TOOL_GROUPS[mode] as group, gi (gi)}
+          <div class="sep"></div>
+          {#each group as t (t.id)}
+            <button
+              class="tbtn"
+              class:active={isActive(t)}
+              class:soon={!!t.phase}
+              aria-label={t.label}
+              aria-pressed={isActive(t)}
+              aria-disabled={!!t.phase}
+              onclick={() => pick(t)}
+            >
+              <ToolIcon icon={t.icon} />
+              <Tip label={t.label} keys={t.keys} note={t.phase ? `Phase ${t.phase}` : undefined} />
+            </button>
+          {/each}
+        {/each}
+      </nav>
     {/if}
   </div>
 {/if}

@@ -4,13 +4,20 @@ import { LINE_HEIGHT, textHeight, textWidth } from "./text";
 import type { BoardElement, ElementId, MindNodeElement, Point, TextStyle } from "./types";
 
 /** Horizontal gap between a node and its children, and vertical gap between siblings. */
-export const MIND_GAP_X = 64;
-export const MIND_GAP_Y = 18;
+// Measured against Whimsical (06b reference): the label-to-label gap is about 2.4× the sibling pitch.
+export const MIND_GAP_X = 88;
+export const MIND_GAP_Y = 22;
 export const MIND_MAX_W = 340;
 /** Root sits on a white card; other nodes are bare text (Whimsical reference 06b-mind-map-anthony). */
 export const MIND_PAD = { root: { x: 18, y: 14 }, node: { x: 6, y: 4 } };
 /** Short straight stub after a parent's label before its branches curve away. */
 export const MIND_STUB = 10;
+
+/** The fold circle after a node's label: count when collapsed (r 8), ring on hover when open (r 5.5). */
+export function mindToggle(el: MindNodeElement): { x: number; y: number; r: number } {
+  const r = el.collapsed ? 8 : 5.5;
+  return { x: el.x + el.w + MIND_STUB + r, y: el.y + el.h / 2, r };
+}
 
 /** One colour per main branch (cycled). */
 export const BRANCH_COLOURS = [
