@@ -5,6 +5,8 @@ import type {
   ConnectorElement,
   ConnectorEnd,
   ElementBase,
+  IconElement,
+  IconVariant,
   Rect,
   SceneData,
   SectionElement,
@@ -170,4 +172,14 @@ export function normalizeScene(d: SceneData): SceneData {
   const elements: SceneData["elements"] = {};
   for (const [id, el] of Object.entries(d.elements)) elements[id] = normalizeElement(el);
   return { elements, order: d.order };
+}
+
+export function makeIcon(name: string, r: Rect, variant: IconVariant, colour: string): IconElement {
+  return {
+    ...base(r),
+    type: "icon",
+    name,
+    variant,
+    style: { ...defaultStyle(), fill: "transparent", stroke: colour, strokeStyle: "solid", strokeWidth: 2 },
+  };
 }

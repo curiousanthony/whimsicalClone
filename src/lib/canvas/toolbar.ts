@@ -57,7 +57,7 @@ const SELECT_GROUP: ToolDef[] = [
 const SHARED_GROUP: ToolDef[] = [
   { id: "connector", label: "Connector", icon: "connector", keys: ["C"] },
   { id: "text", label: "Text", icon: "text", keys: ["T"] },
-  { id: "icons", label: "Icons", icon: "icons", keys: ["X"], panel: "icons", phase: 8 },
+  { id: "icons", label: "Icons", icon: "icons", keys: ["X"], panel: "icons" },
   { id: "link", label: "Link", icon: "link", keys: ["K"], phase: 9 },
   { id: "pencil", label: "Pencil", icon: "pencil", keys: ["H"], enterMode: "drawing" },
   { id: "section", label: "Section", icon: "section", keys: ["."] },
@@ -171,7 +171,7 @@ PANELS.all = {
     ...PANELS.devices!.items.map(({ keys: _k, ...i }) => i),
     ...PANELS.components!.items.filter((i) => i.tool?.startsWith("wire:")).map(({ keys: _k, ...i }) => i),
     { id: "drawing", label: "Drawing mode", keys: ["H"], tool: "mode:drawing" },
-    { id: "icons", label: "Icon", keys: ["X"], phase: 8 },
+    { id: "icons", label: "Icon", keys: ["X"], tool: "icons" },
   ],
 };
 

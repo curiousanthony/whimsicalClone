@@ -107,13 +107,16 @@ export function levelOf(els: Els, el: MindNodeElement): number {
   return n;
 }
 
-/** Size of a node for its text and level. */
-export function nodeSize(text: string, level: number): { w: number; h: number } {
+/** Room an icon takes before a node's text: a square the size of a line, plus a small gap. */
+export const mindIconSpace = (f: TextStyle) => Math.round(f.size * 1.25) + 6;
+
+/** Size of a node for its text, level and optional icon. */
+export function nodeSize(text: string, level: number, icon = false): { w: number; h: number } {
   const f = mindFont(level);
   const pad = level === 0 ? MIND_PAD.root : MIND_PAD.node;
   const tw = Math.min(MIND_MAX_W, Math.max(level === 0 ? 72 : 24, textWidth(text || " ", f)));
   const th = Math.max(f.size * LINE_HEIGHT, textHeight(text || " ", tw + 1, f));
-  return { w: Math.ceil(tw + pad.x * 2 + 1), h: Math.ceil(th + pad.y * 2) };
+  return { w: Math.ceil(tw + pad.x * 2 + 1 + (icon ? mindIconSpace(f) : 0)), h: Math.ceil(th + pad.y * 2) };
 }
 
 export type Patch = Partial<MindNodeElement>;
@@ -139,7 +142,7 @@ export function layoutMindMap(els: Els, order: ElementId[], rootId: ElementId): 
   const size = new Map<ElementId, { w: number; h: number }>();
   const block = new Map<ElementId, number>();
   const measure = (n: MindNodeElement, level: number): number => {
-    const s = nodeSize(n.text, level);
+    const s = nodeSize(n.text, level, !!n.icon);
     size.set(n.id, s);
     const children = n.collapsed ? [] : (kids.get(n.id) ?? []);
     let total = 0;
@@ -152,7 +155,7 @@ export function layoutMindMap(els: Els, order: ElementId[], rootId: ElementId): 
     return h;
   };
   const measureHidden = (n: MindNodeElement, level: number) => {
-    size.set(n.id, nodeSize(n.text, level));
+    size.set(n.id, nodeSize(n.text, level, !!n.icon));
     for (const c of kids.get(n.id) ?? []) measureHidden(c, level + 1);
   };
   measure(root, 0);

@@ -4,6 +4,7 @@
   import ToolIcon from "./toolbar/ToolIcon.svelte";
   import Tip from "./toolbar/Tip.svelte";
   import ToolPanel from "./toolbar/ToolPanel.svelte";
+  import IconPanel from "./toolbar/IconPanel.svelte";
   import DrawingToolbar from "./toolbar/DrawingToolbar.svelte";
 
   let { editor, version }: { editor: Editor; version: number } = $props();
@@ -15,6 +16,8 @@
       .flat(2)
       .find((t) => t.panel && t.id === tool && !t.phase),
   );
+  const iconVariant = $derived((void version, editor.icon.variant));
+  const iconAttaching = $derived((void version, editor.iconTarget !== null));
   const panel = $derived(panelTool?.panel ? PANELS[panelTool.panel] : undefined);
 
   function pick(t: ToolDef) {
@@ -76,7 +79,15 @@
         {/each}
       {/each}
     </nav>
-    {#if panel}
+    {#if panel?.id === "icons"}
+      <IconPanel
+        variant={iconVariant}
+        attaching={iconAttaching}
+        onClose={() => editor.setTool("select")}
+        onPick={(name) => editor.pickIcon(name)}
+        onVariant={(v) => editor.setIconVariant(v)}
+      />
+    {:else if panel}
       <ToolPanel {panel} onClose={() => editor.setTool("select")} onPick={pickFromPanel} />
     {/if}
   </div>

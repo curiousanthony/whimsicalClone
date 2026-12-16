@@ -13,6 +13,7 @@ export default ts.config(
       "prototypes/",
       "playwright-report/",
       "test-results/",
+      "src/lib/canvas/icon-data.ts",
       "node_modules/",
     ],
   },
