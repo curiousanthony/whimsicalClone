@@ -190,6 +190,21 @@ export function renderScene(ctx: CanvasRenderingContext2D, s: RenderState): Rend
     ctx.fillRect(r.x + 1.5, r.y - 1.5, tabW - 2, 3);
     ctx.restore();
   }
+  // link badges: a small white disc with a link glyph on the top-right corner of linked elements
+  for (const id of s.order) {
+    const el = s.elements[id];
+    if (!el?.link || (el.type === "mindnode" && el.hidden)) continue;
+    const b = linkBadge(c, el);
+    if (b.x < -20 || b.y < -20 || b.x > width + 20 || b.y > height + 20) continue;
+    ctx.beginPath();
+    ctx.arc(b.x, b.y, LINK_BADGE_R, 0, Math.PI * 2);
+    ctx.fillStyle = "#ffffff";
+    ctx.fill();
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = "rgba(41, 56, 69, 0.18)";
+    ctx.stroke();
+    drawIcon(ctx, "link", { x: b.x - 5.5, y: b.y - 5.5, w: 11, h: 11 }, COLORS.accent, "outline");
+  }
   if (s.dotsFor) {
     const el = s.elements[s.dotsFor];
     if (el) drawDots(ctx, c, el, s.hoverDot ?? null, s.usedSides);
@@ -778,4 +793,11 @@ function drawGuides(ctx: CanvasRenderingContext2D, c: Camera, guides: Guide[]) {
     }
   }
   ctx.stroke();
+}
+
+export const LINK_BADGE_R = 9;
+/** Screen centre of an element's link badge (top-right corner, nudged outwards). */
+export function linkBadge(c: Camera, el: BoardElement): { x: number; y: number } {
+  const r = worldRectToScreen(c, el);
+  return { x: r.x + r.w + 2, y: r.y - 2 };
 }

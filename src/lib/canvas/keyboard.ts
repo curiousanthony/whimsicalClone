@@ -34,6 +34,8 @@ export interface Binding {
   allowRepeat?: boolean;
   run: (e: KeyInput) => void;
   label?: string;
+  /** Not a documented Whimsical shortcut: our own convention (marked "ours" in the shortcut sheet). */
+  ours?: boolean;
 }
 
 const NAMED = new Set([

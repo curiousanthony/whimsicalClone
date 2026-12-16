@@ -3,8 +3,19 @@
 
   import type { Editor } from "../lib/canvas/editor";
   import { renderScene, type RenderStats } from "../lib/canvas/renderer";
+  import { openLink } from "../lib/platform";
 
-  let { editor, version }: { editor: Editor; version: number } = $props();
+  let {
+    editor,
+    version,
+    onContextMenu,
+    onNotice,
+  }: {
+    editor: Editor;
+    version: number;
+    onContextMenu?: (x: number, y: number) => void;
+    onNotice?: (msg: string) => void;
+  } = $props();
 
   let canvas: HTMLCanvasElement;
   let host: HTMLDivElement;
@@ -147,8 +158,15 @@
     aria-label="Board canvas"
     data-testid="board-canvas"
     onpointerdown={(e) => {
+      if (e.button === 2) return;
+      const q = pointer(e);
+      const link = editor.tool === "select" && editor.mode !== "drawing" ? editor.linkAt(q) : null;
+      if (link) {
+        openLink(link).catch((err) => onNotice?.(String(err)));
+        return;
+      }
       canvas.setPointerCapture(e.pointerId);
-      editor.pointerDown(pointer(e));
+      editor.pointerDown(q);
     }}
     onpointermove={(e) => {
       const q = pointer(e);
@@ -172,7 +190,16 @@
         editor.setCamera(editor.camera);
       }
     }}
-    oncontextmenu={(e) => e.preventDefault()}
+    oncontextmenu={(e) => {
+      e.preventDefault();
+      if (editor.mode === "drawing" || editor.editingId) return;
+      // right-click selects what is under the cursor (keeping a multi-selection it is part of)
+      const q = pointer(e);
+      const hit = editor.hitTest(editor.toWorld(q));
+      if (hit && !editor.scene.selection.has(hit.id)) editor.scene.setSelection([hit.id]);
+      else if (!hit) editor.scene.setSelection([]);
+      onContextMenu?.(e.clientX, e.clientY);
+    }}
   ></canvas>
 </div>
 

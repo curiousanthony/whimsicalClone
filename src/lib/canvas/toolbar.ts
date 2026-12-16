@@ -58,10 +58,10 @@ const SHARED_GROUP: ToolDef[] = [
   { id: "connector", label: "Connector", icon: "connector", keys: ["C"] },
   { id: "text", label: "Text", icon: "text", keys: ["T"] },
   { id: "icons", label: "Icons", icon: "icons", keys: ["X"], panel: "icons" },
-  { id: "link", label: "Link", icon: "link", keys: ["K"], phase: 9 },
+  { id: "link", label: "Link", icon: "link", keys: ["K"] },
   { id: "pencil", label: "Pencil", icon: "pencil", keys: ["H"], enterMode: "drawing" },
   { id: "section", label: "Section", icon: "section", keys: ["."] },
-  { id: "layout", label: "Layout", icon: "layout", phase: 9 },
+  { id: "layout", label: "Tidy up layout", icon: "layout" },
   { id: "all", label: "All tools", icon: "plus", keys: ["/"], panel: "all" },
 ];
 
