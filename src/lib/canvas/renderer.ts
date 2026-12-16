@@ -5,9 +5,11 @@ import { shapePath, textBox, isOpenShape } from "./shapes";
 import { FONT_FAMILY, LINE_HEIGHT, fontCss, wrapText } from "./text";
 import { flatten, midpoint, sidePoint } from "./connectors";
 import type { Guide } from "./snapping";
-import { MIND_PAD, MIND_STUB } from "./mindmap";
+import { MIND_PAD, MIND_STUB, mindIconSpace } from "./mindmap";
+import { drawIcon } from "./icons";
 import { drawStroke } from "./strokes";
 import { FRAME_TITLE, drawFrame, drawWire } from "./wireframe";
+import type { IconVariant } from "./types";
 import type {
   StrokeElement,
   Arrowhead,
@@ -64,6 +66,8 @@ export interface RenderState {
   guides?: Guide[];
   /** Stroke being drawn right now. */
   liveStroke?: StrokeElement | null;
+  /** Icon picked in the Icons panel, following the cursor (screen centre and size) until placed. */
+  ghost?: { name: string; variant: IconVariant; colour: string; x: number; y: number; size: number } | null;
   /** Eraser position (screen) while the eraser is the drawing tool. */
   eraser?: { x: number; y: number; r: number } | null;
   /** Element highlighted as the drop target of a connector end. */
@@ -195,6 +199,18 @@ export function renderScene(ctx: CanvasRenderingContext2D, s: RenderState): Rend
     drawStroke(ctx, s.liveStroke);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
+  if (s.ghost) {
+    const g = s.ghost;
+    ctx.globalAlpha = 0.6;
+    drawIcon(
+      ctx,
+      g.name,
+      { x: g.x - g.size / 2, y: g.y - g.size / 2, w: g.size, h: g.size },
+      g.colour,
+      g.variant,
+    );
+    ctx.globalAlpha = 1;
+  }
   if (s.eraser) {
     ctx.beginPath();
     ctx.arc(s.eraser.x, s.eraser.y, s.eraser.r, 0, Math.PI * 2);
@@ -244,6 +260,9 @@ export function drawElement(ctx: CanvasRenderingContext2D, el: BoardElement, zoo
   switch (el.type) {
     case "shape":
       drawShape(ctx, el, zoom, editing);
+      break;
+    case "icon":
+      drawIcon(ctx, el.name, el, el.style.stroke, el.variant);
       break;
     case "text":
       if (!editing) drawTextIn(ctx, el.text, el, el.font, COLORS.ink, zoom, "top");
@@ -407,12 +426,21 @@ function drawMindNode(ctx: CanvasRenderingContext2D, el: MindNodeElement, zoom: 
     ctx.fill();
     ctx.restore();
   }
+  const pad = root ? MIND_PAD.root.x : MIND_PAD.node.x;
+  let lead = 0;
+  if (el.icon) {
+    // the icon sits before the label, one line tall, in the branch colour
+    const s = Math.round(el.font.size * 1.25);
+    const lines = el.h - (root ? MIND_PAD.root.y : MIND_PAD.node.y) * 2;
+    const top = lines > s * 1.6 ? el.y + (root ? MIND_PAD.root.y : MIND_PAD.node.y) + 1 : mid - s / 2;
+    drawIcon(ctx, el.icon, { x: el.x + pad, y: top, w: s, h: s }, root ? COLORS.ink : el.colour, "colour");
+    lead = mindIconSpace(el.font);
+  }
   if (!editing && el.text) {
-    const pad = root ? MIND_PAD.root.x : MIND_PAD.node.x;
     drawTextIn(
       ctx,
       el.text,
-      { x: el.x + pad, y: el.y, w: el.w - pad * 2 + 1, h: el.h },
+      { x: el.x + pad + lead, y: el.y, w: el.w - pad * 2 - lead + 1, h: el.h },
       { ...el.font, align: root ? "center" : "left" },
       COLORS.ink,
       zoom,

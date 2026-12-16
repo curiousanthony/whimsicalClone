@@ -9,6 +9,8 @@
     ConnectorElement,
     DeviceKind,
     FrameElement,
+    IconElement,
+    IconVariant,
     Routing,
     TextStyle,
     WireElement,
@@ -60,6 +62,8 @@
     ) as { font: TextStyle } | undefined;
     const wire = only === "wire" && sel.length === 1 ? (first as WireElement) : null;
     const frame = only === "frame" ? (first as FrameElement) : null;
+    const icon = only === "icon" ? (first as IconElement) : null;
+    const mindIcon = only === "mindnode" && sel.some((e) => e.type === "mindnode" && !!e.icon);
     if (editor.editingId) return null;
     return {
       colour,
@@ -74,6 +78,8 @@
       conn,
       wire,
       frame,
+      icon,
+      mindIcon,
       size: fontEl?.font.size ?? null,
       fill: first.style.fill,
     };
@@ -107,6 +113,15 @@
     editor.updateSelected("Colour", (e) => ({ style: { ...e.style, stroke } }));
     paletteOpen = false;
   }
+  function setIconColour(stroke: string) {
+    editor.updateSelected("Colour", (e) => ({ style: { ...e.style, stroke } }));
+    paletteOpen = false;
+  }
+  const ICON_VARIANTS: [IconVariant, string][] = [
+    ["colour", "Colour"],
+    ["filled", "Filled"],
+    ["outline", "Outline"],
+  ];
   const TOGGLES: Partial<Record<WireElement["kind"], string>> = {
     button: "Filled",
     checkbox: "Checked",
@@ -216,6 +231,66 @@
         onclick={() => editor.updateSelected("Component state", () => ({ checked: !wire.checked }))}
       >
         {TOGGLES[wire.kind]}
+      </button>
+      <span class="csep"></span>
+    {:else if info.icon}
+      {@const icon = info.icon}
+      <div class="pal-wrap">
+        <button class="cbtn" aria-label="Icon colour" onclick={() => (paletteOpen = !paletteOpen)}>
+          <span class="swatch" style:background={icon.style.stroke}></span>
+        </button>
+        {#if paletteOpen}
+          <div class="palette glass" role="listbox" aria-label="Colours">
+            {#each PALETTE as c (c.name)}
+              <button
+                class="pcell"
+                class:on={c.stroke === icon.style.stroke}
+                title={c.name}
+                aria-label={c.name}
+                onclick={() => setIconColour(c.stroke)}
+                style:background={c.stroke}
+                style:border-color={c.stroke}
+              ></button>
+            {/each}
+          </div>
+        {/if}
+      </div>
+      <div class="seg" role="radiogroup" aria-label="Icon style">
+        {#each ICON_VARIANTS as [v, label] (v)}
+          <button
+            class="cbtn sm"
+            class:active={icon.variant === v}
+            role="radio"
+            aria-checked={icon.variant === v}
+            aria-label="{label} icon"
+            title={label}
+            onclick={() => editor.updateSelected("Icon style", () => ({ variant: v }))}
+          >
+            <svg
+              viewBox="0 0 16 16"
+              width="16"
+              height="16"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.6"
+            >
+              <rect
+                x="3"
+                y="3"
+                width="10"
+                height="10"
+                rx="2"
+                fill={v === "outline" ? "none" : "currentColor"}
+                fill-opacity={v === "colour" ? 0.3 : 1}
+              />
+            </svg>
+          </button>
+        {/each}
+      </div>
+      <span class="csep"></span>
+    {:else if info.mindIcon}
+      <button class="cbtn txt" aria-label="Remove icon" onclick={() => editor.clearMindIcon()}>
+        Remove icon
       </button>
       <span class="csep"></span>
     {:else if info.conn}

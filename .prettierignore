@@ -8,3 +8,4 @@ playwright-report
 test-results
 src-tauri/icons
 *.md
+src/lib/canvas/icon-data.ts

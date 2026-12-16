@@ -22,6 +22,7 @@ import {
   isConnectable,
   makeConnector,
   makeSection,
+  makeIcon,
   makeShape,
   makeSticky,
   makeText,
@@ -62,9 +63,11 @@ import {
   layoutMindMap,
   makeMindNode,
   MIND_PAD,
+  mindIconSpace,
   nodeSize,
   subtree,
 } from "./mindmap";
+import { ICON_DEFAULT } from "./icons";
 import { textHeight, LINE_HEIGHT } from "./text";
 import { textBox } from "./shapes";
 import { DOT_OFFSET, SIDES, SECTION_TITLE, dotPositions, isDark } from "./renderer";
@@ -84,6 +87,7 @@ import {
   type Side,
   type StrokeElement,
   type TextStyle,
+  type IconVariant,
 } from "./types";
 
 export const GRID = 12;
@@ -105,8 +109,10 @@ export const isShapeTool = (t: Tool): t is ShapeKind => (SHAPE_KINDS as readonly
 /** Tools that place an element by click or drag. */
 const CREATE_TOOL_SET = new Set<string>([...SHAPE_KINDS, "text", "sticky", "section", "mindmap"]);
 const CREATE_TOOLS = {
-  has: (t: string) => CREATE_TOOL_SET.has(t) || isWireTool(t) || isFrameTool(t),
+  has: (t: string) => CREATE_TOOL_SET.has(t) || isWireTool(t) || isFrameTool(t) || isIconTool(t),
 };
+/** "icon:cloud": an icon picked in the Icons panel, following the cursor until a click places it. */
+export const isIconTool = (t: string) => t.startsWith("icon:");
 
 export interface DrawSettings {
   tool: "marker" | "highlighter" | "eraser" | "lasso";
@@ -265,8 +271,13 @@ export function makeRect(r: Rect, extra: Partial<RectElement> = {}): RectElement
 }
 
 /** Creates the element a create tool places (shape kinds, text, sticky note, section). */
-export function makeForTool(tool: string, r: Rect): BoardElement {
+export function makeForTool(
+  tool: string,
+  r: Rect,
+  icon: { variant: IconVariant; colour: string } = ICON_DEFAULT,
+): BoardElement {
   if (isShapeTool(tool)) return makeShape(tool, r);
+  if (isIconTool(tool)) return makeIcon(tool.slice(5), r, icon.variant, icon.colour);
   if (tool === "sticky") return makeSticky(r);
   if (tool === "section") return makeSection(r);
   if (isWireTool(tool)) return makeWire(wireKindOf(tool), r);
@@ -280,6 +291,7 @@ export function makeForTool(tool: string, r: Rect): BoardElement {
 
 export function defaultSizeFor(tool: string): { w: number; h: number } {
   if (isShapeTool(tool)) return SHAPE_SIZES[tool];
+  if (isIconTool(tool)) return { w: ICON_DEFAULT.size, h: ICON_DEFAULT.size };
   if (tool === "sticky") return STICKY_SIZE;
   if (tool === "section") return SECTION_DEFAULT;
   if (isWireTool(tool)) return WIRE_SIZES[wireKindOf(tool)];
@@ -295,7 +307,14 @@ const TOOL_LABEL: Record<string, string> = {
   mindmap: "Add mind map",
 };
 const labelFor = (tool: string) =>
-  TOOL_LABEL[tool] ?? (isWireTool(tool) ? "Add component" : isFrameTool(tool) ? "Add frame" : "Add shape");
+  TOOL_LABEL[tool] ??
+  (isWireTool(tool)
+    ? "Add component"
+    : isFrameTool(tool)
+      ? "Add frame"
+      : isIconTool(tool)
+        ? "Add icon"
+        : "Add shape");
 
 /**
  * Framework-free board editor: camera, tools, modes, pointer gestures, keyboard shortcuts and commands.
@@ -517,6 +536,7 @@ export class Editor {
   setTool(t: Tool) {
     this.stopEditing();
     this.tool = t;
+    if (t !== "icons") this.iconTarget = null;
     this.dotsFor = null;
     this.hoverDot = null;
     this.notify();
@@ -704,6 +724,8 @@ export class Editor {
       this.interaction = { kind: "connect", startScreen: screen, tx: null, id: null, from, dot: null };
       return this.notify();
     }
+    // a click on the canvas while the Icons panel is open closes it and acts as a normal click
+    if (this.tool === "icons") this.setTool("select");
     if (this.tool !== "select") return;
 
     const end = this.endpointAt(screen);
@@ -966,7 +988,7 @@ export class Editor {
           const y = i.tool === "text" ? this.snapValue(c.y - 12) : this.snapValue(c.y - size.h / 2);
           let placed = i.tool === "text" ? { x, y, ...size } : this.alignToNeighbours({ x, y, ...size });
           if (i.tool === "wire:line") placed = this.placeLine(c, p);
-          const el = this.dress(makeForTool(i.tool, placed));
+          const el = this.dress(makeForTool(i.tool, placed, this.icon));
           id = el.id;
           this.scene.transact(
             labelFor(i.tool),
@@ -1632,8 +1654,66 @@ export class Editor {
     return false;
   }
 
-  /** Set by the UI: ⇧X on a mind map node (icon picker arrives in Phase 8). */
+  /** Set by the UI: ⇧X on a mind map node (defaults to opening the Icons panel for it). */
   onIconRequest: (() => void) | null = null;
+
+  /** Style new icons get; the Icons panel's colour / filled / outline toggles change it. */
+  icon: { variant: IconVariant; colour: string } = {
+    variant: ICON_DEFAULT.variant,
+    colour: ICON_DEFAULT.colour,
+  };
+  /** Mind map node that receives the next icon picked in the Icons panel (⇧X). */
+  iconTarget: ElementId | null = null;
+
+  setIconVariant(variant: IconVariant) {
+    this.icon = { ...this.icon, variant };
+    this.notify();
+  }
+  /** X: open the Icons panel (or close it when it is open). */
+  toggleIcons() {
+    this.setTool(this.tool === "icons" ? "select" : "icons");
+  }
+  /** ⇧X on a selected mind map node: pick an icon for it. */
+  requestMindIcon() {
+    const n = this.scene.selected()[0];
+    if (!n || n.type !== "mindnode") return;
+    if (this.onIconRequest) return this.onIconRequest();
+    this.setTool("icons");
+    this.iconTarget = n.id;
+    this.notify();
+  }
+  /** An icon chosen in the panel: attach it to the ⇧X node, or arm it to follow the cursor. */
+  pickIcon(name: string) {
+    const target = this.iconTarget ? this.scene.get(this.iconTarget) : undefined;
+    if (target && target.type === "mindnode") {
+      this.iconTarget = null;
+      this.tool = "select";
+      this.scene.transact(
+        "Add icon",
+        (tx) => {
+          tx.update(target.id, { icon: name });
+          this.relayoutMind(tx, target.rootId);
+        },
+        [target.id],
+      );
+      return this.notify();
+    }
+    this.setTool("icon:" + name);
+  }
+  /** Removes the icon from the selected mind map nodes. */
+  clearMindIcon() {
+    const nodes = this.scene.selected().filter((e) => e.type === "mindnode" && e.icon);
+    if (!nodes.length) return;
+    this.scene.transact("Remove icon", (tx) => {
+      const roots = new Set<ElementId>();
+      for (const n of nodes) {
+        tx.update(n.id, { icon: null });
+        if (n.type === "mindnode") roots.add(n.rootId);
+      }
+      for (const r of roots) this.relayoutMind(tx, r);
+    });
+    this.notify();
+  }
 
   /** Text the overlay should start with instead of the element's text (typing on a selected node). */
   editSeed: string | null = null;
@@ -1695,8 +1775,10 @@ export class Editor {
         font = el.font;
         break;
       case "mindnode": {
-        const pad = el.parentId ? MIND_PAD.node.x : MIND_PAD.root.x;
-        box = { x: el.x + pad, y: el.y, w: Math.max(40, el.w - pad * 2 + 1), h: el.h };
+        const pad =
+          (el.parentId ? MIND_PAD.node.x : MIND_PAD.root.x) + (el.icon ? mindIconSpace(el.font) : 0);
+        const right = el.parentId ? MIND_PAD.node.x : MIND_PAD.root.x;
+        box = { x: el.x + pad, y: el.y, w: Math.max(40, el.w - pad - right + 1), h: el.h };
         font = el.font;
         valign = "middle";
         break;
@@ -1930,6 +2012,8 @@ export class Editor {
       !e.altKey &&
       e.key.length === 1 &&
       e.key !== " " &&
+      // ⇧X adds an icon to the node instead of typing a capital X
+      !(e.shiftKey && e.key.toLowerCase() === "x") &&
       !node.locked
     ) {
       this.startEditing(node.id);
@@ -2063,6 +2147,7 @@ export class Editor {
         label,
       })),
       { id: "sticky", key: "n", modes: shapeModes, run: () => this.setTool("sticky"), label: "Sticky note" },
+      { id: "icons", key: "x", modes: shapeModes, run: () => this.toggleIcons(), label: "Icons" },
       { id: "text", key: "t", modes: shapeModes, run: () => this.setTool("text"), label: "Text" },
       {
         id: "connector",
@@ -2241,7 +2326,7 @@ export class Editor {
         key: "x",
         shift: true,
         when: mind,
-        run: () => this.onIconRequest?.(),
+        run: () => this.requestMindIcon(),
         label: "Add icon to node",
       },
     );

@@ -186,7 +186,18 @@ export interface StrokeElement extends ElementBase {
   pts: [number, number, number][];
 }
 
+export type IconVariant = "colour" | "filled" | "outline";
+
+/** Lucide icon placed on the canvas (Phase 8). Its colour is style.stroke. */
+export interface IconElement extends ElementBase {
+  type: "icon";
+  /** Lucide icon name, e.g. "cloud". */
+  name: string;
+  variant: IconVariant;
+}
+
 export type BoardElement =
+  | IconElement
   | StrokeElement
   | ShapeElement
   | TextElement

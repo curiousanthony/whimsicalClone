@@ -10,6 +10,8 @@
   let host: HTMLDivElement;
   let frame = 0;
   let eraserAt = $state<{ x: number; y: number } | null>(null);
+  /** Pointer position while an icon is armed, so the icon follows the cursor. */
+  let iconAt = $state<{ x: number; y: number } | null>(null);
   const cursor = $derived((void version, editor.cursor));
   let lastStats: RenderStats = { drawn: 0, culled: 0 };
 
@@ -48,6 +50,17 @@
       // wireframe mode hides the dot grid (and snaps to whole pixels), spec §1.8
       showGrid: editor.mode !== "wireframe",
       liveStroke: editor.liveStroke,
+      ghost:
+        editor.tool.startsWith("icon:") && iconAt && editor.interactionKind === "idle"
+          ? {
+              name: editor.tool.slice(5),
+              variant: editor.icon.variant,
+              colour: editor.icon.colour,
+              x: iconAt.x,
+              y: iconAt.y,
+              size: 48 * editor.camera.zoom,
+            }
+          : null,
       eraser:
         editor.mode === "drawing" && editor.draw.tool === "eraser" && eraserAt ? { ...eraserAt, r: 8 } : null,
     });
@@ -140,6 +153,7 @@
     onpointermove={(e) => {
       const q = pointer(e);
       if (editor.mode === "drawing" && editor.draw.tool === "eraser") eraserAt = { x: q.x, y: q.y };
+      iconAt = editor.tool.startsWith("icon:") ? { x: q.x, y: q.y } : null;
       editor.pointerMove(q);
     }}
     onpointerup={(e) => {
@@ -150,6 +164,7 @@
     ondblclick={(e) => editor.doubleClick(pointer(e))}
     onpointerleave={() => {
       eraserAt = null;
+      iconAt = null;
       if (editor.interactionKind === "idle" && (editor.dotsFor || editor.hoverId)) {
         editor.dotsFor = null;
         editor.hoverDot = null;
