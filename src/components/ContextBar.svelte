@@ -4,7 +4,16 @@
   import { PALETTE, applyStyleKind, type ShapeStyleKind } from "../lib/canvas/style";
   import { STICKY_COLOURS } from "../lib/canvas/elements";
   import { TEXT_SIZES } from "../lib/canvas/text";
-  import type { Arrowhead, ConnectorElement, Routing, TextStyle } from "../lib/canvas/types";
+  import type {
+    Arrowhead,
+    ConnectorElement,
+    DeviceKind,
+    FrameElement,
+    Routing,
+    TextStyle,
+    WireElement,
+  } from "../lib/canvas/types";
+  import { DEVICE_LABELS, wireHasLabel } from "../lib/canvas/wireframe";
 
   let { editor, version }: { editor: Editor; version: number } = $props();
 
@@ -25,13 +34,21 @@
           : "border";
     const grouped = sel.some((e) => e.groupIds.length > 0);
     const locked = sel.every((e) => e.locked);
-    const top = b.y - 70 < 56 ? b.y + b.h + 28 : b.y - 70;
+    // above the selection; below it when there is no room; kept on screen for very tall selections
+    const top = b.y - 70 >= 56 ? b.y - 70 : Math.min(b.y + b.h + 28, editor.viewport.h - 64);
     const left = Math.max(80, Math.min(editor.viewport.w - 460, b.x + b.w / 2 - 200));
     const types = new Set(sel.map((e) => e.type));
     const only = types.size === 1 ? first.type : null;
     const conn = only === "connector" ? (first as ConnectorElement) : null;
-    const fontEl = sel.find((e) => e.type === "shape" || e.type === "text" || e.type === "sticky") as
-      { font: TextStyle } | undefined;
+    const fontEl = sel.find(
+      (e) =>
+        e.type === "shape" ||
+        e.type === "text" ||
+        e.type === "sticky" ||
+        (e.type === "wire" && wireHasLabel(e.kind) && e.kind !== "annotation"),
+    ) as { font: TextStyle } | undefined;
+    const wire = only === "wire" && sel.length === 1 ? (first as WireElement) : null;
+    const frame = only === "frame" ? (first as FrameElement) : null;
     if (editor.editingId) return null;
     return {
       colour,
@@ -44,6 +61,8 @@
       shapes: only === "shape",
       sticky: only === "sticky",
       conn,
+      wire,
+      frame,
       size: fontEl?.font.size ?? null,
       fill: first.style.fill,
     };
@@ -77,6 +96,12 @@
     editor.updateSelected("Colour", (e) => ({ style: { ...e.style, stroke } }));
     paletteOpen = false;
   }
+  const TOGGLES: Partial<Record<WireElement["kind"], string>> = {
+    button: "Filled",
+    checkbox: "Checked",
+    radio: "Selected",
+    switch: "On",
+  };
   function styleFor(c: (typeof PALETTE)[number], kind: ShapeStyleKind) {
     const s = applyStyleKind(c, kind);
     if (kind === "fill" && c.name === "White") s.fill = "#ffffff";
@@ -154,6 +179,33 @@
           </div>
         {/if}
       </div>
+      <span class="csep"></span>
+    {:else if info.frame}
+      {@const frame = info.frame}
+      <div class="seg" role="radiogroup" aria-label="Device">
+        {#each ["phone", "tablet", "desktop"] as const as d (d)}
+          <button
+            class="cbtn sm txt wide"
+            class:active={frame.device === d}
+            role="radio"
+            aria-checked={frame.device === d}
+            onclick={() => editor.setDevice(d as DeviceKind)}
+          >
+            {DEVICE_LABELS[d]}
+          </button>
+        {/each}
+      </div>
+      <span class="csep"></span>
+    {:else if info.wire && TOGGLES[info.wire.kind]}
+      {@const wire = info.wire}
+      <button
+        class="cbtn sm txt wide"
+        class:active={wire.checked}
+        aria-pressed={wire.checked}
+        onclick={() => editor.updateSelected("Component state", () => ({ checked: !wire.checked }))}
+      >
+        {TOGGLES[wire.kind]}
+      </button>
       <span class="csep"></span>
     {:else if info.conn}
       {@const conn = info.conn}
@@ -402,6 +454,9 @@
     height: 4px;
     border-radius: 2px;
     border: 0;
+  }
+  .cbtn.wide {
+    padding: 0 9px;
   }
   .palette.sticky {
     grid-template-columns: repeat(7, 1fr);

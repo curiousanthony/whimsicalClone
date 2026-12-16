@@ -91,7 +91,7 @@ test("toolbar modes: W, H swap the toolbar, Q / Esc / ✕ leave", async ({ page 
   await newBoard(page);
   await page.keyboard.press("w");
   await expect(page.getByRole("radio", { name: "Wireframe mode" })).toHaveAttribute("aria-checked", "true");
-  await expect(page.getByRole("button", { name: "Device frame" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Frame", exact: true })).toBeVisible();
   await page.keyboard.press("e");
   await expect(page.getByPlaceholder("Search components")).toBeVisible();
   await page.getByRole("button", { name: "Unselect tool" }).click();

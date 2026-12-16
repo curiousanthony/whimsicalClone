@@ -28,15 +28,33 @@ import {
 } from "./elements";
 import { connectorLayout, distToPolyline, flatten, nearestSide } from "./connectors";
 import { snapToObjects, type Guide } from "./snapping";
+import {
+  DEVICE_LABELS,
+  DEVICE_SIZES,
+  FRAME_TITLE,
+  WF,
+  WIRE_SIZES,
+  deviceOf,
+  fitWidth,
+  isFrameTool,
+  isWireTool,
+  makeFrame,
+  makeWire,
+  wireHasLabel,
+  wireKindOf,
+  wireTextBox,
+} from "./wireframe";
 import { childrenOf, changedOnly, isMind, layoutMindMap, makeMindNode, nodeSize, subtree } from "./mindmap";
 import { textHeight, LINE_HEIGHT } from "./text";
 import { textBox } from "./shapes";
-import { DOT_OFFSET, SIDES, SECTION_TITLE, dotPositions } from "./renderer";
+import { DOT_OFFSET, SIDES, SECTION_TITLE, dotPositions, isDark } from "./renderer";
 import {
   SHAPE_KINDS,
   hasText,
+  isContainer,
   type BoardElement,
   type ConnectorElement,
+  type DeviceKind,
   type ElementId,
   type MindNodeElement,
   type Point,
@@ -64,7 +82,10 @@ export type Tool =
 
 export const isShapeTool = (t: Tool): t is ShapeKind => (SHAPE_KINDS as readonly string[]).includes(t);
 /** Tools that place an element by click or drag. */
-const CREATE_TOOLS = new Set<string>([...SHAPE_KINDS, "text", "sticky", "section", "mindmap"]);
+const CREATE_TOOL_SET = new Set<string>([...SHAPE_KINDS, "text", "sticky", "section", "mindmap"]);
+const CREATE_TOOLS = {
+  has: (t: string) => CREATE_TOOL_SET.has(t) || isWireTool(t) || isFrameTool(t),
+};
 
 export interface DrawSettings {
   tool: "marker" | "highlighter" | "eraser" | "lasso";
@@ -214,6 +235,8 @@ export function makeForTool(tool: string, r: Rect): BoardElement {
   if (isShapeTool(tool)) return makeShape(tool, r);
   if (tool === "sticky") return makeSticky(r);
   if (tool === "section") return makeSection(r);
+  if (isWireTool(tool)) return makeWire(wireKindOf(tool), r);
+  if (isFrameTool(tool)) return makeFrame(deviceOf(tool), r);
   if (tool === "mindmap") {
     const s = nodeSize("", 0);
     return makeMindNode({ x: r.x, y: r.y + r.h / 2 - s.h / 2 }, { w: s.w, h: s.h });
@@ -225,6 +248,8 @@ export function defaultSizeFor(tool: string): { w: number; h: number } {
   if (isShapeTool(tool)) return SHAPE_SIZES[tool];
   if (tool === "sticky") return STICKY_SIZE;
   if (tool === "section") return SECTION_DEFAULT;
+  if (isWireTool(tool)) return WIRE_SIZES[wireKindOf(tool)];
+  if (isFrameTool(tool)) return DEVICE_SIZES[deviceOf(tool)];
   if (tool === "mindmap") return nodeSize("", 0);
   return { w: TEXT_DEFAULT_W, h: 24 };
 }
@@ -235,7 +260,8 @@ const TOOL_LABEL: Record<string, string> = {
   section: "Add section",
   mindmap: "Add mind map",
 };
-const labelFor = (tool: string) => TOOL_LABEL[tool] ?? "Add shape";
+const labelFor = (tool: string) =>
+  TOOL_LABEL[tool] ?? (isWireTool(tool) ? "Add component" : isFrameTool(tool) ? "Add frame" : "Add shape");
 
 /**
  * Framework-free board editor: camera, tools, modes, pointer gestures, keyboard shortcuts and commands.
@@ -435,7 +461,22 @@ export class Editor {
           return el;
         continue;
       }
+      if (el.type === "frame" && world.y < el.y && world.y >= el.y - FRAME_TITLE.height) {
+        if (world.x >= el.x && world.x <= el.x + Math.min(el.w, 240)) return el;
+        continue;
+      }
       if (!rectContainsPoint(el, world, tol)) continue;
+      if (el.type === "frame") {
+        const edge = 6 / this.camera.zoom;
+        const onBorder =
+          world.x - el.x < edge ||
+          el.x + el.w - world.x < edge ||
+          world.y - el.y < edge ||
+          el.y + el.h - world.y < edge;
+        if (onBorder) return el;
+        section ??= el;
+        continue;
+      }
       if (el.type === "section") {
         const onTitle = world.y <= el.y + SECTION_TITLE.height;
         const edge = 6 / this.camera.zoom;
@@ -756,13 +797,14 @@ export class Editor {
           const c = i.start;
           const x = i.tool === "text" ? this.snapValue(c.x) : this.snapValue(c.x - size.w / 2);
           const y = i.tool === "text" ? this.snapValue(c.y - 12) : this.snapValue(c.y - size.h / 2);
-          const placed = i.tool === "text" ? { x, y, ...size } : this.alignToNeighbours({ x, y, ...size });
-          const el = makeForTool(i.tool, placed);
+          let placed = i.tool === "text" ? { x, y, ...size } : this.alignToNeighbours({ x, y, ...size });
+          if (i.tool === "wire:line") placed = this.placeLine(c, p);
+          const el = this.dress(makeForTool(i.tool, placed));
           id = el.id;
           this.scene.transact(
             labelFor(i.tool),
             (tx) => {
-              if (el.type === "section") tx.add(el, 0);
+              if (isContainer(el)) tx.add(el, 0);
               else tx.add(el);
             },
             [el.id],
@@ -829,7 +871,35 @@ export class Editor {
   }
 
   private snapValue(v: number): number {
-    return this.backtickHeld ? v : snap(v, GRID);
+    if (this.backtickHeld) return v;
+    // wireframe mode snaps to whole pixels (its grid is hidden), spec §1.8
+    return this.mode === "wireframe" ? Math.round(v) : snap(v, GRID);
+  }
+
+  /** Mode-specific styling for a new element: wireframe rectangles and circles are greyscale; annotations number themselves. */
+  private dress(el: BoardElement): BoardElement {
+    if (el.type === "shape" && this.mode === "wireframe")
+      return { ...el, radius: 4, style: { ...el.style, fill: "#ffffff", stroke: WF.line, strokeWidth: 1.5 } };
+    if (el.type === "wire" && el.kind === "annotation") {
+      const n = this.scene.ordered().filter((e) => e.type === "wire" && e.kind === "annotation").length;
+      return { ...el, text: String(n + 1) };
+    }
+    return el;
+  }
+
+  /** Click-placed line: horizontal, ⇧ vertical, ⌘ spans the frame (or section) it was clicked in. */
+  private placeLine(c: Point, p: PointerInput): Rect {
+    const vertical = p.shiftKey;
+    const len = WIRE_SIZES.line.w;
+    const t = WIRE_SIZES.line.h;
+    const box = isModPressed(p, this.mac) ? this.hitTest(c, { soft: true }) : null;
+    if (box && isContainer(box))
+      return vertical
+        ? { x: Math.round(c.x - t / 2), y: box.y, w: t, h: box.h }
+        : { x: box.x, y: Math.round(c.y - t / 2), w: box.w, h: t };
+    return vertical
+      ? { x: this.snapValue(c.x - t / 2), y: this.snapValue(c.y - len / 2), w: t, h: len }
+      : { x: this.snapValue(c.x - len / 2), y: this.snapValue(c.y - t / 2), w: len, h: t };
   }
 
   private updateMove(
@@ -858,7 +928,7 @@ export class Editor {
         const set = new Set(i.ids);
         for (const id of i.ids) {
           const sec = this.scene.get(id);
-          if (sec?.type !== "section") continue;
+          if (!isContainer(sec)) continue;
           for (const el of this.scene.ordered())
             if (!set.has(el.id) && !el.locked && el.type !== "connector" && rectContainsRect(sec, el))
               set.add(el.id);
@@ -930,21 +1000,27 @@ export class Editor {
       by: number | null = null,
       dbx = t,
       dby = t;
+    // wireframes are mostly left-aligned columns: left edges line up too
+    const lefts = this.mode === "wireframe";
     const view = this.visibleWorld();
     for (const o of this.scene.ordered()) {
-      if (o.type === "connector" || o.type === "section" || !rectsIntersect(view, o)) continue;
+      if (o.type === "connector" || isContainer(o) || !rectsIntersect(view, o)) continue;
       const ox = o.x + o.w / 2;
       const oy = o.y + o.h / 2;
       if (Math.abs(ox - cx) < dbx) {
         dbx = Math.abs(ox - cx);
-        bx = ox;
+        bx = ox - r.w / 2;
+      }
+      if (lefts && Math.abs(o.x - r.x) < dbx) {
+        dbx = Math.abs(o.x - r.x);
+        bx = o.x;
       }
       if (Math.abs(oy - cy) < dby) {
         dby = Math.abs(oy - cy);
         by = oy;
       }
     }
-    return { ...r, x: bx !== null ? bx - r.w / 2 : r.x, y: by !== null ? by - r.h / 2 : r.y };
+    return { ...r, x: bx !== null ? bx : r.x, y: by !== null ? by - r.h / 2 : r.y };
   }
 
   /** Sides of `id` that already have a connector attached (no dot is shown there). */
@@ -976,12 +1052,19 @@ export class Editor {
     const sx = b0.w > 0 ? nb.w / b0.w : 1;
     const sy = b0.h > 0 ? nb.h / b0.h : 1;
     for (const [id, o] of i.origins) {
-      i.tx.update(id, {
+      const r = {
         x: nb.x + (o.x - b0.x) * sx,
         y: nb.y + (o.y - b0.y) * sy,
         w: Math.max(MIN_SIZE, o.w * sx),
         h: Math.max(MIN_SIZE, o.h * sy),
-      });
+      };
+      const el = this.scene.get(id);
+      if (el?.type === "wire" && el.kind === "line") {
+        // a line only changes length; its thickness stays put
+        if (o.w >= o.h) Object.assign(r, { y: r.y + (r.h - o.h) / 2, h: o.h });
+        else Object.assign(r, { x: r.x + (r.w - o.w) / 2, w: o.w });
+      }
+      i.tx.update(id, r);
     }
   }
 
@@ -994,8 +1077,8 @@ export class Editor {
     if (!i.tx) {
       if (Math.hypot(screen.x - i.startScreen.x, screen.y - i.startScreen.y) < DRAG_THRESHOLD) return;
       i.tx = this.scene.begin(labelFor(i.tool));
-      const el = makeForTool(i.tool, { x: i.start.x, y: i.start.y, w: 1, h: 1 });
-      if (el.type === "section") i.tx.add(el, 0);
+      const el = this.dress(makeForTool(i.tool, { x: i.start.x, y: i.start.y, w: 1, h: 1 }));
+      if (isContainer(el)) i.tx.add(el, 0);
       else i.tx.add(el);
       i.id = el.id;
     }
@@ -1007,6 +1090,13 @@ export class Editor {
       b.y = a.y + Math.sign(b.y - a.y || 1) * s;
     }
     const r = rectFromPoints(a, b);
+    if (i.tool === "wire:line") {
+      // a line follows the drag's main axis and keeps its 12 px hit thickness
+      const t = WIRE_SIZES.line.h;
+      if (r.w >= r.h) i.tx.update(i.id!, { x: r.x, y: a.y - t / 2, w: Math.max(MIN_SIZE, r.w), h: t });
+      else i.tx.update(i.id!, { x: a.x - t / 2, y: r.y, w: t, h: Math.max(MIN_SIZE, r.h) });
+      return;
+    }
     i.tx.update(i.id!, { x: r.x, y: r.y, w: Math.max(MIN_SIZE, r.w), h: Math.max(MIN_SIZE, r.h) });
   }
 
@@ -1023,7 +1113,8 @@ export class Editor {
       i.tx.add(c);
       i.id = c.id;
     }
-    const target = this.dropTarget(world, null);
+    // skip the connector being drawn: its own end sits under the pointer
+    const target = this.dropTarget(world, i.id);
     const valid = target && target.id !== i.from.id ? target : null;
     this.targetId = valid?.id ?? null;
     i.tx.update(i.id!, {
@@ -1114,7 +1205,7 @@ export class Editor {
     let x = src.x + d[0] * (src.w + gap);
     let y = src.y + d[1] * (src.h + gap);
     // step sideways until the spot is free
-    const others = this.scene.ordered().filter((e) => e.type !== "connector" && e.type !== "section");
+    const others = this.scene.ordered().filter((e) => e.type !== "connector" && !isContainer(e));
     for (let k = 0; k < 20; k++) {
       const r = { x, y, w: src.w, h: src.h };
       if (!others.some((o) => rectsIntersect(o, { x: r.x + 1, y: r.y + 1, w: r.w - 2, h: r.h - 2 }))) break;
@@ -1304,6 +1395,7 @@ export class Editor {
   startEditing(id: ElementId) {
     const el = this.scene.get(id);
     if (!el || !hasText(el) || el.locked || this.scene.inTransaction) return;
+    if (el.type === "wire" && !wireHasLabel(el.kind)) return;
     this.scene.setSelection([id]);
     this.editTx = this.scene.begin("Edit text");
     this.editingId = id;
@@ -1322,6 +1414,10 @@ export class Editor {
       return;
     }
     if (el.type === "text") patch.h = Math.max(24, textHeight(text, el.w, el.font));
+    if (el.type === "wire") {
+      const w = fitWidth(el, text);
+      if (w !== null) patch.w = w;
+    }
     if (el.type === "shape") {
       const box = textBox(el.shape, el);
       const need = textHeight(text, box.w, el.font);
@@ -1399,6 +1495,8 @@ export class Editor {
     valign: "top" | "middle";
     text: string;
     multiline: boolean;
+    /** Text colour, so light text on a dark fill stays readable while editing. */
+    colour: string;
   } | null {
     const el = this.editingId ? this.scene.get(this.editingId) : undefined;
     if (!el || !hasText(el)) return null;
@@ -1406,11 +1504,13 @@ export class Editor {
     let box: Rect;
     let font: TextStyle;
     let valign: "top" | "middle" = "top";
+    let colour = "#293845";
     switch (el.type) {
       case "shape":
         box = textBox(el.shape, el);
         font = el.font;
         valign = "middle";
+        if (el.style.strokeStyle === "none" && isDark(el.style.fill)) colour = "#ffffff";
         break;
       case "sticky":
         box = { x: el.x + 14, y: el.y + 14, w: el.w - 28, h: el.h - 28 };
@@ -1431,6 +1531,24 @@ export class Editor {
         box = { x: el.x + SECTION_TITLE.pad + 4, y: el.y + 6, w: Math.max(120, el.w - 28), h: 22 };
         font = { size: SECTION_TITLE.size, bold: true, align: "left" };
         break;
+      case "frame":
+        box = {
+          x: el.x + 2,
+          y: el.y - FRAME_TITLE.height,
+          w: Math.max(160, el.w - 4),
+          h: FRAME_TITLE.height - 2,
+        };
+        font = { size: FRAME_TITLE.size, bold: true, align: "left" };
+        valign = "middle";
+        break;
+      case "wire": {
+        const t = wireTextBox(el);
+        box = el.kind === "link" ? { ...t.box, w: Math.max(t.box.w, 120) } : t.box;
+        font = el.kind === "tabs" || el.kind === "table" ? { ...el.font, align: "left" } : el.font;
+        valign = t.valign;
+        colour = t.colour;
+        break;
+      }
       case "connector": {
         const m = flatten(el);
         const mid = m[Math.floor(m.length / 2)]!;
@@ -1448,7 +1566,9 @@ export class Editor {
       font: { ...font, size: font.size * z },
       valign,
       text: el.text,
-      multiline: el.type !== "section",
+      colour,
+      multiline:
+        el.type !== "section" && el.type !== "frame" && !(el.type === "wire" && el.kind !== "textarea"),
     };
   }
 
@@ -1464,13 +1584,19 @@ export class Editor {
     if (!this.guard()) return;
     const els = this.scene
       .selected()
-      .filter((e) => e.type === "shape" || e.type === "text" || e.type === "sticky");
+      .filter((e) => e.type === "shape" || e.type === "text" || e.type === "sticky" || e.type === "wire");
     if (els.length === 0) return;
     this.scene.transact("Text style", (tx) =>
       els.forEach((e) => {
         const font = { ...(e as { font: TextStyle }).font, ...patch };
         const p: Record<string, unknown> = { font };
         if (e.type === "text") p.h = Math.max(24, textHeight(e.text, e.w, font));
+        if (e.type === "wire") {
+          const w = fitWidth(e, e.text, font);
+          if (w !== null) p.w = w;
+          if (e.kind === "button" || e.kind === "input" || e.kind === "dropdown")
+            p.h = Math.max(e.h, Math.ceil(font.size * LINE_HEIGHT + 16));
+        }
         tx.update(e.id, p);
       }),
     );
@@ -1588,6 +1714,22 @@ export class Editor {
     const sel = this.scene.selected();
     if (sel.length === 0) return;
     this.scene.transact(label, (tx) => sel.forEach((e) => tx.update(e.id, patch(e))));
+  }
+
+  /** Switches the selected frames to another device size (top-left stays put). */
+  setDevice(device: DeviceKind) {
+    if (!this.guard()) return;
+    const frames = this.scene.selected().filter((e) => e.type === "frame");
+    if (frames.length === 0) return;
+    this.scene.transact("Frame size", (tx) =>
+      frames.forEach((f) =>
+        tx.update(f.id, {
+          device,
+          ...DEVICE_SIZES[device],
+          text: f.text === DEVICE_LABELS[f.device] ? DEVICE_LABELS[device] : f.text,
+        }),
+      ),
+    );
   }
 
   /** Esc: cancel gesture → back to selector → deselect → leave drawing/wireframe mode. */
@@ -1738,6 +1880,13 @@ export class Editor {
         label: kind,
       })),
       { id: "oval-wf", key: "o", modes: ["wireframe"], run: () => this.setTool("oval"), label: "Circle" },
+      ...WIRE_KEYS.map(([key, tool, label]) => ({
+        id: "wf-" + key,
+        key,
+        modes: ["wireframe"] as BoardMode[],
+        run: () => this.setTool(tool),
+        label,
+      })),
       { id: "sticky", key: "n", modes: shapeModes, run: () => this.setTool("sticky"), label: "Sticky note" },
       { id: "text", key: "t", modes: shapeModes, run: () => this.setTool("text"), label: "Text" },
       {
@@ -1942,6 +2091,18 @@ export class Editor {
 }
 
 /** Diagram-mode shape letters (spec §1.4). H is the drawing-mode key; hexagon is "S then H". */
+/** Wireframe-mode letters (spec §1.8). C is the connector; E opens the components panel. */
+export const WIRE_KEYS: [string, string, string][] = [
+  ["a", "wire:annotation", "Annotation"],
+  ["b", "wire:button", "Button"],
+  ["l", "wire:line", "Line"],
+  ["d", "wire:line", "Line"],
+  ["g", "wire:image", "Image"],
+  ["v", "wire:avatar", "Avatar"],
+  ["p", "wire:input", "Text input"],
+  ["f", "frame:phone", "Frame"],
+];
+
 export const DIAGRAM_SHAPE_KEYS: [string, ShapeKind][] = [
   ["u", "pill"],
   ["o", "oval"],

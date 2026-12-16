@@ -39,6 +39,8 @@
       dotsFor: editor.isTransforming || editor.interactionKind === "marquee" ? null : editor.dotsFor,
       hoverDot: editor.hoverDot,
       usedSides: editor.dotsFor ? editor.usedSides(editor.dotsFor) : undefined,
+      // wireframe mode hides the dot grid (and snaps to whole pixels), spec §1.8
+      showGrid: editor.mode !== "wireframe",
     });
     canvas.dataset.drawn = String(lastStats.drawn);
     canvas.dataset.frameMs = (performance.now() - t0).toFixed(2);

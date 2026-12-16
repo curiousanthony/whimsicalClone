@@ -140,7 +140,11 @@ export function makeConnector(
 
 /** Elements a connector can attach to. */
 export function isConnectable(el: BoardElement): boolean {
-  return el.type !== "connector" && el.type !== "section";
+  return (
+    el.type !== "connector" &&
+    el.type !== "section" &&
+    !(el.type === "wire" && (el.kind === "line" || el.kind === "annotation"))
+  );
 }
 
 /** Upgrades elements saved by older versions (Phase 2/3 "rect") and fills missing fields. */
