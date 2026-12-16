@@ -150,6 +150,22 @@ describe("mind maps (spec §1.5)", () => {
     expect(nodes(e).filter((n) => n.hidden)).toHaveLength(0);
   });
 
+  it("branches leave from just after the parent's label at mid-height, never from inside it", () => {
+    const e = setup();
+    build(e);
+    for (const n of nodes(e)) {
+      if (!n.parentId) continue;
+      const parent = e.scene.get(n.parentId) as MindNodeElement;
+      expect(n.anchor!.x).toBe(parent.x + parent.w);
+      expect(n.anchor!.y).toBeCloseTo(parent.y + parent.h / 2, 5);
+      expect(n.x).toBeGreaterThan(n.anchor!.x);
+    }
+    const before = nodes(e).find((n) => n.text === "Before")!;
+    e.scene.setSelection([before.id]);
+    e.keyDown(key("/", { metaKey: true }));
+    expect((e.scene.get(before.id) as MindNodeElement).hiddenCount).toBe(3);
+  });
+
   it("⌃⌘] indents under the sibling above, ⌃⌘[ outdents", () => {
     const e = setup();
     build(e);

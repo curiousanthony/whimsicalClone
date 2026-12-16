@@ -10,7 +10,7 @@
 </script>
 
 <nav class="dtoolbar" aria-label="Drawing tools">
-  <button class="close" aria-label="Exit drawing mode" onclick={() => editor.setMode("diagram")}>
+  <button class="close" aria-label="Exit drawing mode" onclick={() => editor.exitDrawing()}>
     <X size={16} /><Tip label="Exit drawing" keys={["Esc"]} />
   </button>
   <div class="pens">
@@ -93,12 +93,12 @@
     position: absolute;
     left: 12px;
     top: calc(var(--titlebar-h) + 12px);
-    width: 48px;
-    padding: 0 0 8px;
+    width: 40px;
+    padding: 0 0 6px;
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 6px;
+    gap: 5px;
     border-radius: 10px;
     background: #2b3440;
     color: #e8edf2;
@@ -108,7 +108,7 @@
   .close {
     position: relative;
     width: 100%;
-    height: 30px;
+    height: 26px;
     border: 0;
     border-radius: 10px 10px 0 0;
     background: #3a4552;
@@ -123,7 +123,7 @@
   }
   .pen {
     position: relative;
-    height: 46px;
+    height: 38px;
     border: 0;
     background: transparent;
     padding: 0;
@@ -131,10 +131,10 @@
   /* illustrated pens: a body plus a coloured tip; the active one slides out to the right */
   .art {
     position: absolute;
-    left: 4px;
-    top: 14px;
-    width: 38px;
-    height: 16px;
+    left: 0;
+    top: 12px;
+    width: 30px;
+    height: 14px;
     border-radius: 3px 0 0 3px;
     background: linear-gradient(#f4f6f8, #cfd6dd);
     transition: transform 160ms ease;
@@ -161,27 +161,27 @@
     display: none;
   }
   .lasso .art {
-    left: 12px;
-    top: 9px;
-    width: 26px;
-    height: 26px;
+    left: 10px;
+    top: 8px;
+    width: 20px;
+    height: 20px;
     border-radius: 50%;
     background: transparent;
     border: 2px dashed #9aa6b2;
   }
   .pen.active .art {
-    transform: translateX(14px);
+    transform: translateX(12px);
     opacity: 1;
   }
   .sep {
-    width: 30px;
+    width: 26px;
     height: 1px;
     background: rgba(255, 255, 255, 0.14);
   }
   .sq {
     position: relative;
-    width: 30px;
-    height: 30px;
+    width: 28px;
+    height: 28px;
     border: 0;
     border-radius: 7px;
     background: #1c232b;

@@ -4,10 +4,13 @@ import { LINE_HEIGHT, textHeight, textWidth } from "./text";
 import type { BoardElement, ElementId, MindNodeElement, Point, TextStyle } from "./types";
 
 /** Horizontal gap between a node and its children, and vertical gap between siblings. */
-export const MIND_GAP_X = 56;
-export const MIND_GAP_Y = 14;
-export const MIND_MAX_W = 260;
-export const MIND_PAD = { root: { x: 18, y: 12 }, node: { x: 12, y: 6 } };
+export const MIND_GAP_X = 64;
+export const MIND_GAP_Y = 18;
+export const MIND_MAX_W = 340;
+/** Root sits on a white card; other nodes are bare text (Whimsical reference 06b-mind-map-anthony). */
+export const MIND_PAD = { root: { x: 18, y: 14 }, node: { x: 6, y: 4 } };
+/** Short straight stub after a parent's label before its branches curve away. */
+export const MIND_STUB = 10;
 
 /** One colour per main branch (cycled). */
 export const BRANCH_COLOURS = [
@@ -22,8 +25,8 @@ export const BRANCH_COLOURS = [
 ];
 
 export function mindFont(level: number): TextStyle {
-  if (level === 0) return { size: 18, bold: true, align: "center" };
-  if (level === 1) return { size: 15, bold: true, align: "left" };
+  if (level === 0) return { size: 20, bold: false, align: "center" };
+  if (level === 1) return { size: 16, bold: false, align: "left" };
   return { size: 14, bold: false, align: "left" };
 }
 
@@ -165,11 +168,13 @@ export function layoutMindMap(els: Els, order: ElementId[], rootId: ElementId): 
   ) => {
     const s = size.get(n.id)!;
     const y = cy - s.h / 2;
-    const patch: Patch = { x, y, w: s.w, h: s.h, font: mindFont(level), colour, hidden, anchor };
+    const hiddenCount = n.collapsed ? countDescendants(n.id) : 0;
+    const patch: Patch = { x, y, w: s.w, h: s.h, font: mindFont(level), colour, hidden, anchor, hiddenCount };
     out.set(n.id, patch);
     const children = kids.get(n.id) ?? [];
     const childX = x + s.w + MIND_GAP_X;
-    const from = { x: x + s.w, y: level === 0 ? cy : y + s.h };
+    // branches leave from just after the label, at text mid-height
+    const from = { x: x + s.w, y: cy };
     if (n.collapsed || hidden) {
       for (const c of children) hideAll(c, from, level + 1, level === 0 ? BRANCH_COLOURS[0]! : colour);
       return;
@@ -182,6 +187,8 @@ export function layoutMindMap(els: Els, order: ElementId[], rootId: ElementId): 
       top += bh + MIND_GAP_Y;
     });
   };
+  const countDescendants = (id: ElementId): number =>
+    (kids.get(id) ?? []).reduce((a, c) => a + 1 + countDescendants(c.id), 0);
   const sumBlocks = (cs: MindNodeElement[]) =>
     cs.reduce((a, c, i) => a + block.get(c.id)! + (i > 0 ? MIND_GAP_Y : 0), 0);
   const hideAll = (n: MindNodeElement, at: Point, level: number, colour: string) => {

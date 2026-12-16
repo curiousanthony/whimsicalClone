@@ -71,7 +71,7 @@ function base(r: Rect): Omit<ElementBase, "type"> {
     rotation: 0,
     groupIds: [],
     locked: false,
-    style: defaultStyle(),
+    style: { ...defaultStyle(), stroke: "#8a99a8" },
   };
 }
 
@@ -143,6 +143,7 @@ export function isConnectable(el: BoardElement): boolean {
   return (
     el.type !== "connector" &&
     el.type !== "section" &&
+    el.type !== "stroke" &&
     !(el.type === "wire" && (el.kind === "line" || el.kind === "annotation"))
   );
 }

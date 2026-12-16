@@ -44,7 +44,27 @@ import {
   wireKindOf,
   wireTextBox,
 } from "./wireframe";
-import { childrenOf, changedOnly, isMind, layoutMindMap, makeMindNode, nodeSize, subtree } from "./mindmap";
+import {
+  ERASER_RADIUS,
+  STROKE_WIDTHS,
+  distToStroke,
+  makeStroke,
+  recogniseShape,
+  scaleStroke,
+  speedPressure,
+  strokeHitBySweep,
+  type StrokePoint,
+} from "./strokes";
+import {
+  childrenOf,
+  changedOnly,
+  isMind,
+  layoutMindMap,
+  makeMindNode,
+  MIND_PAD,
+  nodeSize,
+  subtree,
+} from "./mindmap";
 import { textHeight, LINE_HEIGHT } from "./text";
 import { textBox } from "./shapes";
 import { DOT_OFFSET, SIDES, SECTION_TITLE, dotPositions, isDark } from "./renderer";
@@ -62,6 +82,7 @@ import {
   type RectElement,
   type ShapeKind,
   type Side,
+  type StrokeElement,
   type TextStyle,
 } from "./types";
 
@@ -106,6 +127,10 @@ export interface PointerInput {
   altKey: boolean;
   metaKey: boolean;
   ctrlKey: boolean;
+  /** Stylus pressure 0..1; undefined or 0.5 for a mouse. */
+  pressure?: number;
+  /** Event time in ms, for speed-based stroke pressure. */
+  time?: number;
 }
 
 export interface WheelInput {
@@ -162,7 +187,16 @@ type Interaction =
       /** Started on a connection dot: a click without drag quick-adds a shape on that side. */
       dot: Side | null;
     }
-  | { kind: "endpoint"; tx: Transaction; id: ElementId; which: "start" | "end" };
+  | { kind: "endpoint"; tx: Transaction; id: ElementId; which: "start" | "end" }
+  | {
+      kind: "draw";
+      pen: "marker" | "highlighter";
+      size: number;
+      pts: StrokePoint[];
+      lastTime: number;
+      pressure: number;
+    }
+  | { kind: "erase"; tx: Transaction; last: Point; removed: number };
 
 interface Clip {
   elements: BoardElement[];
@@ -274,7 +308,7 @@ export class Editor {
   tool: Tool = "select";
   viewport = { w: 800, h: 600 };
   /** Drawing-mode toolbar state (strokes arrive in Phase 7). */
-  draw: DrawSettings = { tool: "marker", thick: false, colour: "#293845", detectShapes: false };
+  draw: DrawSettings = { tool: "marker", thick: false, colour: "#2f80ed", detectShapes: false };
   hoverId: ElementId | null = null;
   /** Element whose text is being edited in the overlay, and the open edit transaction. */
   editingId: ElementId | null = null;
@@ -346,8 +380,30 @@ export class Editor {
     const b = this.selectionBounds();
     return b ? worldRectToScreen(this.camera, b) : null;
   }
+  /** Screen bounds of every visible node of the mind maps touched by the selection. */
+  mindMapScreenBounds(): Rect | null {
+    const roots = new Set<ElementId>();
+    for (const id of this.scene.selection) {
+      const el = this.scene.get(id);
+      if (el?.type === "mindnode") roots.add(el.rootId);
+    }
+    if (!roots.size) return null;
+    let x0 = Infinity,
+      y0 = Infinity,
+      x1 = -Infinity,
+      y1 = -Infinity;
+    for (const el of this.scene.ordered()) {
+      if (el.type !== "mindnode" || el.hidden || !roots.has(el.rootId)) continue;
+      x0 = Math.min(x0, el.x);
+      y0 = Math.min(y0, el.y);
+      x1 = Math.max(x1, el.x + el.w + (el.collapsed ? 24 : 0));
+      y1 = Math.max(y1, el.y + el.h);
+    }
+    return worldRectToScreen(this.camera, { x: x0, y: y0, w: x1 - x0, h: y1 - y0 });
+  }
   get cursor(): string {
     const i = this.interaction;
+    if (this.mode === "drawing" && this.draw.tool !== "lasso" && !this.spaceHeld) return "none";
     if (i.kind === "pan") return "grabbing";
     if (this.spaceHeld || this.tool === "hand") return "grab";
     if (this.zHeld) return "zoom-in";
@@ -419,14 +475,44 @@ export class Editor {
     this.zoomTo(this.gestureZoom0 * scale, anchor);
   }
 
+  private updateLiveStroke(i: Extract<Interaction, { kind: "draw" }>) {
+    this.liveStroke = { ...makeStroke(i.pen, this.draw.colour, i.size, i.pts), id: "live" };
+  }
+
+  /** Removes every stroke the eraser passes over between a and b (whole strokes, spec §1.7). */
+  private eraseAt(i: Extract<Interaction, { kind: "erase" }>, a: Point, b: Point) {
+    const r = ERASER_RADIUS / this.camera.zoom;
+    for (const el of this.scene.ordered()) {
+      if (el.type !== "stroke" || el.locked) continue;
+      if (!rectsIntersect(padRect(el, r + el.size), segBox(a, b))) continue;
+      if (strokeHitBySweep(el, a, b, r)) {
+        i.tx.remove(el.id);
+        i.removed++;
+      }
+    }
+  }
+
   // ---------------------------------------------------------------- modes & tools
+  /** Mode to go back to when leaving drawing mode (drawing can start from wireframe mode). */
+  private modeBeforeDrawing: BoardMode = "diagram";
+  /** Live stroke being drawn (rendered on top), and eraser cursor position (screen). */
+  liveStroke: StrokeElement | null = null;
+  eraserAt: Point | null = null;
+
   setMode(m: BoardMode) {
     if (this.mode === m) return;
     this.cancelInteraction();
     this.stopEditing();
+    if (m === "drawing" && this.mode !== "drawing") this.modeBeforeDrawing = this.mode;
     this.mode = m;
     this.tool = "select";
+    this.eraserAt = null;
+    if (m === "drawing") this.scene.setSelection([]);
     this.notify();
+  }
+  /** Leaves drawing mode for the mode it was entered from. */
+  exitDrawing() {
+    this.setMode(this.modeBeforeDrawing === "drawing" ? "diagram" : this.modeBeforeDrawing);
   }
   setTool(t: Tool) {
     this.stopEditing();
@@ -437,6 +523,8 @@ export class Editor {
   }
   setDraw(patch: Partial<DrawSettings>) {
     this.draw = { ...this.draw, ...patch };
+    this.hoverId = null;
+    this.dotsFor = null;
     this.notify();
   }
 
@@ -453,6 +541,10 @@ export class Editor {
       const el = this.scene.data.elements[order[i]!]!;
       if (opts.skip?.has(el.id)) continue;
       if (el.type === "mindnode" && el.hidden) continue;
+      if (el.type === "stroke") {
+        if (rectContainsPoint(el, world, tol) && distToStroke(el, world) <= tol + el.size / 2) return el;
+        continue;
+      }
       if (el.type === "connector") {
         if (
           rectContainsPoint(el, world, tol + 6 / this.camera.zoom) &&
@@ -478,7 +570,8 @@ export class Editor {
         continue;
       }
       if (el.type === "section") {
-        const onTitle = world.y <= el.y + SECTION_TITLE.height;
+        const onTab = world.y >= el.y - 22 && world.y < el.y && world.x <= el.x + Math.min(el.w, 220);
+        const onTitle = onTab || world.y <= el.y + SECTION_TITLE.height;
         const edge = 6 / this.camera.zoom;
         const onBorder =
           world.x - el.x < edge || el.x + el.w - world.x < edge || el.y + el.h - world.y < edge;
@@ -570,6 +663,27 @@ export class Editor {
       return this.zoomTo(z, screen);
     }
     this.stopEditing();
+    if (this.mode === "drawing" && this.draw.tool !== "lasso") {
+      if (this.draw.tool === "eraser") {
+        this.scene.setSelection([]);
+        const tx = this.scene.begin("Erase");
+        this.interaction = { kind: "erase", tx, last: world, removed: 0 };
+        this.eraseAt(this.interaction, world, world);
+      } else {
+        const pen = this.draw.tool;
+        this.scene.setSelection([]);
+        this.interaction = {
+          kind: "draw",
+          pen,
+          size: STROKE_WIDTHS[pen][this.draw.thick ? 1 : 0],
+          pts: [{ x: world.x, y: world.y, p: 0.6 }],
+          lastTime: p.time ?? 0,
+          pressure: 0.6,
+        };
+        this.updateLiveStroke(this.interaction);
+      }
+      return this.notify();
+    }
     if (CREATE_TOOLS.has(this.tool)) {
       this.interaction = {
         kind: "create",
@@ -705,11 +819,14 @@ export class Editor {
     switch (i.kind) {
       case "idle": {
         const handle = this.tool === "select" ? this.handleAt(screen) : null;
-        const dotsFor = handle ? null : this.dotsTarget(screen, world);
+        const inkTool = this.mode === "drawing" && this.draw.tool !== "lasso";
+        const dotsFor = handle || inkTool ? null : this.dotsTarget(screen, world);
         if (dotsFor !== this.dotsFor) this.dotsFor = dotsFor;
         const hoverDot = dotsFor ? this.dotAt(screen) : null;
         const hover =
-          this.tool === "select" && !handle && !hoverDot ? (this.hitTest(world)?.id ?? null) : null;
+          this.tool === "select" && !inkTool && !handle && !hoverDot
+            ? (this.hitTest(world)?.id ?? null)
+            : null;
         if (
           hover !== this.hoverId ||
           handle !== this.hoverHandle ||
@@ -723,6 +840,22 @@ export class Editor {
         } else this.notify();
         return;
       }
+      case "draw": {
+        const last = i.pts[i.pts.length - 1]!;
+        const dist = Math.hypot(world.x - last.x, world.y - last.y) * this.camera.zoom;
+        if (dist < 0.8) return;
+        const pen = p.pressure && p.pressure !== 0.5 ? p.pressure : null;
+        const dt = p.time && i.lastTime ? p.time - i.lastTime : 16;
+        i.pressure = pen ?? speedPressure(dist, dt, i.pressure);
+        i.lastTime = p.time ?? i.lastTime;
+        i.pts.push({ x: world.x, y: world.y, p: i.pressure });
+        this.updateLiveStroke(i);
+        return this.notify();
+      }
+      case "erase":
+        this.eraseAt(i, i.last, world);
+        i.last = world;
+        return this.notify();
       case "connect":
         return this.updateConnect(i, screen, world);
       case "endpoint":
@@ -760,6 +893,40 @@ export class Editor {
     this.targetId = null;
     let editAfter: ElementId | null = null;
     switch (i.kind) {
+      case "draw": {
+        this.liveStroke = null;
+        const pts = i.pts.length === 1 ? i.pts : i.pts;
+        const stroke = makeStroke(i.pen, this.draw.colour, i.size, pts);
+        if (this.draw.detectShapes && i.pen === "marker") {
+          const rec = recogniseShape(i.pts);
+          if (rec) {
+            const shape = makeShape(rec.kind, rec.rect);
+            shape.style = { ...shape.style, fill: "#ffffff", stroke: this.draw.colour, strokeStyle: "solid" };
+            this.scene.transact("Draw shape", (tx) => tx.add(shape));
+            break;
+          }
+        }
+        // highlighters go behind other strokes' ink but on top of shapes: added last is fine for markers;
+        // a highlighter is inserted under existing marker strokes so it never covers writing
+        this.scene.transact("Draw", (tx) => {
+          if (i.pen === "highlighter") {
+            const order = this.scene.data.order;
+            let at = order.length;
+            while (
+              at > 0 &&
+              this.scene.data.elements[order[at - 1]!]?.type === "stroke" &&
+              (this.scene.data.elements[order[at - 1]!] as StrokeElement).pen === "marker"
+            )
+              at--;
+            tx.add(stroke, at);
+          } else tx.add(stroke);
+        });
+        break;
+      }
+      case "erase":
+        if (i.removed > 0) i.tx.commit();
+        else i.tx.cancel();
+        break;
       case "marquee":
         if (i.click && Math.hypot(p.x - i.startScreen.x, p.y - i.startScreen.y) < DRAG_THRESHOLD)
           this.scene.setSelection([i.click]);
@@ -851,6 +1018,12 @@ export class Editor {
         i.tx?.cancel();
         break;
       case "resize":
+        i.tx.cancel();
+        break;
+      case "draw":
+        this.liveStroke = null;
+        break;
+      case "erase":
         i.tx.cancel();
         break;
       case "create":
@@ -1059,6 +1232,7 @@ export class Editor {
         h: Math.max(MIN_SIZE, o.h * sy),
       };
       const el = this.scene.get(id);
+      if (el?.type === "stroke") i.tx.update(id, { pts: scaleStroke(el.pts, o, r) });
       if (el?.type === "wire" && el.kind === "line") {
         // a line only changes length; its thickness stays put
         if (o.w >= o.h) Object.assign(r, { y: r.y + (r.h - o.h) / 2, h: o.h });
@@ -1521,14 +1695,14 @@ export class Editor {
         font = el.font;
         break;
       case "mindnode": {
-        const pad = el.parentId ? 12 : 18;
+        const pad = el.parentId ? MIND_PAD.node.x : MIND_PAD.root.x;
         box = { x: el.x + pad, y: el.y, w: Math.max(40, el.w - pad * 2 + 1), h: el.h };
         font = el.font;
         valign = "middle";
         break;
       }
       case "section":
-        box = { x: el.x + SECTION_TITLE.pad + 4, y: el.y + 6, w: Math.max(120, el.w - 28), h: 22 };
+        box = { x: el.x + 7, y: el.y - 21, w: Math.max(120, el.w - 14), h: 22 };
         font = { size: SECTION_TITLE.size, bold: true, align: "left" };
         break;
       case "frame":
@@ -1738,6 +1912,7 @@ export class Editor {
     if (this.cancelInteraction()) return;
     if (this.tool !== "select") return this.setTool("select");
     if (this.scene.selection.size > 0) return this.scene.setSelection([]);
+    if (this.mode === "drawing") return this.exitDrawing();
     if (this.mode !== "diagram") this.setMode("diagram");
   }
 
@@ -1867,7 +2042,7 @@ export class Editor {
         id: "exitMode",
         key: "q",
         modes: ["wireframe", "drawing"],
-        run: () => this.setMode("diagram"),
+        run: () => (this.mode === "drawing" ? this.exitDrawing() : this.setMode("diagram")),
         label: "Exit mode",
       },
       // tools
@@ -2198,3 +2373,10 @@ function connectorMid(c: ConnectorElement): Point {
   return pts[0] ?? { x: 0, y: 0 };
 }
 void connectorLayout;
+
+const padRect = (r: Rect, p: number): Rect => ({ x: r.x - p, y: r.y - p, w: r.w + 2 * p, h: r.h + 2 * p });
+function segBox(a: Point, b: Point): Rect {
+  const x = Math.min(a.x, b.x);
+  const y = Math.min(a.y, b.y);
+  return { x, y, w: Math.max(a.x, b.x) - x, h: Math.max(a.y, b.y) - y };
+}

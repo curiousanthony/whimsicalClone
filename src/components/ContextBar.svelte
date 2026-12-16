@@ -35,7 +35,18 @@
     const grouped = sel.some((e) => e.groupIds.length > 0);
     const locked = sel.every((e) => e.locked);
     // above the selection; below it when there is no room; kept on screen for very tall selections
-    const top = b.y - 70 >= 56 ? b.y - 70 : Math.min(b.y + b.h + 28, editor.viewport.h - 64);
+    // Mind map nodes carry their bar clear of the map, as in Whimsical (below the selected node),
+    const mindOnly = sel.every((e) => e.type === "mindnode");
+    // ...placed under the whole map (or above it when there is no room below).
+    const map = mindOnly ? (editor.mindMapScreenBounds() ?? b) : b;
+    // clear of the whole map, so the bar never covers sibling branches: below it, or above it
+    const top = mindOnly
+      ? map.y + map.h + 28 <= editor.viewport.h - 64
+        ? map.y + map.h + 28
+        : Math.max(56, map.y - 64)
+      : b.y - 70 >= 56
+        ? b.y - 70
+        : Math.min(b.y + b.h + 28, editor.viewport.h - 64);
     const left = Math.max(80, Math.min(editor.viewport.w - 460, b.x + b.w / 2 - 200));
     const types = new Set(sel.map((e) => e.type));
     const only = types.size === 1 ? first.type : null;

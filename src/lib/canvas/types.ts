@@ -131,6 +131,8 @@ export interface MindNodeElement extends ElementBase {
   anchor: Point | null;
   /** Optional icon id (Phase 8 icon picker). */
   icon: string | null;
+  /** Set by layout on a collapsed node: how many nodes are folded inside it (shown in its circle). */
+  hiddenCount?: number;
 }
 
 export const WIRE_KINDS = [
@@ -175,7 +177,17 @@ export interface FrameElement extends ElementBase {
   text: string;
 }
 
+/** Freehand stroke. Points are [x, y, pressure] relative to x/y; resizing scales them. */
+export interface StrokeElement extends ElementBase {
+  type: "stroke";
+  pen: "marker" | "highlighter";
+  /** Stroke width in world px at creation. */
+  size: number;
+  pts: [number, number, number][];
+}
+
 export type BoardElement =
+  | StrokeElement
   | ShapeElement
   | TextElement
   | StickyElement

@@ -5,8 +5,11 @@ import { shapePath, textBox, isOpenShape } from "./shapes";
 import { FONT_FAMILY, LINE_HEIGHT, fontCss, wrapText } from "./text";
 import { flatten, midpoint, sidePoint } from "./connectors";
 import type { Guide } from "./snapping";
+import { MIND_PAD, MIND_STUB } from "./mindmap";
+import { drawStroke } from "./strokes";
 import { FRAME_TITLE, drawFrame, drawWire } from "./wireframe";
 import type {
+  StrokeElement,
   Arrowhead,
   BoardElement,
   ConnectorElement,
@@ -29,9 +32,9 @@ import type {
 export const COLORS = {
   canvas: "#f0f4f7",
   dot: "#c3cdd7",
-  accent: "#7b4fe0",
-  accentFill: "rgba(123, 79, 224, 0.08)",
-  handleStroke: "#7b4fe0",
+  accent: "#3b82f6",
+  accentFill: "rgba(59, 130, 246, 0.08)",
+  handleStroke: "#3b82f6",
   guide: "#e5484d",
   ink: "#293845",
 };
@@ -52,11 +55,17 @@ export interface RenderState {
   hoverId?: ElementId | null;
   marquee?: Rect | null;
   showHandles?: boolean;
+  /** "240 x 240" badge under the selection while resizing. */
+  sizeLabel?: string | null;
   showGrid?: boolean;
   background?: string | null;
   /** Element whose text is being edited in the HTML overlay (its text is not painted). */
   editingId?: ElementId | null;
   guides?: Guide[];
+  /** Stroke being drawn right now. */
+  liveStroke?: StrokeElement | null;
+  /** Eraser position (screen) while the eraser is the drawing tool. */
+  eraser?: { x: number; y: number; r: number } | null;
   /** Element highlighted as the drop target of a connector end. */
   targetId?: ElementId | null;
   /** Element showing its four connection dots. */
@@ -108,11 +117,11 @@ export function renderScene(ctx: CanvasRenderingContext2D, s: RenderState): Rend
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   if (s.targetId) {
     const el = s.elements[s.targetId];
-    if (el) outline(ctx, c, el, COLORS.accent, 2);
+    if (el) mindOrOutline(ctx, c, el, COLORS.accent, 2);
   }
   if (s.hoverId && !s.selection?.has(s.hoverId)) {
     const el = s.elements[s.hoverId];
-    if (el) outline(ctx, c, el, COLORS.accent, 1.5);
+    if (el) mindOrOutline(ctx, c, el, COLORS.accent, 1.5);
   }
   const sel = s.selection
     ? [...s.selection].map((id) => s.elements[id]).filter((e): e is BoardElement => !!e)
@@ -134,14 +143,66 @@ export function renderScene(ctx: CanvasRenderingContext2D, s: RenderState): Rend
     }
     const b = { x: minX, y: minY, w: maxX - minX, h: maxY - minY };
     const onlyConnectors = sel.every((e) => e.type === "connector");
-    if (!onlyConnectors) {
+    const onlyMind = sel.every((e) => e.type === "mindnode");
+    if (onlyMind) {
+      for (const el of sel) mindOrOutline(ctx, c, el, COLORS.accent, 2, true);
+    } else if (!onlyConnectors) {
       strokeScreenRect(ctx, b, COLORS.accent, 1.5);
       if (s.showHandles !== false && !sel.some((e) => e.locked || e.type === "mindnode")) drawHandles(ctx, b);
+      if (s.sizeLabel && !onlyConnectors) {
+        const label = s.sizeLabel;
+        ctx.font = "500 11px " + FONT_FAMILY;
+        const tw = ctx.measureText(label).width;
+        const lw = tw + 12,
+          lh = 18;
+        const lx = b.x + b.w / 2 - lw / 2,
+          ly = b.y + b.h + 8;
+        ctx.beginPath();
+        ctx.roundRect(lx, ly, lw, lh, 4);
+        ctx.fillStyle = COLORS.accent;
+        ctx.fill();
+        ctx.fillStyle = "#ffffff";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(label, lx + lw / 2, ly + lh / 2 + 0.5);
+      }
     }
+  }
+  // a selected section's title tab gets the blue selection outline too (Whimsical 10a-section-selected)
+  if (sel.length === 1 && sel[0]!.type === "section") {
+    const el = sel[0] as SectionElement;
+    const r = worldRectToScreen(c, el);
+    ctx.save();
+    ctx.font = "600 " + SECTION_TITLE.size + "px " + FONT_FAMILY;
+    const tw = Math.min(ctx.measureText(el.text || "Section").width, Math.max(20, el.w - 24));
+    const tabW = tw + 14;
+    const tabH = 22;
+    ctx.beginPath();
+    ctx.roundRect(Math.round(r.x) + 0.5, Math.round(r.y - tabH + 1) + 0.5, tabW, tabH, [4, 4, 0, 0]);
+    ctx.strokeStyle = COLORS.accent;
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.fillStyle = el.style.fill;
+    ctx.fillRect(r.x + 1.5, r.y - 1.5, tabW - 2, 3);
+    ctx.restore();
   }
   if (s.dotsFor) {
     const el = s.elements[s.dotsFor];
     if (el) drawDots(ctx, c, el, s.hoverDot ?? null, s.usedSides);
+  }
+  if (s.liveStroke) {
+    ctx.setTransform(dpr * c.zoom, 0, 0, dpr * c.zoom, dpr * c.ox, dpr * c.oy);
+    drawStroke(ctx, s.liveStroke);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  if (s.eraser) {
+    ctx.beginPath();
+    ctx.arc(s.eraser.x, s.eraser.y, s.eraser.r, 0, Math.PI * 2);
+    ctx.fillStyle = "rgba(255,255,255,0.6)";
+    ctx.fill();
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = "#8a99a8";
+    ctx.stroke();
   }
   if (s.guides?.length) drawGuides(ctx, c, s.guides);
   if (s.marquee) {
@@ -204,6 +265,9 @@ export function drawElement(ctx: CanvasRenderingContext2D, el: BoardElement, zoo
       break;
     case "frame":
       drawFrame(ctx, el, zoom, editing);
+      break;
+    case "stroke":
+      drawStroke(ctx, el);
       break;
   }
   ctx.globalAlpha = 1;
@@ -277,91 +341,139 @@ export function tint(hex: string, alpha: number): string {
   return `rgba(${n >> 16}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`;
 }
 
-/**
- * Mind map node: the root is a white card; main branches are tinted chips in their branch colour;
- * deeper nodes are white chips with a thin coloured border. Branch lines are smooth curves.
- */
+/** Hover/selection for a mind map node: a thin blue box hugging the label (Whimsical 06). */
+function mindOrOutline(
+  ctx: CanvasRenderingContext2D,
+  c: Camera,
+  el: BoardElement,
+  color: string,
+  width: number,
+  selected = false,
+) {
+  if (el.type !== "mindnode") return outline(ctx, c, el, color, width);
+  const r = worldRectToScreen(c, el);
+  const x = Math.round(r.x) + 0.5,
+    y = Math.round(r.y) + 0.5,
+    w = Math.round(r.w),
+    h = Math.round(r.h);
+  ctx.beginPath();
+  ctx.rect(x, y, w, h);
+  ctx.strokeStyle = color;
+  ctx.globalAlpha = selected ? 1 : 0.55;
+  ctx.lineWidth = selected ? 1.5 : 1;
+  ctx.stroke();
+  ctx.globalAlpha = 1;
+  if (!selected) return;
+  // the small dot on the side children grow to (Tab adds one there)
+  ctx.beginPath();
+  ctx.arc(x + w + 10, y + h / 2, 3.5, 0, Math.PI * 2);
+  ctx.fillStyle = color;
+  ctx.fill();
+  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = "#ffffff";
+  ctx.stroke();
+}
+
 function drawMindNode(ctx: CanvasRenderingContext2D, el: MindNodeElement, zoom: number, editing: boolean) {
   const root = !el.parentId;
-  const level1 = !!el.anchor && el.font.bold && !root;
+  const mid = el.y + el.h / 2;
   if (el.anchor) {
+    // Whimsical: a short stub after the parent's label, then a smooth S-curve that arrives just
+    // before this node's label, at text mid-height. Nodes themselves have no border.
     const a = el.anchor;
-    const b = { x: el.x, y: el.y + el.h / 2 };
-    const k = Math.max(16, (b.x - a.x) * 0.5);
+    const fromRoot = el.parentId === el.rootId;
+    const stub = fromRoot ? 0 : MIND_STUB;
+    const s = { x: a.x + stub, y: a.y };
+    const b = { x: el.x, y: mid };
+    const k = Math.max(10, (b.x - s.x) * 0.55);
     ctx.beginPath();
     ctx.moveTo(a.x, a.y);
-    ctx.bezierCurveTo(a.x + k, a.y, b.x - k, b.y, b.x, b.y);
+    if (stub) ctx.lineTo(s.x, s.y);
+    ctx.bezierCurveTo(s.x + k, s.y, b.x - k, b.y, b.x, b.y);
     ctx.strokeStyle = el.colour;
-    ctx.lineWidth = level1 ? 2.5 : 1.75;
+    ctx.lineWidth = fromRoot ? 3 : 2.5;
     ctx.lineCap = "round";
+    ctx.lineJoin = "round";
     ctx.stroke();
   }
-  ctx.beginPath();
-  ctx.roundRect(el.x, el.y, el.w, el.h, root ? 12 : 8);
-  ctx.fillStyle = root ? "#ffffff" : level1 ? mix(el.colour, 0.14) : "#ffffff";
-  ctx.fill();
-  ctx.lineWidth = root ? 2 : level1 ? 1.5 : 1.25;
-  ctx.strokeStyle = root ? COLORS.ink : level1 ? el.colour : tint(el.colour, 0.55);
-  ctx.stroke();
+  if (root) {
+    ctx.save();
+    ctx.shadowColor = "rgba(24, 36, 48, 0.08)";
+    ctx.shadowBlur = 6;
+    ctx.shadowOffsetY = 1;
+    ctx.beginPath();
+    ctx.roundRect(el.x, el.y, el.w, el.h, 6);
+    ctx.fillStyle = "#ffffff";
+    ctx.fill();
+    ctx.restore();
+  }
   if (!editing && el.text) {
-    const pad = root ? 18 : 12;
+    const pad = root ? MIND_PAD.root.x : MIND_PAD.node.x;
     drawTextIn(
       ctx,
       el.text,
       { x: el.x + pad, y: el.y, w: el.w - pad * 2 + 1, h: el.h },
-      el.font,
+      { ...el.font, align: root ? "center" : "left" },
       COLORS.ink,
       zoom,
       "middle",
     );
   }
   if (el.collapsed) {
-    const cx = el.x + el.w + 12;
-    const cy = el.y + el.h / 2;
+    // a short coloured stub and a filled circle with the number of folded nodes
+    const r = 8;
+    const cx = el.x + el.w + MIND_STUB + r;
     ctx.beginPath();
-    ctx.moveTo(el.x + el.w, cy);
-    ctx.lineTo(cx - 8, cy);
+    ctx.moveTo(el.x + el.w, mid);
+    ctx.lineTo(cx - r, mid);
     ctx.strokeStyle = el.colour;
-    ctx.lineWidth = 1.5;
+    ctx.lineWidth = 2.5;
+    ctx.lineCap = "round";
     ctx.stroke();
     ctx.beginPath();
-    ctx.arc(cx, cy, 8, 0, Math.PI * 2);
+    ctx.arc(cx, mid, r, 0, Math.PI * 2);
     ctx.fillStyle = el.colour;
     ctx.fill();
     ctx.fillStyle = "#ffffff";
-    ctx.font = `600 10px ${FONT_FAMILY}`;
+    ctx.font = "600 10px " + FONT_FAMILY;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText("+", cx, cy + 0.5);
+    const n = el.hiddenCount ?? 0;
+    ctx.fillText(n > 99 ? "99+" : String(Math.max(1, n)), cx, mid + 0.5);
   }
-}
-
-/** Opaque light version of a colour over white (so branch lines don't show through). */
-function mix(hex: string, alpha: number): string {
-  const n = parseInt(hex.slice(1), 16);
-  const m = (c: number) => Math.round(255 - (255 - c) * alpha);
-  return `rgb(${m(n >> 16)}, ${m((n >> 8) & 255)}, ${m(n & 255)})`;
 }
 
 export const SECTION_TITLE = { size: 13, pad: 10, height: 30 };
 
 function drawSection(ctx: CanvasRenderingContext2D, el: SectionElement, zoom: number, editing: boolean) {
   ctx.beginPath();
-  ctx.roundRect(el.x, el.y, el.w, el.h, 10);
+  ctx.roundRect(el.x, el.y, el.w, el.h, 4);
   ctx.fillStyle = el.style.fill;
   ctx.fill();
   strokeWithStyle(ctx, el.style);
-  if (editing || zoom * el.w < 60) return;
-  ctx.fillStyle = "#5f6f7e";
+  if (zoom * el.w < 60) return;
+  // Title tab sitting on the top-left edge, like Whimsical sections.
+  const label = el.text || "Section";
   ctx.font = `600 ${SECTION_TITLE.size}px ${FONT_FAMILY}`;
+  const tw = Math.min(ctx.measureText(label).width, Math.max(20, el.w - 24));
+  const tabW = tw + 14;
+  const tabH = 22;
+  const ty = el.y - tabH + 1;
+  ctx.beginPath();
+  ctx.roundRect(el.x, ty, tabW, tabH, [4, 4, 0, 0]);
+  ctx.fillStyle = el.style.fill;
+  ctx.fill();
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = el.style.stroke && el.style.strokeStyle !== "none" ? el.style.stroke : "#c3cdd7";
+  ctx.stroke();
+  // Hide the seam between tab and body.
+  ctx.fillStyle = el.style.fill;
+  ctx.fillRect(el.x + 1, el.y - 1, tabW - 2, 3);
+  if (editing) return;
+  ctx.fillStyle = "#5f6f7e";
   ctx.textAlign = "left";
   ctx.textBaseline = "middle";
-  ctx.fillText(
-    el.text || "Section",
-    el.x + SECTION_TITLE.pad + 4,
-    el.y + SECTION_TITLE.height / 2 + 2,
-    el.w - 28,
-  );
+  ctx.fillText(label, el.x + 7, ty + tabH / 2 + 1, tabW - 14);
 }
 
 function drawConnector(ctx: CanvasRenderingContext2D, el: ConnectorElement, zoom: number, editing: boolean) {
@@ -529,7 +641,7 @@ function outline(ctx: CanvasRenderingContext2D, c: Camera, el: BoardElement, col
   if (el.type === "connector") {
     const pts = flatten(el).map((p) => worldToScreen(c, p));
     ctx.lineWidth = width + 3;
-    ctx.strokeStyle = "rgba(123, 79, 224, 0.3)";
+    ctx.strokeStyle = "rgba(59, 130, 246, 0.3)";
     ctx.lineJoin = "round";
     ctx.beginPath();
     ctx.moveTo(pts[0]!.x, pts[0]!.y);
