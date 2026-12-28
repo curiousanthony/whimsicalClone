@@ -64,11 +64,14 @@ import {
   makeMindNode,
   MIND_PAD,
   mindIconSpace,
+  mindToggle,
   nodeSize,
   subtree,
 } from "./mindmap";
 import { ICON_DEFAULT } from "./icons";
 import { registerArrangeBindings, type UiRequest } from "./arrange";
+import { PANELS } from "./toolbar";
+import { deleteKeepingConnections, saveAsDefaultStyle, withDefaultStyle } from "./menu";
 import { textHeight, LINE_HEIGHT } from "./text";
 import { textBox } from "./shapes";
 import { DOT_OFFSET, LINK_BADGE_R, SIDES, SECTION_TITLE, dotPositions, isDark, linkBadge } from "./renderer";
@@ -229,6 +232,7 @@ export function cloneElements(els: BoardElement[], dx: number, dy: number): Boar
       id: idMap.get(e.id)!,
       x: e.x + dx,
       y: e.y + dy,
+      thumb: undefined,
       groupIds: e.groupIds.map((g) => {
         if (!groupMap.has(g)) groupMap.set(g, newId("g"));
         return groupMap.get(g)!;
@@ -547,6 +551,7 @@ export class Editor {
     if (m === "drawing" && this.mode !== "drawing") this.modeBeforeDrawing = this.mode;
     this.mode = m;
     this.tool = "select";
+    this.panel = null;
     this.eraserAt = null;
     if (m === "drawing") this.scene.setSelection([]);
     this.notify();
@@ -555,8 +560,24 @@ export class Editor {
   exitDrawing() {
     this.setMode(this.modeBeforeDrawing === "drawing" ? "diagram" : this.modeBeforeDrawing);
   }
+  /**
+   * Tool panel shown in place of the toolbar (Shapes, Components, Frames, Icons, All tools), as in
+   * Whimsical. It stays open while one of its items is armed, so the picked item stays highlighted.
+   */
+  panel: string | null = null;
+  /** The panel to show: the one opened, while its own tool or one of its items is armed. */
+  get openPanel(): string | null {
+    const p = this.panel;
+    return p && (this.tool === p || this.panelHas(p, this.tool)) ? p : null;
+  }
+  private panelHas(panel: string, t: string): boolean {
+    if (panel === "icons") return t.startsWith("icon:");
+    return !!PANELS[panel]?.items.some((i) => i.tool === t);
+  }
   setTool(t: Tool) {
     this.stopEditing();
+    if (PANELS[t]) this.panel = t;
+    else if (!(this.panel && this.panelHas(this.panel, t))) this.panel = null;
     this.tool = t;
     if (t !== "icons") this.iconTarget = null;
     this.dotsFor = null;
@@ -746,9 +767,16 @@ export class Editor {
       this.interaction = { kind: "connect", startScreen: screen, tx: null, id: null, from, dot: null };
       return this.notify();
     }
-    // a click on the canvas while the Icons panel is open closes it and acts as a normal click
-    if (this.tool === "icons") this.setTool("select");
+    // a click on the canvas while a tool panel is open with nothing armed closes it and acts as a normal click
+    if (PANELS[this.tool]) this.setTool("select");
     if (this.tool !== "select") return;
+
+    // the circle after a mind map label: a count on a folded branch, a ring on an open one (hover)
+    const toggle = this.mindToggleAt(world);
+    if (toggle) {
+      this.mindToggleCollapse(toggle);
+      return this.notify();
+    }
 
     const end = this.endpointAt(screen);
     if (end) {
@@ -862,6 +890,8 @@ export class Editor {
     const i = this.interaction;
     switch (i.kind) {
       case "idle": {
+        this.pointerScreen = screen;
+        this.lastPointer = p;
         const handle = this.tool === "select" ? this.handleAt(screen) : null;
         const inkTool = this.mode === "drawing" && this.draw.tool !== "lasso";
         const dotsFor = handle || inkTool ? null : this.dotsTarget(screen, world);
@@ -869,7 +899,7 @@ export class Editor {
         const hoverDot = dotsFor ? this.dotAt(screen) : null;
         const hover =
           this.tool === "select" && !inkTool && !handle && !hoverDot
-            ? (this.hitTest(world)?.id ?? null)
+            ? (this.hitTest(world)?.id ?? this.mindToggleAt(world))
             : null;
         if (
           hover !== this.hoverId ||
@@ -1004,12 +1034,7 @@ export class Editor {
         let id = i.id;
         if (!i.tx) {
           // plain click: drop a default-size element; text starts where you clicked
-          const size = defaultSizeFor(i.tool);
-          const c = i.start;
-          const x = i.tool === "text" ? this.snapValue(c.x) : this.snapValue(c.x - size.w / 2);
-          const y = i.tool === "text" ? this.snapValue(c.y - 12) : this.snapValue(c.y - size.h / 2);
-          let placed = i.tool === "text" ? { x, y, ...size } : this.alignToNeighbours({ x, y, ...size });
-          if (i.tool === "wire:line") placed = this.placeLine(c, p);
+          const placed = this.placementRect(i.tool, i.start, p);
           const el = this.dress(makeForTool(i.tool, placed, this.icon));
           id = el.id;
           this.scene.transact(
@@ -1021,8 +1046,16 @@ export class Editor {
             [el.id],
           );
         } else i.tx.commit(i.id ? [i.id] : []);
-        if (id && (i.tool === "text" || i.tool === "sticky" || i.tool === "mindmap")) editAfter = id;
+        // diagram shapes, stickies, text and mind maps go straight into typing, as in Whimsical
+        // (wireframe rectangles and circles don't: they are layout boxes)
+        const typeInto =
+          i.tool === "text" ||
+          i.tool === "sticky" ||
+          i.tool === "mindmap" ||
+          (isShapeTool(i.tool) && this.mode === "diagram");
+        if (id && typeInto) editAfter = id;
         this.tool = "select";
+        this.panel = null;
         break;
       }
       case "connect": {
@@ -1095,6 +1128,8 @@ export class Editor {
 
   /** Mode-specific styling for a new element: wireframe rectangles and circles are greyscale; annotations number themselves. */
   private dress(el: BoardElement): BoardElement {
+    // right-click ▸ Save as default style (wireframe boxes keep their greyscale look)
+    if (!(el.type === "shape" && this.mode === "wireframe")) el = withDefaultStyle(el);
     if (el.type === "shape" && this.mode === "wireframe")
       return { ...el, radius: 4, style: { ...el.style, fill: "#ffffff", stroke: WF.line, strokeWidth: 1.5 } };
     if (el.type === "wire" && el.kind === "annotation") {
@@ -1102,6 +1137,44 @@ export class Editor {
       return { ...el, text: String(n + 1) };
     }
     return el;
+  }
+
+  /** Where a click with `tool` at world point `c` puts the new element (also the cursor preview). */
+  private placementRect(tool: string, c: Point, p: PointerInput): Rect {
+    if (tool === "wire:line") return this.placeLine(c, p);
+    const size = defaultSizeFor(tool);
+    const x = tool === "text" ? this.snapValue(c.x) : this.snapValue(c.x - size.w / 2);
+    const y = tool === "text" ? this.snapValue(c.y - 12) : this.snapValue(c.y - size.h / 2);
+    return tool === "text" ? { x, y, ...size } : this.alignToNeighbours({ x, y, ...size });
+  }
+
+  /** Pointer over the canvas while idle (screen), for the placement preview; null when it left. */
+  pointerScreen: Point | null = null;
+  private lastPointer: PointerInput | null = null;
+  pointerLeave() {
+    if (!this.pointerScreen) return;
+    this.pointerScreen = null;
+    this.notify();
+  }
+  /**
+   * What a click would place with the armed tool, drawn translucent under the cursor until the
+   * click (Whimsical previews shapes, components, frames and icons this way). Text, sections and
+   * mind maps show only the cursor, as there.
+   */
+  placementGhost(): BoardElement | null {
+    const at = this.pointerScreen;
+    if (!at || this.interaction.kind !== "idle" || this.mode === "drawing" || this.spaceHeld) return null;
+    const t = this.tool;
+    if (!CREATE_TOOLS.has(t) || t === "text" || t === "section" || t === "mindmap") return null;
+    const p = this.lastPointer ?? {
+      ...at,
+      button: 0,
+      shiftKey: false,
+      altKey: false,
+      metaKey: false,
+      ctrlKey: false,
+    };
+    return this.dress(makeForTool(t, this.placementRect(t, this.toWorld(at), p), this.icon));
   }
 
   /** Click-placed line: horizontal, ⇧ vertical, ⌘ spans the frame (or section) it was clicked in. */
@@ -1327,7 +1400,7 @@ export class Editor {
     if (!i.tx) {
       if (Math.hypot(screen.x - i.startScreen.x, screen.y - i.startScreen.y) < DRAG_THRESHOLD) return;
       i.tx = this.scene.begin("Add connector");
-      const c = makeConnector({ ...i.from }, freeEnd(world.x, world.y));
+      const c = withDefaultStyle(makeConnector({ ...i.from }, freeEnd(world.x, world.y)));
       i.tx.add(c);
       i.id = c.id;
     }
@@ -1439,9 +1512,11 @@ export class Editor {
         tx.add(el);
         if (!sticky)
           tx.add(
-            makeConnector(
-              { id: src.id, side, x: src.x, y: src.y },
-              { id: el.id, side: opposite, x: el.x, y: el.y },
+            withDefaultStyle(
+              makeConnector(
+                { id: src.id, side, x: src.x, y: src.y },
+                { id: el.id, side: opposite, x: el.x, y: el.y },
+              ),
             ),
           );
       },
@@ -1456,6 +1531,25 @@ export class Editor {
     const d = this.scene.data;
     for (const [id, p] of changedOnly(d.elements, layoutMindMap(d.elements, d.order, rootId)))
       tx.update(id, p);
+  }
+
+  /**
+   * Mind map node whose fold circle is under `world`: the count circle of a collapsed node, or the
+   * ring an open node with children shows while hovered or selected (Whimsical, 06b reference).
+   */
+  mindToggleAt(world: Point): ElementId | null {
+    const d = this.scene.data;
+    const tol = 3 / this.camera.zoom;
+    for (let i = d.order.length - 1; i >= 0; i--) {
+      const el = d.elements[d.order[i]!]!;
+      if (el.type !== "mindnode" || el.hidden) continue;
+      const t = mindToggle(el);
+      if (Math.hypot(world.x - t.x, world.y - t.y) > t.r + tol) continue;
+      if (el.collapsed) return el.id;
+      const active = this.hoverId === el.id || this.scene.selection.has(el.id);
+      if (active && childrenOf(d.elements, d.order, el.id).length > 0) return el.id;
+    }
+    return null;
   }
 
   private selectedMind(): MindNodeElement | null {
@@ -1710,6 +1804,7 @@ export class Editor {
     if (target && target.type === "mindnode") {
       this.iconTarget = null;
       this.tool = "select";
+      this.panel = null;
       this.scene.transact(
         "Add icon",
         (tx) => {
@@ -1919,6 +2014,11 @@ export class Editor {
     return true;
   }
 
+  /** Elements on the in-app clipboard (Paste as… falls back to their text). */
+  copiedElements(): BoardElement[] {
+    return clipboard?.elements ?? [];
+  }
+
   undo() {
     this.cancelInteraction();
     this.scene.undo();
@@ -2099,6 +2199,34 @@ export class Editor {
       { id: "selectAll", key: "a", mod: true, run: () => this.selectAll(), label: "Select all" },
       { id: "delete", key: "Backspace", run: () => this.deleteSelection(), label: "Delete" },
       { id: "delete2", key: "Delete", run: () => this.deleteSelection(), label: "Delete" },
+      {
+        id: "deleteKeep",
+        key: "Backspace",
+        mod: true,
+        when: has,
+        run: () => void deleteKeepingConnections(this),
+        label: "Delete keeping connections",
+      },
+      {
+        id: "defaultStyle",
+        key: "d",
+        mod: true,
+        shift: true,
+        when: has,
+        run: () => {
+          if (saveAsDefaultStyle(this)) this.onUi?.("saved-default");
+        },
+        label: "Save as default style",
+      },
+      {
+        id: "copyPng",
+        key: "c",
+        mod: true,
+        shift: true,
+        when: has,
+        run: () => this.onUi?.("copy-png"),
+        label: "Copy as PNG",
+      },
       { id: "escape", key: "Escape", run: () => this.escape(), label: "Deselect / exit mode" },
       // arrangement
       { id: "group", key: "g", mod: true, run: () => this.group(), label: "Group" },

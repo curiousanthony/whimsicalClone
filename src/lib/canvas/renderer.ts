@@ -5,11 +5,10 @@ import { shapePath, textBox, isOpenShape } from "./shapes";
 import { FONT_FAMILY, LINE_HEIGHT, fontCss, wrapText } from "./text";
 import { flatten, midpoint, sidePoint } from "./connectors";
 import type { Guide } from "./snapping";
-import { MIND_PAD, MIND_STUB, mindIconSpace } from "./mindmap";
+import { MIND_PAD, MIND_STUB, mindIconSpace, mindToggle } from "./mindmap";
 import { drawIcon } from "./icons";
 import { drawStroke } from "./strokes";
 import { FRAME_TITLE, drawFrame, drawWire } from "./wireframe";
-import type { IconVariant } from "./types";
 import type {
   StrokeElement,
   Arrowhead,
@@ -66,8 +65,8 @@ export interface RenderState {
   guides?: Guide[];
   /** Stroke being drawn right now. */
   liveStroke?: StrokeElement | null;
-  /** Icon picked in the Icons panel, following the cursor (screen centre and size) until placed. */
-  ghost?: { name: string; variant: IconVariant; colour: string; x: number; y: number; size: number } | null;
+  /** Element the armed tool would place, following the cursor until the click (drawn translucent). */
+  ghost?: BoardElement | null;
   /** Eraser position (screen) while the eraser is the drawing tool. */
   eraser?: { x: number; y: number; r: number } | null;
   /** Element highlighted as the drop target of a connector end. */
@@ -127,6 +126,22 @@ export function renderScene(ctx: CanvasRenderingContext2D, s: RenderState): Rend
     const el = s.elements[s.hoverId];
     if (el) mindOrOutline(ctx, c, el, COLORS.accent, 1.5);
   }
+  // an open mind map node with children shows its fold ring while hovered or selected
+  for (const id of new Set([s.hoverId, ...(s.selection?.size === 1 ? s.selection : [])])) {
+    const el = id ? s.elements[id] : undefined;
+    if (el?.type !== "mindnode" || el.collapsed || el.hidden) continue;
+    if (!hasKids(s, el.id)) continue;
+    const t = mindToggle(el);
+    const p = worldToScreen(c, t);
+    const r = t.r * c.zoom;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+    ctx.fillStyle = "#ffffff";
+    ctx.fill();
+    ctx.lineWidth = Math.max(1.5, 2.2 * c.zoom);
+    ctx.strokeStyle = el.colour;
+    ctx.stroke();
+  }
   const sel = s.selection
     ? [...s.selection].map((id) => s.elements[id]).filter((e): e is BoardElement => !!e)
     : [];
@@ -149,7 +164,7 @@ export function renderScene(ctx: CanvasRenderingContext2D, s: RenderState): Rend
     const onlyConnectors = sel.every((e) => e.type === "connector");
     const onlyMind = sel.every((e) => e.type === "mindnode");
     if (onlyMind) {
-      for (const el of sel) mindOrOutline(ctx, c, el, COLORS.accent, 2, true);
+      for (const el of sel) mindOrOutline(ctx, c, el, COLORS.accent, 2, true, hasKids(s, el.id));
     } else if (!onlyConnectors) {
       strokeScreenRect(ctx, b, COLORS.accent, 1.5);
       if (s.showHandles !== false && !sel.some((e) => e.locked || e.type === "mindnode")) drawHandles(ctx, b);
@@ -214,18 +229,7 @@ export function renderScene(ctx: CanvasRenderingContext2D, s: RenderState): Rend
     drawStroke(ctx, s.liveStroke);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
-  if (s.ghost) {
-    const g = s.ghost;
-    ctx.globalAlpha = 0.6;
-    drawIcon(
-      ctx,
-      g.name,
-      { x: g.x - g.size / 2, y: g.y - g.size / 2, w: g.size, h: g.size },
-      g.colour,
-      g.variant,
-    );
-    ctx.globalAlpha = 1;
-  }
+  if (s.ghost) drawGhost(ctx, c, dpr, s.ghost);
   if (s.eraser) {
     ctx.beginPath();
     ctx.arc(s.eraser.x, s.eraser.y, s.eraser.r, 0, Math.PI * 2);
@@ -243,6 +247,28 @@ export function renderScene(ctx: CanvasRenderingContext2D, s: RenderState): Rend
     strokeScreenRect(ctx, r, COLORS.accent, 1);
   }
   return { drawn, culled };
+}
+
+const hasKids = (s: RenderState, id: ElementId) =>
+  s.order.some((k) => (s.elements[k] as { parentId?: string | null } | undefined)?.parentId === id);
+
+/** Placement preview: the element at 55 % opacity with a blue outline and Whimsical's "192 x 96" size tag. */
+function drawGhost(ctx: CanvasRenderingContext2D, c: Camera, dpr: number, el: BoardElement) {
+  ctx.save();
+  ctx.setTransform(dpr * c.zoom, 0, 0, dpr * c.zoom, dpr * c.ox, dpr * c.oy);
+  ctx.globalAlpha = 0.55;
+  drawElement(ctx, el, c.zoom);
+  ctx.restore();
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  if (el.type === "icon") return;
+  const r = worldRectToScreen(c, el);
+  strokeScreenRect(ctx, r, COLORS.accent, 1);
+  const label = Math.round(el.w) + " x " + Math.round(el.h);
+  ctx.font = "500 11px " + FONT_FAMILY;
+  ctx.fillStyle = COLORS.accent;
+  ctx.textAlign = "right";
+  ctx.textBaseline = "top";
+  ctx.fillText(label, r.x + r.w, r.y + r.h + 6);
 }
 
 const unionPt = (r: Rect, p: Point): Rect => {
@@ -383,6 +409,8 @@ function mindOrOutline(
   color: string,
   width: number,
   selected = false,
+  /** An open node with children shows its fold ring there instead of the add dot. */
+  ringed = false,
 ) {
   if (el.type !== "mindnode") return outline(ctx, c, el, color, width);
   const r = worldRectToScreen(c, el);
@@ -397,7 +425,7 @@ function mindOrOutline(
   ctx.lineWidth = selected ? 1.5 : 1;
   ctx.stroke();
   ctx.globalAlpha = 1;
-  if (!selected) return;
+  if (!selected || ringed || el.collapsed) return;
   // the small dot on the side children grow to (Tab adds one there)
   ctx.beginPath();
   ctx.arc(x + w + 10, y + h / 2, 3.5, 0, Math.PI * 2);

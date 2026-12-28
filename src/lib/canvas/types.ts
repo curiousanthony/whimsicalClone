@@ -40,6 +40,8 @@ export interface ElementBase {
   style: ElementStyle;
   /** Web link opened from the element's link badge (Phase 9, Link tool K). */
   link?: string;
+  /** Part of the board's custom thumbnail (right-click ▸ Set as board thumbnail). */
+  thumb?: boolean;
 }
 
 export const SHAPE_KINDS = [

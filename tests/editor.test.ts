@@ -49,7 +49,9 @@ describe("Editor: placeholder rectangle lifecycle (acceptance criterion)", () =>
     expect([...e.scene.selection]).toEqual([id]);
     expect(e.tool).toBe("select");
 
-    // deselect then select by click
+    // a new diagram shape opens its text for typing (Whimsical); Esc leaves the text, Esc again deselects
+    expect(e.editingId).toBe(id);
+    e.keyDown(key("Escape"));
     e.keyDown(key("Escape"));
     expect(e.scene.selection.size).toBe(0);
     e.pointerDown(P(150, 150));

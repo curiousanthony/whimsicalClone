@@ -29,10 +29,15 @@ test("X, type cloud, Enter: the icon follows the cursor and a click places it; o
   await page.keyboard.type("cloud");
   await expect(page.getByRole("button", { name: "Cloud", exact: true })).toBeVisible();
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("region", { name: "Icons" })).toBeHidden();
+  // the panel stays in place of the toolbar with the armed icon highlighted until it is placed
+  await expect(page.getByRole("button", { name: "Cloud", exact: true })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
   expect(await page.evaluate(() => window.__wc!.tool)).toBe("icon:cloud");
   await page.mouse.move(600, 400);
   await page.mouse.click(600, 400);
+  await expect(page.getByRole("region", { name: "Icons" })).toBeHidden();
   const list = await icons(page);
   expect(list).toHaveLength(1);
   const world = await page.evaluate(() => {

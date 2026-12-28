@@ -252,7 +252,15 @@ export function tidyUp(editor: Editor, gapX = 72, gapY = 48): number {
 }
 
 /** Requests for board UI the editor cannot show itself (menus, sheets, popovers). */
-export type UiRequest = "commands" | "shortcuts" | "link" | "search";
+export type UiRequest =
+  | "commands"
+  | "shortcuts"
+  | "link"
+  | "search"
+  /** ⌘⇧C: copy the selection as a PNG image (needs the DOM, so the board view does it) */
+  | "copy-png"
+  /** ⌘⇧D done: confirm it with a short notice */
+  | "saved-default";
 
 /** Keyboard shortcuts for the Phase 9 actions. Whimsical documents none of these, so they follow
  * common design-tool conventions and are marked "ours" in the shortcut sheet. */

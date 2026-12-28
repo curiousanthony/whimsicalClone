@@ -20,6 +20,9 @@ test("rectangle: create, select, move, resize, duplicate, copy, paste, delete, u
   await page.mouse.move(460, 400, { steps: 5 });
   await page.mouse.up();
   expect(await count(page)).toBe(1);
+  // a new diagram shape opens its text for typing (Whimsical); Esc leaves the text with the shape selected
+  expect(await page.evaluate(() => window.__wc!.editingId)).not.toBeNull();
+  await page.keyboard.press("Escape");
   await expect(page.getByRole("toolbar", { name: "Selection" })).toBeVisible();
 
   // deselect, select by clicking

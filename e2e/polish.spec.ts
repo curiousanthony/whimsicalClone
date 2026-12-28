@@ -9,6 +9,7 @@ async function newBoard(page: Page) {
 async function addShape(page: Page, x: number, y: number) {
   await page.keyboard.press("r");
   await page.mouse.click(x, y);
+  await page.keyboard.press("Escape"); // leaves the text the new shape opened
   await page.keyboard.press("Escape");
 }
 const shapes = (page: Page) =>
