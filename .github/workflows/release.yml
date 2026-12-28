@@ -1,7 +1,7 @@
 name: Release
 
 # Every push to main publishes a signed macOS build as the latest GitHub Release.
-# The app checks https://github.com/curiousanthony/whimsicalClone/releases/latest/download/latest.json
+# The app checks https://github.com/curiousanthony/whimsy/releases/latest/download/latest.json
 # on startup and offers "Update & restart" when the release version is newer than the installed one.
 #
 # Version: 0.1.<run number of this workflow>, so each main build is strictly newer (semver) than the last.
@@ -82,12 +82,12 @@ jobs:
           set -euo pipefail
           bundle="src-tauri/target/universal-apple-darwin/release/bundle"
           mkdir -p release-assets
-          cp "$bundle/macos/Whimsical Clone.app.tar.gz" release-assets/Whimsical-Clone.app.tar.gz
-          cp "$bundle/macos/Whimsical Clone.app.tar.gz.sig" release-assets/Whimsical-Clone.app.tar.gz.sig
+          cp "$bundle/macos/Whimsy.app.tar.gz" release-assets/Whimsy.app.tar.gz
+          cp "$bundle/macos/Whimsy.app.tar.gz.sig" release-assets/Whimsy.app.tar.gz.sig
           dmg="$(ls "$bundle"/dmg/*.dmg | head -1)"
-          cp "$dmg" "release-assets/Whimsical-Clone-$VERSION.dmg"
-          (cd "$bundle/macos" && ditto -c -k --keepParent "Whimsical Clone.app" "$GITHUB_WORKSPACE/release-assets/Whimsical-Clone-macOS.zip")
-          built="$(defaults read "$bundle/macos/Whimsical Clone.app/Contents/Info" CFBundleShortVersionString)"
+          cp "$dmg" "release-assets/Whimsy-$VERSION.dmg"
+          (cd "$bundle/macos" && ditto -c -k --keepParent "Whimsy.app" "$GITHUB_WORKSPACE/release-assets/Whimsy-macOS.zip")
+          built="$(defaults read "$bundle/macos/Whimsy.app/Contents/Info" CFBundleShortVersionString)"
           if [ "$built" != "$VERSION" ]; then
             echo "::error::Built app version is $built, expected $VERSION"
             exit 1
@@ -106,8 +106,8 @@ jobs:
             --arg version "$VERSION" \
             --arg notes "$notes" \
             --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-            --arg sig "$(cat release-assets/Whimsical-Clone.app.tar.gz.sig)" \
-            --arg url "$base/Whimsical-Clone.app.tar.gz" \
+            --arg sig "$(cat release-assets/Whimsy.app.tar.gz.sig)" \
+            --arg url "$base/Whimsy.app.tar.gz" \
             '{
               version: $version,
               notes: $notes,
@@ -128,10 +128,10 @@ jobs:
         run: |
           set -euo pipefail
           assets=(
-            release-assets/Whimsical-Clone.app.tar.gz
-            release-assets/Whimsical-Clone.app.tar.gz.sig
-            "release-assets/Whimsical-Clone-$VERSION.dmg"
-            release-assets/Whimsical-Clone-macOS.zip
+            release-assets/Whimsy.app.tar.gz
+            release-assets/Whimsy.app.tar.gz.sig
+            "release-assets/Whimsy-$VERSION.dmg"
+            release-assets/Whimsy-macOS.zip
             release-assets/latest.json
           )
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
@@ -139,6 +139,6 @@ jobs:
             gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --latest --notes-file release-assets/notes.txt
           else
             gh release create "$TAG" "${assets[@]}" --repo "$GITHUB_REPOSITORY" \
-              --target "$GITHUB_SHA" --title "Whimsical Clone $VERSION" \
+              --target "$GITHUB_SHA" --title "Whimsy $VERSION" \
               --notes-file release-assets/notes.txt --latest
           fi
