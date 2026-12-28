@@ -8,7 +8,7 @@ import type { Guide } from "./snapping";
 import { MIND_PAD, MIND_STUB, mindIconSpace, mindToggle } from "./mindmap";
 import { drawIcon } from "./icons";
 import { drawStroke } from "./strokes";
-import { FRAME_TITLE, drawFrame, drawWire } from "./wireframe";
+import { FRAME_TITLE, drawFrame, drawWire, wireVisualRect } from "./wireframe";
 import type {
   StrokeElement,
   Arrowhead,
@@ -109,7 +109,9 @@ export function renderScene(ctx: CanvasRenderingContext2D, s: RenderState): Rend
         ? unionPt(el, el.anchor)
         : el.type === "frame"
           ? unionPt(el, { x: el.x, y: el.y - FRAME_TITLE.height })
-          : el;
+          : el.type === "wire"
+            ? wireVisualRect(el)
+            : el;
     if (!rectsIntersect(view, pad(reach, 8))) {
       culled++;
       continue;

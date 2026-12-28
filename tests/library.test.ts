@@ -6,7 +6,7 @@ import {
   parseBoard,
   serializeBoard,
   sceneFromFile,
-  contentHash,
+  thumbnailHash,
   BoardFormatError,
 } from "../src/lib/storage/format";
 import { Scene } from "../src/lib/canvas/scene";
@@ -225,7 +225,7 @@ describe("board session (autosave + thumbnails)", () => {
       expect(parseBoard(fs.files.get(b.path)!).elements).toHaveLength(1);
       await vi.advanceTimersByTimeAsync(1100);
       expect(render).toHaveBeenCalledTimes(1);
-      expect(lib.get(b.id)!.thumbHash).toBe(contentHash(scene.data));
+      expect(lib.get(b.id)!.thumbHash).toBe(thumbnailHash(scene.data));
       // a selection-only change: no save, no thumbnail
       scene.setSelection(scene.data.order);
       await vi.advanceTimersByTimeAsync(2000);

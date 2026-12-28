@@ -7,6 +7,7 @@ import {
   activeTabOf,
   addTabPatch,
   avatarShapeOf,
+  buttonIconPatch,
   avatarSizePatch,
   buttonSizePatch,
   buttonVariant,
@@ -19,6 +20,7 @@ import {
   tableColsPatch,
   tableRowsPatch,
   wireSizeOf,
+  wireVisualRect,
   wireStateOf,
 } from "../src/lib/canvas/wireframe";
 import { parseBoard, sceneFromFile, serializeBoard } from "../src/lib/storage/format";
@@ -184,5 +186,39 @@ describe("wireframe component props (Whimsical parity)", () => {
     expect(rInp.state).toBe("error");
     expect(rInp.icon).toBe("mail");
     expect(rDd.open).toBe(true);
+  });
+
+  it("falls back to the medium preset when a saved size is not S, M or L", () => {
+    const btn = makeWire("button", { x: 0, y: 0, w: 88, h: 40 });
+    expect(wireSizeOf({ ...btn, size: "xl" as WireElement["size"] })).toBe("m");
+    expect(avatarShapeOf({ ...btn, avatarShape: "hex" as WireElement["avatarShape"] })).toBe("circle");
+  });
+
+  it("keeps the highlighted tab when adding a tab after an out-of-range activeTab", () => {
+    const tabs = makeWire("tabs", { x: 0, y: 0, w: 336, h: 40 }, { text: "One, Two, Three", activeTab: 8 });
+    expect(activeTabOf(tabs)).toBe(2);
+    const patch = addTabPatch(tabs);
+    const next = { ...tabs, ...patch };
+    expect(tabNamesOf(next)).toHaveLength(4);
+    expect(activeTabOf(next)).toBe(2);
+  });
+
+  it("grows a long button label enough for a newly added icon", () => {
+    const btn = makeWire("button", { x: 0, y: 0, w: 150, h: 40 }, { text: "Continue to checkout" });
+    const patch = buttonIconPatch(btn, "arrow-right");
+    expect(patch.icon).toBe("arrow-right");
+    expect(patch.w).toBeGreaterThan(btn.w);
+    const wide = { ...btn, w: 400 };
+    expect(buttonIconPatch(wide, "arrow-right").w).toBe(400);
+    expect(buttonIconPatch(btn, undefined)).toEqual({ icon: undefined });
+  });
+
+  it("includes an open dropdown menu in the painted bounds", () => {
+    const dd = makeWire("dropdown", { x: 10, y: 20, w: 200, h: 40 });
+    expect(wireVisualRect(dd).h).toBe(40);
+    const open = { ...dd, open: true };
+    // 4 px gap + 3 default options × 30 px + 8 px menu padding
+    expect(wireVisualRect(open)).toEqual({ x: 10, y: 20, w: 200, h: 40 + 4 + 3 * 30 + 8 });
+    expect(wireVisualRect({ ...open, disabled: true }).h).toBe(40);
   });
 });

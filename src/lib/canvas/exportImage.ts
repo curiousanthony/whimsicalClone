@@ -3,9 +3,11 @@
  * the canvas renderer at 2× and puts it on the system clipboard, as Whimsical's right-click does.
  */
 import { fitRect } from "./camera";
+import { unionRects } from "./geometry";
 import { COLORS, renderScene } from "./renderer";
 import type { Scene } from "./scene";
 import type { BoardElement, ElementId } from "./types";
+import { wireVisualRect } from "./wireframe";
 
 const SCALE = 2;
 const PAD = 16;
@@ -34,7 +36,7 @@ export async function renderPng(
   background: boolean,
 ): Promise<Blob> {
   const order = imageElements(scene, ids);
-  const b = scene.bounds(order);
+  const b = unionRects(order.map((id) => wireVisualRect(scene.data.elements[id]!)));
   if (!b) throw new Error("Nothing to copy");
   const scale = Math.min(SCALE, MAX_SIDE / (b.w + PAD * 2), MAX_SIDE / (b.h + PAD * 2));
   const w = Math.ceil((b.w + PAD * 2) * scale);

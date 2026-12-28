@@ -104,6 +104,18 @@ export function searchTextOf(scene: SceneData): string {
 }
 
 /** FNV-1a 32-bit hash of the content, used to detect "content changed" for thumbnails. */
+/**
+ * Bump when the renderer starts drawing content that an older build omitted (for example the
+ * mobile and vertical tabs). Stored thumbnail hashes from the older renderer then no longer match,
+ * so the preview is regenerated even if the board content itself did not change.
+ */
+export const THUMBNAIL_RENDER_REV = 2;
+
+/** Hash stored with a library thumbnail: content plus the renderer revision that drew it. */
+export function thumbnailHash(scene: SceneData): string {
+  return `${THUMBNAIL_RENDER_REV}:${contentHash(scene)}`;
+}
+
 export function contentHash(scene: SceneData): string {
   const s = JSON.stringify(scene.order.map((id) => scene.elements[id]));
   let h = 0x811c9dc5;

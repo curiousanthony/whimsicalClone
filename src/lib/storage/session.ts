@@ -1,5 +1,5 @@
 import type { Scene } from "../canvas/scene";
-import { contentHash } from "./format";
+import { thumbnailHash } from "./format";
 import { SaveError, type Library } from "./library";
 
 export type SaveState = "saved" | "saving" | "pending" | "offline" | "error";
@@ -123,7 +123,7 @@ export class BoardSession {
     if (this.thumbTimer) clearTimeout(this.thumbTimer);
     this.thumbTimer = null;
     if (!this.opts.render) return false;
-    const hash = contentHash(this.scene.data);
+    const hash = thumbnailHash(this.scene.data);
     if (!this.library.needsThumbnail(this.boardId, hash)) return false;
     const png = await this.opts.render(this.scene);
     await this.library.setThumbnail(this.boardId, png, hash);

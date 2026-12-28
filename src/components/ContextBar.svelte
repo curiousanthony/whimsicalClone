@@ -42,6 +42,7 @@
     addTabPatch,
     avatarShapeOf,
     avatarSizePatch,
+    buttonIconPatch,
     buttonSizePatch,
     buttonVariant,
     isWireDisabled,
@@ -635,10 +636,7 @@
                   title={name}
                   aria-label="Icon {name}"
                   onclick={() => {
-                    editor.updateSelected("Button icon", () => ({
-                      icon: name,
-                      w: Math.max(wire.w, 108),
-                    }));
+                    editor.updateSelected("Button icon", () => buttonIconPatch(wire, name));
                     wireIconOpen = false;
                   }}
                 >
@@ -1333,7 +1331,9 @@
             (sub = null),
             (paletteOpen = false),
             (shapeOpen = false),
-            (arrowMenu = null)
+            (arrowMenu = null),
+            (wireIconOpen = false),
+            (wireStateOpen = false)
           )}
         >
           <svg

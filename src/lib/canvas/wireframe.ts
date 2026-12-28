@@ -8,6 +8,7 @@ import { newId } from "./ids";
 import { defaultStyle } from "./style";
 import { FONT_FAMILY, LINE_HEIGHT, fontCss, textWidth, wrapText } from "./text";
 import type {
+  BoardElement,
   DeviceKind,
   FrameElement,
   Rect,
@@ -189,11 +190,12 @@ export function isWireDisabled(el: WireElement): boolean {
 }
 
 export function wireSizeOf(el: WireElement): WireSize {
-  return el.size ?? "m";
+  // Unknown presets (hand-edited or future files) fall back to M so drawing never throws.
+  return el.size === "s" || el.size === "l" ? el.size : "m";
 }
 
 export function avatarShapeOf(el: WireElement): WireAvatarShape {
-  return el.avatarShape ?? "circle";
+  return el.avatarShape === "square" ? "square" : "circle";
 }
 
 export const cells = (text: string) =>
@@ -232,6 +234,26 @@ export function buttonSizePatch(el: WireElement, size: WireSize): Partial<WireEl
   };
 }
 
+/** Width a button needs once it shows an icon, without shrinking a wider user-set width. */
+export function buttonIconPatch(el: WireElement, icon: string | undefined): Partial<WireElement> {
+  if (!icon) return { icon: undefined };
+  const needed = Math.ceil(textWidth(el.text || " ", el.font)) + 52;
+  return { icon, w: Math.max(el.w, needed) };
+}
+
+/**
+ * Painted extent of a wireframe component. An open dropdown draws its menu below the control,
+ * so exports, thumbnails and viewport culling must include that menu. Selection and resize keep
+ * using the control rectangle.
+ */
+export function wireVisualRect(el: BoardElement): Rect {
+  if (el.type !== "wire" || el.kind !== "dropdown" || !el.open || el.disabled || el.state === "disabled")
+    return { x: el.x, y: el.y, w: el.w, h: el.h };
+  const opts = cells(el.options || "Option 1, Option 2, Option 3");
+  const menuH = opts.length * 30 + 8;
+  return { x: el.x, y: el.y, w: el.w, h: el.h + 4 + menuH };
+}
+
 export function avatarSizePatch(size: WireSize): Partial<WireElement> {
   const s = WIRE_AVATAR_SIZES[size];
   return { size, w: s, h: s };
@@ -241,7 +263,8 @@ export function addTabPatch(el: WireElement): Partial<WireElement> {
   const names = tabNamesOf(el);
   if (names.length >= 6) return {};
   const nextNames = [...names, `Tab ${names.length + 1}`];
-  const patch: Partial<WireElement> = { text: nextNames.join(", ") };
+  // Keep the tab that is currently highlighted, even when a stored activeTab was past the last label.
+  const patch: Partial<WireElement> = { text: nextNames.join(", "), activeTab: activeTabOf(el) };
   if (el.kind === "tabs-mobile") {
     const icons = names.map((_, i) => tabIconAt(el, i));
     icons.push(DEFAULT_MOBILE_TAB_ICONS[names.length % DEFAULT_MOBILE_TAB_ICONS.length]!);
@@ -767,6 +790,7 @@ export function drawWire(ctx: CanvasRenderingContext2D, el: WireElement, zoom: n
         ctx.fill();
       }
       ctx.restore();
+      ctx.setLineDash([]);
       return;
     }
     case "image": {
@@ -837,7 +861,12 @@ export function drawWire(ctx: CanvasRenderingContext2D, el: WireElement, zoom: n
     case "slider":
     case "progress": {
       const showPct = el.kind === "progress" && !!el.showValue;
-      const barW = showPct ? Math.max(40, w - 42) : w;
+      const pctText = `${Math.round(Math.max(0, Math.min(1, el.value)) * 100)}%`;
+      const pctFont: TextStyle = { size: 12, bold: true, align: "right" };
+      // Keep the percentage inside the element even when the bar is resized very narrow.
+      const pctW = showPct ? Math.min(w, Math.ceil(textWidth(pctText, pctFont)) + 2) : 0;
+      const pctGap = showPct ? Math.min(6, Math.max(0, w - pctW)) : 0;
+      const barW = showPct ? Math.max(0, w - pctW - pctGap) : w;
       const th = el.kind === "slider" ? 4 : Math.min(h, 8);
       const ty = y + (h - th) / 2;
       const v = Math.max(0, Math.min(1, el.value));
@@ -859,9 +888,9 @@ export function drawWire(ctx: CanvasRenderingContext2D, el: WireElement, zoom: n
       } else if (showPct) {
         label(
           ctx,
-          `${Math.round(v * 100)}%`,
-          { x: x + barW + 6, y: y - 4, w: 36, h: h + 8 },
-          { size: 12, bold: true, align: "right" },
+          pctText,
+          { x: x + w - pctW, y: y - 4, w: pctW, h: h + 8 },
+          pctFont,
           accent ?? WF.ink,
           zoom,
           "middle",
