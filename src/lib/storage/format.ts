@@ -1,11 +1,11 @@
 import type { BoardElement, SceneData } from "../canvas/types";
 
 /**
- * Board file format, version 1 (`.wcboard`, UTF-8 JSON, pretty-printed so humans and AI agents can read it):
+ * Board file format, version 2 (`.wcboard`, UTF-8 JSON, pretty-printed so humans and AI agents can read it):
  *
  * {
  *   "format": "whimsical-clone/board",
- *   "version": 1,
+ *   "version": 2,
  *   "id": "b…",                 // stable id, also kept in the app index (recognises moved files)
  *   "name": "Product ideas",
  *   "createdAt": "2026-12-15T14:00:00.000Z",
@@ -19,9 +19,12 @@ import type { BoardElement, SceneData } from "../canvas/types";
  *
  * Coordinates are canvas units (1 unit = 1 CSS px at 100 % zoom). Unknown fields are preserved by readers
  * that round-trip elements; newer versions must bump `version` and add a migration in `parseBoard`.
+ *
+ * Version 2 adds mobile and vertical tabs and makes `variant` the only button-style field.
+ * Version 1 files still open: a button that only stored its style in `checked` is migrated to `variant`.
  */
 export const BOARD_FORMAT = "whimsical-clone/board";
-export const BOARD_VERSION = 1;
+export const BOARD_VERSION = 2;
 export const BOARD_EXT = "wcboard";
 
 export interface BoardFile {
@@ -54,6 +57,19 @@ export function serializeBoard(
   return JSON.stringify(file, null, 1) + "\n";
 }
 
+const BUTTON_VARIANTS = new Set(["solid", "outline", "text"]);
+
+/**
+ * Version 1 stored a button's filled/outline style in `checked`. Version 2 stores it only in `variant`.
+ * An explicit valid variant wins; otherwise `checked: false` becomes outline and anything else solid.
+ */
+function migrateV1Element(el: BoardElement): BoardElement {
+  if (el.type !== "wire" || el.kind !== "button") return el;
+  const variant = el.variant;
+  if (typeof variant === "string" && BUTTON_VARIANTS.has(variant)) return el;
+  return { ...el, variant: el.checked === false ? "outline" : "solid" };
+}
+
 export function parseBoard(text: string): BoardFile {
   let raw: unknown;
   try {
@@ -68,14 +84,16 @@ export function parseBoard(text: string): BoardFile {
     throw new BoardFormatError(`Board file version ${String(f.version)} needs a newer version of the app`);
   if (typeof f.id !== "string" || !Array.isArray(f.elements))
     throw new BoardFormatError("Board file is missing its id or elements");
-  const elements = f.elements.filter(
-    (e): e is BoardElement =>
-      !!e &&
-      typeof e === "object" &&
-      typeof e.id === "string" &&
-      typeof e.type === "string" &&
-      [e.x, e.y, e.w, e.h].every(Number.isFinite),
-  );
+  const elements = f.elements
+    .filter(
+      (e): e is BoardElement =>
+        !!e &&
+        typeof e === "object" &&
+        typeof e.id === "string" &&
+        typeof e.type === "string" &&
+        [e.x, e.y, e.w, e.h].every(Number.isFinite),
+    )
+    .map((e) => (f.version === 1 ? migrateV1Element(e) : e));
   return {
     format: BOARD_FORMAT,
     version: BOARD_VERSION,

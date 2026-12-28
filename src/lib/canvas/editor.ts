@@ -72,6 +72,7 @@ import { registerArrangeBindings, type UiRequest } from "./arrange";
 import { PANELS } from "./toolbar";
 import { deleteKeepingConnections, saveAsDefaultStyle, withDefaultStyle } from "./menu";
 import { textHeight, LINE_HEIGHT } from "./text";
+import { wireVisualRect } from "./wireframe";
 import { textBox } from "./shapes";
 import { DRAW_CURSORS } from "./cursors";
 import { DOT_OFFSET, LINK_BADGE_R, SIDES, SECTION_TITLE, dotPositions, isDark, linkBadge } from "./renderer";
@@ -642,7 +643,15 @@ export class Editor {
         if (world.x >= el.x && world.x <= el.x + Math.min(el.w, 240)) return el;
         continue;
       }
-      if (!rectContainsPoint(el, world, tol)) continue;
+      if (!rectContainsPoint(el, world, tol)) {
+        // An open dropdown paints its menu below the control; clicking or dragging that menu
+        // should keep the dropdown selected instead of hitting the empty canvas.
+        if (el.type === "wire" && el.kind === "dropdown") {
+          const vis = wireVisualRect(el);
+          if (rectContainsPoint(vis, world, tol)) return el;
+        }
+        continue;
+      }
       if (el.type === "frame") {
         const edge = 6 / this.camera.zoom;
         const onBorder =

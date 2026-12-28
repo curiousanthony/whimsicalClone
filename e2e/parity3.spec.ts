@@ -298,10 +298,10 @@ test("wireframe components get colour and prop controls, frames preview and land
   expect(
     await page.evaluate(
       () =>
-        (window.__wc!.scene.ordered().find((e) => e.type === "wire") as unknown as { checked: boolean })
-          .checked,
+        (window.__wc!.scene.ordered().find((e) => e.type === "wire") as unknown as { variant?: string })
+          .variant,
     ),
-  ).toBe(false);
+  ).toBe("outline");
   await bar.getByRole("radio", { name: "Solid" }).click();
   await page.waitForTimeout(150);
   const blue = await page.evaluate(() => {

@@ -156,6 +156,22 @@
     }));
   }
 
+  const selectionKey = $derived.by(() => {
+    void version;
+    return [...editor.scene.selection].sort().join(",");
+  });
+  let lastSelectionKey = "";
+  $effect(() => {
+    const key = selectionKey;
+    if (lastSelectionKey && key !== lastSelectionKey) {
+      closeWirePopovers();
+      shapeOpen = false;
+      arrowMenu = null;
+      sub = null;
+    }
+    lastSelectionKey = key;
+  });
+
   const info = $derived.by(() => {
     void version;
     const sel = editor.scene.selected();
@@ -260,11 +276,13 @@
 </script>
 
 <svelte:window
-  onkeydown={(e) => {
+  onkeydowncapture={(e) => {
     if (
       e.key === "Escape" &&
       (moreOpen || paletteOpen || shapeOpen || arrowMenu || wireIconOpen || wireStateOpen)
     ) {
+      e.preventDefault();
+      e.stopPropagation();
       moreOpen = false;
       paletteOpen = false;
       shapeOpen = false;
@@ -563,7 +581,6 @@
             onclick={() =>
               editor.updateSelected("Button style", () => ({
                 variant: "solid" as WireButtonVariant,
-                checked: true,
               }))}
           >
             <span class="kind fill"></span>
@@ -578,7 +595,6 @@
             onclick={() =>
               editor.updateSelected("Button style", () => ({
                 variant: "outline" as WireButtonVariant,
-                checked: false,
               }))}
           >
             <span class="kind border"></span>
@@ -593,7 +609,6 @@
             onclick={() =>
               editor.updateSelected("Button style", () => ({
                 variant: "text" as WireButtonVariant,
-                checked: false,
               }))}
           >
             <svg viewBox="0 0 16 16" width="15" height="15">
@@ -637,7 +652,6 @@
                   aria-label="Icon {name}"
                   onclick={() => {
                     editor.updateSelected("Button icon", () => buttonIconPatch(wire, name));
-                    wireIconOpen = false;
                   }}
                 >
                   <svg viewBox="0 0 24 24" width="16" height="16">
@@ -816,8 +830,9 @@
       {:else if wire.kind === "dropdown"}
         <button
           class="cbtn sm txt wide"
-          class:active={!!wire.open}
-          aria-pressed={!!wire.open}
+          class:active={!!wire.open && !isWireDisabled(wire)}
+          aria-pressed={!!wire.open && !isWireDisabled(wire)}
+          disabled={isWireDisabled(wire)}
           aria-label="Open menu"
           title="Preview open menu"
           onclick={() => editor.updateSelected("Dropdown open", () => ({ open: !wire.open }))}

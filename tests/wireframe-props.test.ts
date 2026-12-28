@@ -34,7 +34,9 @@ describe("wireframe component props (Whimsical parity)", () => {
     delete legacyBtn.disabled;
     delete legacyBtn.state;
     expect(buttonVariant(legacyBtn)).toBe("solid");
-    expect(buttonVariant({ ...legacyBtn, checked: false })).toBe("outline");
+    // Button style is only `variant`. A leftover `checked` flag no longer changes the style.
+    expect(buttonVariant({ ...legacyBtn, checked: false })).toBe("solid");
+    expect(buttonVariant({ ...legacyBtn, variant: "outline" })).toBe("outline");
     expect(wireSizeOf(legacyBtn)).toBe("m");
     expect(wireStateOf(legacyBtn)).toBe("normal");
     expect(isWireDisabled(legacyBtn)).toBe(false);

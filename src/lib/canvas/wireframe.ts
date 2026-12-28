@@ -177,7 +177,7 @@ export const wireKindOf = (t: string) => t.slice(5) as WireKind;
 export const deviceOf = (t: string) => t.slice(6) as DeviceKind;
 
 export function buttonVariant(el: WireElement): WireButtonVariant {
-  return el.variant ?? (el.checked ? "solid" : "outline");
+  return el.variant === "outline" || el.variant === "text" ? el.variant : "solid";
 }
 
 export function wireStateOf(el: WireElement): WireState {
@@ -464,6 +464,20 @@ export function wireTextBox(el: WireElement): { box: Rect; valign: "top" | "midd
   }
 }
 
+/** One line, truncated with an ellipsis, so narrow tabs never stack letters vertically. */
+function ellipsize(text: string, maxWidth: number, f: TextStyle): string {
+  if (textWidth(text, f) <= maxWidth) return text;
+  const ell = "…";
+  let lo = 0;
+  let hi = text.length;
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    if (textWidth(text.slice(0, mid) + ell, f) <= maxWidth) lo = mid;
+    else hi = mid - 1;
+  }
+  return lo <= 0 ? ell : text.slice(0, lo).trimEnd() + ell;
+}
+
 function label(
   ctx: CanvasRenderingContext2D,
   text: string,
@@ -472,9 +486,10 @@ function label(
   colour: string,
   zoom: number,
   valign: "top" | "middle",
+  singleLine = false,
 ) {
   if (f.size * zoom < 4 || !text) return;
-  const lines = wrapText(text, Math.max(4, box.w), f);
+  const lines = singleLine ? [ellipsize(text, Math.max(4, box.w), f)] : wrapText(text, Math.max(4, box.w), f);
   const lh = f.size * LINE_HEIGHT;
   let y = valign === "middle" ? box.y + (box.h - lines.length * lh) / 2 : box.y;
   ctx.font = fontCss(f);
@@ -860,12 +875,14 @@ export function drawWire(ctx: CanvasRenderingContext2D, el: WireElement, zoom: n
       break;
     case "slider":
     case "progress": {
-      const showPct = el.kind === "progress" && !!el.showValue;
       const pctText = `${Math.round(Math.max(0, Math.min(1, el.value)) * 100)}%`;
       const pctFont: TextStyle = { size: 12, bold: true, align: "right" };
-      // Keep the percentage inside the element even when the bar is resized very narrow.
-      const pctW = showPct ? Math.min(w, Math.ceil(textWidth(pctText, pctFont)) + 2) : 0;
-      const pctGap = showPct ? Math.min(6, Math.max(0, w - pctW)) : 0;
+      const pctNeed = Math.ceil(textWidth(pctText, pctFont)) + 2;
+      // Beside the bar only when both stay readable. On a very narrow bar, keep the bar
+      // full width and leave the percentage to the selection toolbar.
+      const showPct = el.kind === "progress" && !!el.showValue && w >= pctNeed + 6 + 24;
+      const pctW = showPct ? pctNeed : 0;
+      const pctGap = showPct ? 6 : 0;
       const barW = showPct ? Math.max(0, w - pctW - pctGap) : w;
       const th = el.kind === "slider" ? 4 : Math.min(h, 8);
       const ty = y + (h - th) / 2;
@@ -876,7 +893,7 @@ export function drawWire(ctx: CanvasRenderingContext2D, el: WireElement, zoom: n
       ctx.fill();
       ctx.fillStyle = dis ? WF.disabledLine : (accent ?? WF.ink);
       ctx.beginPath();
-      ctx.roundRect(x, ty, Math.max(th, barW * v), th, th / 2);
+      ctx.roundRect(x, ty, Math.min(barW, Math.max(th, barW * v)), th, th / 2);
       ctx.fill();
       if (el.kind === "slider") {
         ctx.beginPath();
@@ -920,6 +937,7 @@ export function drawWire(ctx: CanvasRenderingContext2D, el: WireElement, zoom: n
             i === active ? (accent ?? WF.ink) : WF.muted,
             zoom,
             "middle",
+            true,
           ),
         );
       return;
@@ -980,6 +998,7 @@ export function drawWire(ctx: CanvasRenderingContext2D, el: WireElement, zoom: n
               col,
               zoom,
               "middle",
+              true,
             );
           }
         } else if (!editing && el.font.size * zoom >= 4) {
@@ -991,6 +1010,7 @@ export function drawWire(ctx: CanvasRenderingContext2D, el: WireElement, zoom: n
             col,
             zoom,
             "middle",
+            true,
           );
         }
       });
@@ -1031,6 +1051,7 @@ export function drawWire(ctx: CanvasRenderingContext2D, el: WireElement, zoom: n
             i === active ? (accent ?? WF.ink) : WF.muted,
             zoom,
             "middle",
+            true,
           ),
         );
       }

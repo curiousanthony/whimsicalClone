@@ -33,11 +33,63 @@ describe("board file format", () => {
     const scene = sceneWith("Hello");
     const text = serializeBoard({ id: "b1", name: "N", createdAt: 0, modifiedAt: 0 }, scene);
     const f = parseBoard(text);
-    expect(f.version).toBe(1);
+    expect(f.version).toBe(2);
     expect(f.format).toBe("whimsical-clone/board");
     expect(sceneFromFile(f)).toEqual(scene);
     expect(text).toContain('"text": "Hello"');
   });
+  it("writes version 2 and migrates a version 1 button style from checked to variant", () => {
+    const scene = sceneWith("Hello");
+    const text = serializeBoard({ id: "b1", name: "N", createdAt: 0, modifiedAt: 0 }, scene);
+    expect(JSON.parse(text).version).toBe(2);
+
+    const v1 = JSON.stringify({
+      format: "whimsical-clone/board",
+      version: 1,
+      id: "b1",
+      name: "Legacy",
+      createdAt: "2026-12-15T14:00:00.000Z",
+      modifiedAt: "2026-12-15T14:00:00.000Z",
+      elements: [
+        {
+          id: "btn-outline",
+          type: "wire",
+          kind: "button",
+          x: 0,
+          y: 0,
+          w: 88,
+          h: 40,
+          checked: false,
+        },
+        {
+          id: "btn-solid",
+          type: "wire",
+          kind: "button",
+          x: 0,
+          y: 50,
+          w: 88,
+          h: 40,
+          checked: true,
+        },
+        {
+          id: "tabs",
+          type: "wire",
+          kind: "tabs-mobile",
+          x: 0,
+          y: 100,
+          w: 392,
+          h: 56,
+        },
+      ],
+    });
+    const migrated = parseBoard(v1);
+    expect(migrated.version).toBe(2);
+    const byId = Object.fromEntries(migrated.elements.map((e) => [e.id, e]));
+    expect((byId["btn-outline"] as { variant?: string }).variant).toBe("outline");
+    expect((byId["btn-solid"] as { variant?: string }).variant).toBe("solid");
+    expect((byId["tabs"] as { kind?: string }).kind).toBe("tabs-mobile");
+  });
+
   it("rejects damaged, foreign and future files", () => {
     expect(() => parseBoard('{"format":"whimsical-clone/board","version":1,"elem')).toThrow(BoardFormatError);
     expect(() => parseBoard('{"hello":1}')).toThrow(BoardFormatError);

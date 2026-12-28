@@ -177,7 +177,7 @@ export interface WireElement extends ElementBase {
   kind: WireKind;
   text: string;
   font: TextStyle;
-  /** Checkbox, radio and switch state; primary (filled) button (kept in sync with variant). */
+  /** Checkbox, radio and switch state. Button style lives only in `variant`. */
   checked: boolean;
   /** Slider and progress position, 0..1. */
   value: number;
@@ -185,7 +185,7 @@ export interface WireElement extends ElementBase {
   disabled?: boolean;
   /** Visual state (normal, focused, error, disabled) for inputs, textareas, dropdowns, buttons. */
   state?: WireState;
-  /** Button style variant: solid, outline, or text (ghost/link). */
+  /** Button style variant: solid, outline, or text (ghost/link). The only button-style field. */
   variant?: WireButtonVariant;
   /** Component size preset (S / M / L) for buttons and avatars. */
   size?: WireSize;

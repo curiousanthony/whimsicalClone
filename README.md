@@ -124,14 +124,14 @@ The local backup is written first, then the real file. A crash, a kill or a NAS 
 - **Board cards:** each card has a menu with Open, Rename, Move to folder, Board info (shows the path), Save as…, Export…, Duplicate and Move to Trash. You can also drag a card onto a folder.
 - **Shortcut:** ⌘N creates a new board.
 
-### Board file format (`.wcboard`, version 1)
+### Board file format (`.wcboard`, version 2)
 
 The file is pretty-printed UTF-8 JSON, documented in `src/lib/storage/format.ts`:
 
 ```json
 {
  "format": "whimsical-clone/board",
- "version": 1,
+ "version": 2,
  "id": "b3r3xmngiptn3",
  "name": "Product ideas",
  "createdAt": "2026-12-15T14:00:00.000Z",
