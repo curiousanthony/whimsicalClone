@@ -3,6 +3,8 @@ import { expect, test } from "@playwright/test";
 test("opens on the home screen and enters a board shell", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Recent" })).toBeVisible();
+  await expect(page).toHaveTitle("Whimsy");
+  await expect(page.locator(".brand")).toHaveText("Whimsy");
   await page.getByRole("button", { name: "New board" }).click();
   await expect(page.getByRole("navigation", { name: "Tools" })).toBeVisible();
   await expect(page.getByRole("group", { name: "Zoom" })).toBeVisible();

@@ -8,7 +8,7 @@ export interface Dialogs {
   openBoardPath(title: string): Promise<string | null>;
 }
 
-const filters = [{ name: "Whimsical Clone board", extensions: [BOARD_EXT] }];
+const filters = [{ name: "Whimsy board", extensions: [BOARD_EXT] }];
 
 export class TauriDialogs implements Dialogs {
   async saveBoardPath(defaultName: string, title: string) {

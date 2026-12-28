@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import whimsyIcon from "../assets/whimsy-icon.png";
   import {
     Clock,
     LayoutGrid,
@@ -203,7 +204,7 @@
 <div class="home">
   <div class="drag" data-tauri-drag-region></div>
   <aside class="sidebar glass">
-    <div class="brand"><span class="logo"><Workflow size={15} /></span>Whimsical clone</div>
+    <div class="brand"><img class="logo" src={whimsyIcon} alt="" draggable="false" />Whimsy</div>
     <nav aria-label="Boards">
       <button
         class="nav"
@@ -627,14 +628,13 @@
     font-weight: 700;
     padding: 0 8px 14px;
   }
+  /* The Liquid Glass app icon already carries its own ~10 % transparent margin. */
   .logo {
-    width: 24px;
-    height: 24px;
-    border-radius: 7px;
-    background: var(--purple);
-    color: #fff;
-    display: grid;
-    place-items: center;
+    width: 30px;
+    height: 30px;
+    margin: -3px -3px -3px -3px;
+    display: block;
+    user-select: none;
   }
   nav {
     flex: 1;
