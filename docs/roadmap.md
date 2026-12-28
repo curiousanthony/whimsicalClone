@@ -1,8 +1,10 @@
 # Roadmap & Vision
 
-Whimsy is built around one simple idea: **visual thinking should feel instant, tactile, and completely yours.**
+**Ideating isn't dead.** Work got faster: designers, engineers, founders, and builders prompt and ship in hours. What still takes care is getting clear before anything gets built, and putting what's in your head onto a canvas is still the fastest way to do that.
 
-Your mind maps, architecture flows, and wireframes shouldn't require a browser tab, a login screen, or a recurring subscription. Whimsy brings that calm, keyboard-first canvas to native macOS with local files you control.
+That picture doesn't stay in a silo. A screenshot or an export of a board is clear visual context for an AI agent such as Cursor, Claude, or Codex, so it builds what you meant instead of guessing. Whimsy is where that thinking happens: a calm, keyboard-first canvas on native macOS, with local files you control and no browser tab, login screen, or subscription in the way.
+
+Next, native local AI and MCP support will let agents read and co-edit your boards directly. It stays opt-in and local-first.
 
 ---
 
