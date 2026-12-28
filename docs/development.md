@@ -1,0 +1,71 @@
+# Development & Installation
+
+## Installing on macOS
+
+### Direct Download (Recommended)
+
+Download the latest universal `.dmg` from [**GitHub Releases**](https://github.com/curiousanthony/whimsy/releases/latest) and drag **Whimsy.app** into **Applications**.
+
+Because the app is not Apple-notarized yet, right-click **Whimsy.app** → **Open** on first launch.
+
+### Homebrew Cask
+
+A ready-to-use Homebrew Cask definition lives in [`Casks/whimsy.rb`](../Casks/whimsy.rb). You can install from a local checkout or publish it to a Homebrew tap:
+
+```sh
+brew install --cask ./Casks/whimsy.rb
+```
+
+*(Once published to a tap such as `curiousanthony/homebrew-tap`, users will be able to run `brew install --cask curiousanthony/tap/whimsy`.)*
+
+---
+
+## Building From Source
+
+### Requirements
+
+- macOS 13+ (for native Tauri builds; Linux/macOS work for the web build and tests)
+- Node 22
+- pnpm 10
+- Rust stable (`rustup`) + Xcode Command Line Tools (for `pnpm tauri`)
+
+### Dev Loop
+
+```sh
+pnpm install
+pnpm tauri dev      # opens the native macOS window with hot reload
+pnpm dev            # runs the UI in a browser at http://localhost:1420 (in-browser file store)
+```
+
+### Checks & Tests
+
+These same checks run in CI on every pull request:
+
+```sh
+pnpm check          # svelte-check + TypeScript (strict)
+pnpm lint           # ESLint + Prettier
+pnpm test           # Vitest unit tests
+pnpm test:e2e       # Playwright end-to-end tests (builds and serves the web build)
+cargo test --manifest-path src-tauri/Cargo.toml
+```
+
+### Build a `.app` Locally
+
+```sh
+pnpm tauri build --bundles app
+open "src-tauri/target/release/bundle/macos/Whimsy.app"
+```
+
+---
+
+## In-App Updates & Release Pipeline
+
+Every push to `main` runs the **Release** workflow (`.github/workflows/release.yml`). It builds a universal macOS binary (Apple Silicon + Intel) with version `0.1.<run number>`, signs the updater archive with a minisign key, and publishes `.dmg`, `.app.tar.gz`, `.sig`, and `latest.json` to GitHub Releases.
+
+- Installed copies check `releases/latest/download/latest.json` shortly after launch.
+- When a newer version is available, a subtle banner offers **Update & restart**.
+- Manual checks live in the Home sidebar footer (**Check for updates**) and the `⌘K` command menu.
+- Offline checks fail silently so offline work is never interrupted.
+- The signing public key is stored in `src-tauri/tauri.conf.json`; the private key lives only in the `TAURI_SIGNING_PRIVATE_KEY` GitHub Actions secret.
+
+To preview the updater states in the browser build, append `?updaterMock=available` (or `uptodate`, `offline`, `download-error`) to the URL.
