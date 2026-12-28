@@ -1,7 +1,7 @@
 <script lang="ts">
   import { Copy, BringToFront, SendToBack, Group, Ungroup, Lock, LockOpen, Trash2, X } from "@lucide/svelte";
   import type { Editor } from "../lib/canvas/editor";
-  import { PALETTE, applyStyleKind, type ShapeStyleKind } from "../lib/canvas/style";
+  import { PALETTE, applyStyleKind, styleKindOf, type ShapeStyleKind } from "../lib/canvas/style";
   import { STICKY_COLOURS } from "../lib/canvas/elements";
   import { TEXT_SIZES } from "../lib/canvas/text";
   import type {
@@ -28,12 +28,7 @@
     if (!b || sel.length === 0 || editor.isTransforming || editor.interactionKind === "marquee") return null;
     const first = sel[0]!;
     const colour = PALETTE.find((p) => p.stroke === first.style.stroke) ?? PALETTE[0]!;
-    const kind: ShapeStyleKind =
-      first.style.strokeStyle === "dashed"
-        ? "dashed"
-        : first.style.strokeStyle === "none"
-          ? "fill"
-          : "border";
+    const kind: ShapeStyleKind = styleKindOf(first.style);
     const grouped = sel.some((e) => e.groupIds.length > 0);
     const locked = sel.every((e) => e.locked);
     // above the selection; below it when there is no room; kept on screen for very tall selections
@@ -169,7 +164,7 @@
         {/if}
       </div>
       <div class="seg" role="radiogroup" aria-label="Shape style">
-        {#each [["fill", "Fill"], ["border", "Border"], ["dashed", "Dashed"]] as [k, label] (k)}
+        {#each [["fill", "Fill"], ["border", "Outline"], ["dashed", "Dash"], ["transparent", "Transparent"]] as [k, label] (k)}
           <button
             class="cbtn sm"
             class:active={info.kind === k}
@@ -209,7 +204,7 @@
     {:else if info.frame}
       {@const frame = info.frame}
       <div class="seg" role="radiogroup" aria-label="Device">
-        {#each ["phone", "tablet", "desktop"] as const as d (d)}
+        {#each ["plain", "window", "iphone", "android", "tablet", "watch", "iphone-duo"] as const as d (d)}
           <button
             class="cbtn sm txt wide"
             class:active={frame.device === d}
@@ -498,6 +493,10 @@
   }
   .kind.dashed {
     border-style: dashed;
+  }
+  .kind.transparent {
+    border-style: dotted;
+    opacity: 0.7;
   }
   .pal-wrap {
     position: relative;

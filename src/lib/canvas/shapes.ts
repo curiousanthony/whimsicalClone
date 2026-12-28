@@ -9,7 +9,7 @@ export type PathTarget = Pick<
   "moveTo" | "lineTo" | "bezierCurveTo" | "quadraticCurveTo" | "closePath" | "ellipse" | "roundRect" | "rect"
 >;
 
-export function shapePath(p: PathTarget, kind: ShapeKind, r: Rect, radius = 6): void {
+export function shapePath(p: PathTarget, kind: ShapeKind, r: Rect, radius = 2): void {
   const { x, y, w, h } = r;
   const cx = x + w / 2;
   const cy = y + h / 2;

@@ -53,6 +53,15 @@
     } else if (e.key === "ArrowUp" && n) {
       e.preventDefault();
       hi = Math.max(0, hi - 1);
+    } else if (/^[1-9]$/.test(e.key) && !q && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      // key chips (frames 1–7, shapes…) arm that item straight away
+      const it = items.find((x) => x.keys?.includes(e.key));
+      if (it?.tool) {
+        e.preventDefault();
+        e.stopPropagation();
+        onPick(it.tool);
+        input?.blur();
+      }
     } else if (e.key === "Enter" && n) {
       e.preventDefault();
       const it = items[Math.min(hi, n - 1)];

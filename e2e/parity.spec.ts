@@ -28,13 +28,15 @@ test("Components replaces the toolbar with a focused search; Esc brings the tool
   await expect(page.getByRole("navigation", { name: "Tools" })).toBeHidden();
   await page.keyboard.type("check");
   await page.keyboard.press("Enter");
-  // the checkbox follows the cursor (preview) and the panel stays with it highlighted
+  // the checkbox follows the cursor as a placement preview, and the panel gives way to the toolbar
   await page.mouse.move(600, 400, { steps: 4 });
   expect(await page.evaluate(() => window.__wc!.placementGhost()?.type)).toBe("wire");
-  await expect(page.getByRole("button", { name: "Checkbox" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("region", { name: "components" })).toHaveCount(0);
   await page.mouse.click(600, 400);
   expect((await els(page)).some((e) => e.kind === "checkbox")).toBe(true);
   await expect(page.getByRole("navigation", { name: "Tools" })).toBeVisible();
+  // a placed checkbox starts editing its label; leave editing before the shortcut
+  await page.keyboard.press("Escape");
   // Esc in the search closes the panel
   await page.keyboard.press("e");
   await expect(page.getByRole("textbox", { name: "Search components" })).toBeFocused();

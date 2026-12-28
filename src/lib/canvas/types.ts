@@ -172,7 +172,9 @@ export interface WireElement extends ElementBase {
   value: number;
 }
 
-export type DeviceKind = "phone" | "tablet" | "desktop";
+/** Wireframe frames. "phone" and "desktop" are older boards' names (drawn as iPhone / Window). */
+export type DeviceKind =
+  "plain" | "window" | "iphone" | "android" | "tablet" | "watch" | "iphone-duo" | "phone" | "desktop";
 
 /** Wireframe device frame: title above it, drawn behind everything, carries what sits inside it. */
 export interface FrameElement extends ElementBase {

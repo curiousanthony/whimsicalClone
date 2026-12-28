@@ -1,6 +1,6 @@
 import { visibleWorldRect, worldRectToScreen, worldToScreen, type Camera } from "./camera";
 import { rectsIntersect } from "./geometry";
-import { HANDLES, handlePoint } from "./editor";
+import { handlePoint, type Handle } from "./editor";
 import { shapePath, textBox, isOpenShape } from "./shapes";
 import { FONT_FAMILY, LINE_HEIGHT, fontCss, wrapText } from "./text";
 import { flatten, midpoint, sidePoint } from "./connectors";
@@ -31,11 +31,11 @@ import type {
  * which keeps 2,000+ elements well inside a 16 ms frame.
  */
 export const COLORS = {
-  canvas: "#f0f4f7",
+  canvas: "#f3f5f8",
   dot: "#c3cdd7",
-  accent: "#3b82f6",
+  accent: "#2484d4",
   accentFill: "rgba(59, 130, 246, 0.08)",
-  handleStroke: "#3b82f6",
+  handleStroke: "#2484d4",
   guide: "#e5484d",
   ink: "#293845",
 };
@@ -71,6 +71,8 @@ export interface RenderState {
   eraser?: { x: number; y: number; r: number } | null;
   /** Element highlighted as the drop target of a connector end. */
   targetId?: ElementId | null;
+  /** Gray preview arrow (+ ghost shape) shown while hovering a quick-add trigger. */
+  quickPreview?: { connector: ConnectorElement; ghost: BoardElement | null } | null;
   /** Element showing its four connection dots. */
   dotsFor?: ElementId | null;
   hoverDot?: Side | null;
@@ -166,7 +168,7 @@ export function renderScene(ctx: CanvasRenderingContext2D, s: RenderState): Rend
     if (onlyMind) {
       for (const el of sel) mindOrOutline(ctx, c, el, COLORS.accent, 2, true, hasKids(s, el.id));
     } else if (!onlyConnectors) {
-      strokeScreenRect(ctx, b, COLORS.accent, 1.5);
+      strokeScreenRect(ctx, b, COLORS.accent, 2);
       if (s.showHandles !== false && !sel.some((e) => e.locked || e.type === "mindnode")) drawHandles(ctx, b);
       if (s.sizeLabel && !onlyConnectors) {
         const label = s.sizeLabel;
@@ -229,6 +231,7 @@ export function renderScene(ctx: CanvasRenderingContext2D, s: RenderState): Rend
     drawStroke(ctx, s.liveStroke);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
+  if (s.quickPreview) drawQuickPreview(ctx, c, dpr, s.quickPreview);
   if (s.ghost) drawGhost(ctx, c, dpr, s.ghost);
   if (s.eraser) {
     ctx.beginPath();
@@ -253,6 +256,25 @@ const hasKids = (s: RenderState, id: ElementId) =>
   s.order.some((k) => (s.elements[k] as { parentId?: string | null } | undefined)?.parentId === id);
 
 /** Placement preview: the element at 55 % opacity with a blue outline and Whimsical's "192 x 96" size tag. */
+function drawQuickPreview(
+  ctx: CanvasRenderingContext2D,
+  c: Camera,
+  dpr: number,
+  p: { connector: ConnectorElement; ghost: BoardElement | null },
+) {
+  ctx.save();
+  ctx.setTransform(dpr * c.zoom, 0, 0, dpr * c.zoom, dpr * c.ox, dpr * c.oy);
+  if (p.ghost) {
+    ctx.globalAlpha = 0.45;
+    drawElement(ctx, p.ghost, c.zoom);
+    ctx.globalAlpha = 1;
+  }
+  ctx.globalAlpha = 0.9;
+  drawConnector(ctx, p.connector, c.zoom, false);
+  ctx.restore();
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+
 function drawGhost(ctx: CanvasRenderingContext2D, c: Camera, dpr: number, el: BoardElement) {
   ctx.save();
   ctx.setTransform(dpr * c.zoom, 0, 0, dpr * c.zoom, dpr * c.ox, dpr * c.oy);
@@ -265,6 +287,19 @@ function drawGhost(ctx: CanvasRenderingContext2D, c: Camera, dpr: number, el: Bo
   strokeScreenRect(ctx, r, COLORS.accent, 1);
   const label = Math.round(el.w) + " x " + Math.round(el.h);
   ctx.font = "500 11px " + FONT_FAMILY;
+  if (el.type === "frame") {
+    // frames hang from the pointer, so their size sits right next to it (top-left corner)
+    const tw = ctx.measureText(label).width;
+    ctx.beginPath();
+    ctx.roundRect(r.x + 14, r.y + 14, tw + 12, 18, 4);
+    ctx.fillStyle = COLORS.accent;
+    ctx.fill();
+    ctx.fillStyle = "#ffffff";
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    ctx.fillText(label, r.x + 20, r.y + 23.5);
+    return;
+  }
   ctx.fillStyle = COLORS.accent;
   ctx.textAlign = "right";
   ctx.textBaseline = "top";
@@ -363,7 +398,7 @@ function drawShape(ctx: CanvasRenderingContext2D, el: ShapeElement, zoom: number
     ctx.setLineDash([]);
   } else strokeWithStyle(ctx, st);
   if (!editing && el.text) {
-    const ink = st.strokeStyle === "none" && isDark(st.fill) ? "#ffffff" : COLORS.ink;
+    const ink = st.strokeStyle === "none" && isDark(st.fill) ? "#ffffff" : "#293744";
     drawTextIn(ctx, el.text, textBox(el.shape, el), el.font, ink, zoom, "middle");
   }
 }
@@ -557,8 +592,8 @@ function drawConnector(ctx: CanvasRenderingContext2D, el: ConnectorElement, zoom
   ctx.lineCap = "round";
   if (st.strokeStyle === "dashed") ctx.setLineDash([6, 5]);
   ctx.beginPath();
-  const startTrim = el.arrowStart === "none" ? 0 : arrowLength(st.strokeWidth) * 0.7;
-  const endTrim = el.arrowEnd === "none" ? 0 : arrowLength(st.strokeWidth) * 0.7;
+  const startTrim = el.arrowStart === "none" ? 0 : arrowTrim(el.arrowStart, st.strokeWidth);
+  const endTrim = el.arrowEnd === "none" ? 0 : arrowTrim(el.arrowEnd, st.strokeWidth);
   if (el.routing === "curved" && pts.length === 4) {
     const [p0, p1, p2, p3] = pts as [Point, Point, Point, Point];
     const a = trimToward(p0, p1, startTrim);
@@ -602,6 +637,9 @@ function drawConnector(ctx: CanvasRenderingContext2D, el: ConnectorElement, zoom
 }
 
 const arrowLength = (w: number) => 7 + w * 2;
+/** How far the line stops short of the tip so it doesn't poke out of the arrowhead. */
+const arrowTrim = (kind: Arrowhead, w: number) =>
+  kind === "arrow" ? Math.max(10, w * 2.5) * 0.8 : arrowLength(w) * 0.7;
 
 function trimToward(p: Point, toward: Point, d: number): Point {
   if (d <= 0) return p;
@@ -650,10 +688,14 @@ function drawArrow(
   ctx.lineCap = "round";
   ctx.beginPath();
   if (kind === "arrow") {
-    ctx.moveTo(-L, -L * 0.55);
-    ctx.lineTo(0, 0);
-    ctx.lineTo(-L, L * 0.55);
-    ctx.stroke();
+    // Whimsical: a filled triangle, about 10px long and 12px wide for the default 4px line
+    const len = Math.max(10, st.strokeWidth * 2.5);
+    const half = Math.max(6, st.strokeWidth * 1.5);
+    ctx.moveTo(0, 0);
+    ctx.lineTo(-len, -half);
+    ctx.lineTo(-len, half);
+    ctx.closePath();
+    ctx.fill();
   } else if (kind === "triangle") {
     ctx.moveTo(0, 0);
     ctx.lineTo(-L, -L * 0.5);
@@ -732,10 +774,13 @@ function outline(ctx: CanvasRenderingContext2D, c: Camera, el: BoardElement, col
   strokeScreenRect(ctx, worldRectToScreen(c, el), color, width);
 }
 
+/** Corner handles only, as in Whimsical: the middle of each edge carries a quick-add trigger. */
+const CORNER_HANDLES: Handle[] = ["nw", "ne", "se", "sw"];
+
 function drawHandles(ctx: CanvasRenderingContext2D, b: Rect) {
   const s = 8;
   ctx.lineWidth = 1;
-  for (const h of HANDLES) {
+  for (const h of CORNER_HANDLES) {
     if (b.w < 24 && (h === "n" || h === "s")) continue;
     if (b.h < 24 && (h === "e" || h === "w")) continue;
     const p = handlePoint(b, h);
@@ -764,11 +809,25 @@ function drawConnectorSelection(ctx: CanvasRenderingContext2D, c: Camera, el: Bo
 }
 
 /** Connection dots shown around a hovered/selected element; drag to connect, click to quick-add. */
+/** Quick-add triggers sit right on the middle of each edge of the shape (Whimsical). */
 export function dotPositions(c: Camera, el: Rect): Record<Side, Point> {
   const r = worldRectToScreen(c, el);
   const out = {} as Record<Side, Point>;
-  for (const s of SIDES) out[s] = sidePoint(r, s, DOT_OFFSET);
+  for (const s of SIDES) out[s] = sidePoint(r, s, 0);
   return out;
+}
+
+export const QUICK_ADD_BLUE = "#2484d4";
+
+/** Outward direction of a side, in screen space. */
+export function sideDir(s: Side): Point {
+  return s === "top"
+    ? { x: 0, y: -1 }
+    : s === "bottom"
+      ? { x: 0, y: 1 }
+      : s === "left"
+        ? { x: -1, y: 0 }
+        : { x: 1, y: 0 };
 }
 
 function drawDots(
@@ -782,24 +841,36 @@ function drawDots(
   for (const s of SIDES) {
     if (used?.has(s)) continue;
     const p = pos[s];
-    const on = s === hot;
-    ctx.beginPath();
-    ctx.arc(p.x, p.y, on ? 7 : 5, 0, Math.PI * 2);
-    ctx.fillStyle = on ? COLORS.accent : "#ffffff";
-    ctx.fill();
-    ctx.lineWidth = 1.5;
-    ctx.strokeStyle = COLORS.accent;
-    ctx.stroke();
-    if (on) {
-      ctx.strokeStyle = "#ffffff";
-      ctx.lineWidth = 1.5;
+    const d = sideDir(s);
+    ctx.fillStyle = QUICK_ADD_BLUE;
+    if (s !== hot) {
+      // at rest: a small blue semicircle (4.5px radius) protruding outward from the edge
+      const a = Math.atan2(d.y, d.x);
       ctx.beginPath();
-      ctx.moveTo(p.x - 3, p.y);
-      ctx.lineTo(p.x + 3, p.y);
-      ctx.moveTo(p.x, p.y - 3);
-      ctx.lineTo(p.x, p.y + 3);
-      ctx.stroke();
+      ctx.arc(p.x, p.y, 4.5, a - Math.PI / 2, a + Math.PI / 2);
+      ctx.closePath();
+      ctx.fill();
+      continue;
     }
+    // hovered: a 24px blue circle with a white arrow pointing outward
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, 12, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.save();
+    ctx.translate(p.x, p.y);
+    ctx.rotate(Math.atan2(d.y, d.x));
+    ctx.strokeStyle = "#ffffff";
+    ctx.lineWidth = 2;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.beginPath();
+    ctx.moveTo(-5, 0);
+    ctx.lineTo(5, 0);
+    ctx.moveTo(1, -4);
+    ctx.lineTo(5, 0);
+    ctx.lineTo(1, 4);
+    ctx.stroke();
+    ctx.restore();
   }
 }
 
