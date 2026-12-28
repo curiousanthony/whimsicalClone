@@ -1,6 +1,7 @@
 <script lang="ts">
   import { X } from "@lucide/svelte";
   import type { PanelDef } from "../../lib/canvas/toolbar";
+  import FrameIcon from "./FrameIcon.svelte";
   import Keys from "./Keys.svelte";
   import Tip from "./Tip.svelte";
 
@@ -92,6 +93,7 @@
     {#each items as it, i (it.id)}
       <li>
         <button
+          class:with-icon={panel.id === "devices"}
           class:soon={!it.tool}
           class:hi={i === hi && !!q.trim()}
           class:armed={!!it.tool && it.tool === armed}
@@ -101,6 +103,9 @@
           onpointerenter={() => (hi = i)}
           onclick={() => pick(it.tool)}
         >
+          {#if panel.id === "devices"}
+            <FrameIcon kind={it.id} />
+          {/if}
           <span class="label">
             {it.label}{#if it.phase}<em>Phase {it.phase}</em>{/if}
           </span>
@@ -181,6 +186,13 @@
   }
   li button.soon {
     color: rgba(255, 255, 255, 0.55);
+  }
+  li button.with-icon {
+    gap: 10px;
+  }
+  .with-icon .label {
+    flex: 1;
+    min-width: 0;
   }
   em {
     font-style: normal;

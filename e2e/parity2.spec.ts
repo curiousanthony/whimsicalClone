@@ -153,8 +153,16 @@ test("wireframe frames picker and components match Whimsical", async ({ page }) 
   await page.keyboard.press("f");
   const panel = page.getByRole("region", { name: "frames" });
   await expect(panel).toBeVisible();
-  for (const label of ["Plain", "Window", "iPhone", "Android", "Tablet", "Watch", "iPhone Duo"])
-    await expect(panel.getByText(label, { exact: true })).toBeVisible();
+  for (const label of ["Plain", "Window", "iPhone", "Android", "Tablet", "Watch", "iPhone Duo"]) {
+    const text = panel.getByText(label, { exact: true });
+    await expect(text).toBeVisible();
+    const icon = text.locator("..").locator("svg");
+    await expect(icon).toBeVisible();
+    const iconBox = (await icon.boundingBox())!;
+    const textBox = (await text.boundingBox())!;
+    expect(iconBox.x + iconBox.width).toBeLessThan(textBox.x);
+    expect(Math.abs(iconBox.y + iconBox.height / 2 - (textBox.y + textBox.height / 2))).toBeLessThan(2);
+  }
   await page.keyboard.press("2");
   expect(await page.evaluate(() => window.__wc!.tool)).toBe("frame:window");
   await page.mouse.move(300, 150);
