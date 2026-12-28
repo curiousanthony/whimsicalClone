@@ -1,6 +1,6 @@
-# Whimsical Clone
+# Whimsy
 
-A personal, **fully offline** Mac app for wireframes, mind maps, diagrams and drawing, with Whimsical's look and keyboard shortcuts. No account, no collaboration, no templates, no network at runtime.
+**Whimsy** (formerly “Whimsical Clone”) is a personal, **fully offline** Mac app for wireframes, mind maps, diagrams and drawing, with Whimsical's look and keyboard shortcuts. No account, no collaboration, no templates, no network at runtime.
 
 - Approved spec: [issue #2](https://github.com/curiousanthony/whimsicalClone/issues/2) · Roadmap: [issue #1](https://github.com/curiousanthony/whimsicalClone/issues/1)
 - Reference screens: [`prototypes/`](prototypes/) (open `prototypes/index.html` in a browser)
@@ -40,10 +40,10 @@ cargo test --manifest-path src-tauri/Cargo.toml
 
 ```sh
 pnpm tauri build --bundles app
-open "src-tauri/target/release/bundle/macos/Whimsical Clone.app"
+open "src-tauri/target/release/bundle/macos/Whimsy.app"
 ```
 
-CI also builds the `.app` on `macos-latest` for every pull request and uploads it as the **Whimsical-Clone-macOS** artifact. The app is not signed or notarised, so the first time you open a downloaded copy, right-click it and choose **Open**.
+CI also builds the `.app` on `macos-latest` for every pull request and uploads it as the **Whimsy-macOS** artifact. The app is not signed or notarised, so the first time you open a downloaded copy, right-click it and choose **Open**.
 
 ## In-app updates
 
@@ -95,6 +95,8 @@ Keyboard (Phase 2):
 ## Files, library and Home screen (Phase 3)
 
 **Where boards live (macOS):** `~/Library/Application Support/com.curiousanthony.whimsicalclone/`
+
+The app was renamed from “Whimsical Clone” to **Whimsy**. The bundle identifier `com.curiousanthony.whimsicalclone` is intentionally unchanged, so the renamed app keeps reading the same Application Support folder and existing boards stay where they are. The on-disk board format id (`whimsical-clone/board`) and the `.wcboard` extension are unchanged for the same reason.
 
 | Path | What |
 |---|---|

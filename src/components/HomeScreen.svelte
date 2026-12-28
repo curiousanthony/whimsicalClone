@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import whimsyIcon from "../assets/whimsy-icon.png";
   import {
     Clock,
     LayoutGrid,
@@ -62,6 +63,10 @@
   let thumbs = $state<Record<string, string>>({});
   let dropTarget = $state<string | null>(null);
 
+  function boardName(b: { name: string }) {
+    void version;
+    return b.name;
+  }
   const folders = $derived((void version, [...lib.folders].sort((a, b) => a.order - b.order)));
   const counts = $derived.by(() => {
     void version;
@@ -130,14 +135,29 @@
     return lib.folders.find((f) => f.id === id)?.name ?? null;
   }
 
+  let renameCancelled = false;
   function startRename(b: BoardEntry) {
     menuFor = null;
+    renameCancelled = false;
     renaming = b.id;
     renameValue = b.name;
   }
   async function commitRename() {
-    if (renaming) await lib.rename(renaming, renameValue);
+    const id = renaming;
+    if (!id) return;
     renaming = null;
+    if (renameCancelled) return;
+    await lib.rename(id, renameValue);
+  }
+  /** Focus the field and select the current name, so typing replaces it. */
+  function focusSelect(node: HTMLInputElement) {
+    // focus synchronously, so the very next keystroke already goes into the field
+    node.focus();
+    node.select();
+    // the click that opened the field may still move the caret to its end: select again after it
+    queueMicrotask(() => {
+      if (document.activeElement === node) node.select();
+    });
   }
   async function commitNewFolder() {
     if (newFolder !== null && newFolder.trim()) {
@@ -195,7 +215,7 @@
 <div class="home">
   <div class="drag" data-tauri-drag-region></div>
   <aside class="sidebar glass">
-    <div class="brand"><span class="logo"><Workflow size={15} /></span>Whimsical clone</div>
+    <div class="brand"><img class="logo" src={whimsyIcon} alt="" draggable="false" />Whimsy</div>
     <nav aria-label="Boards">
       <button
         class="nav"
@@ -374,7 +394,7 @@
             class="card"
             class:dim={bd?.kind === "offline" || bd?.kind === "missing"}
             role="listitem"
-            aria-label={b.name}
+            aria-label={boardName(b)}
             draggable={view.kind !== "trash"}
             ondragstart={(e) => e.dataTransfer?.setData("text/board-id", b.id)}
             oncontextmenu={(e) => {
@@ -386,7 +406,7 @@
           >
             <button
               class="thumb"
-              aria-label="Open {b.name}"
+              aria-label="Open {boardName(b)}"
               ondblclick={() => view.kind !== "trash" && actions.open(b.id)}
               onclick={() => view.kind !== "trash" && actions.open(b.id)}
             >
@@ -406,15 +426,21 @@
             </button>
             <div class="meta">
               {#if renaming === b.id}
-                <!-- svelte-ignore a11y_autofocus -->
                 <input
                   class="rename"
                   aria-label="Board name"
-                  autofocus
+                  use:focusSelect
                   bind:value={renameValue}
                   onkeydown={(e) => {
-                    if (e.key === "Enter") commitRename();
-                    if (e.key === "Escape") renaming = null;
+                    e.stopPropagation();
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      void commitRename();
+                    }
+                    if (e.key === "Escape") {
+                      renameCancelled = true;
+                      renaming = null;
+                    }
                   }}
                   onblur={commitRename}
                 />
@@ -614,14 +640,13 @@
     font-weight: 700;
     padding: 0 8px 14px;
   }
+  /* The Liquid Glass app icon already carries its own ~10 % transparent margin. */
   .logo {
-    width: 24px;
-    height: 24px;
-    border-radius: 7px;
-    background: var(--purple);
-    color: #fff;
-    display: grid;
-    place-items: center;
+    width: 30px;
+    height: 30px;
+    margin: -3px -3px -3px -3px;
+    display: block;
+    user-select: none;
   }
   nav {
     flex: 1;

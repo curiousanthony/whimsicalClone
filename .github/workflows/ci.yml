@@ -77,9 +77,9 @@ jobs:
       - name: Package the .app
         run: |
           cd "src-tauri/target/universal-apple-darwin/release/bundle/macos"
-          ditto -c -k --keepParent "Whimsical Clone.app" "${{ github.workspace }}/Whimsical-Clone-macOS.zip"
+          ditto -c -k --keepParent "Whimsy.app" "${{ github.workspace }}/Whimsy-macOS.zip"
       - uses: actions/upload-artifact@v4
         with:
-          name: Whimsical-Clone-macOS
-          path: Whimsical-Clone-macOS.zip
+          name: Whimsy-macOS
+          path: Whimsy-macOS.zip
           retention-days: 14

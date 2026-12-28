@@ -1,6 +1,7 @@
 <script lang="ts">
   import { X } from "@lucide/svelte";
   import type { PanelDef } from "../../lib/canvas/toolbar";
+  import FrameIcon from "./FrameIcon.svelte";
   import Keys from "./Keys.svelte";
   import Tip from "./Tip.svelte";
 
@@ -53,6 +54,15 @@
     } else if (e.key === "ArrowUp" && n) {
       e.preventDefault();
       hi = Math.max(0, hi - 1);
+    } else if (/^[1-9]$/.test(e.key) && !q && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      // key chips (frames 1–7, shapes…) arm that item straight away
+      const it = items.find((x) => x.keys?.includes(e.key));
+      if (it?.tool) {
+        e.preventDefault();
+        e.stopPropagation();
+        onPick(it.tool);
+        input?.blur();
+      }
     } else if (e.key === "Enter" && n) {
       e.preventDefault();
       const it = items[Math.min(hi, n - 1)];
@@ -83,6 +93,7 @@
     {#each items as it, i (it.id)}
       <li>
         <button
+          class:with-icon={panel.id === "devices"}
           class:soon={!it.tool}
           class:hi={i === hi && !!q.trim()}
           class:armed={!!it.tool && it.tool === armed}
@@ -92,6 +103,9 @@
           onpointerenter={() => (hi = i)}
           onclick={() => pick(it.tool)}
         >
+          {#if panel.id === "devices"}
+            <FrameIcon kind={it.id} />
+          {/if}
           <span class="label">
             {it.label}{#if it.phase}<em>Phase {it.phase}</em>{/if}
           </span>
@@ -172,6 +186,13 @@
   }
   li button.soon {
     color: rgba(255, 255, 255, 0.55);
+  }
+  li button.with-icon {
+    gap: 10px;
+  }
+  .with-icon .label {
+    flex: 1;
+    min-width: 0;
   }
   em {
     font-style: normal;

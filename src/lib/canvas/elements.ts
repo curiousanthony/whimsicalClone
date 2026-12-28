@@ -17,12 +17,17 @@ import type {
   TextStyle,
 } from "./types";
 
+/** Whimsical default diagram border (light blue-gray). */
+export const DIAGRAM_BORDER = "#c4cfda";
+/** Whimsical connector slate gray. */
+export const CONNECTOR_COLOUR = "#798897";
+
 /** Default sizes, multiples of the 12 px snap grid so new shapes line up. */
 export const SHAPE_SIZES: Record<ShapeKind, { w: number; h: number }> = {
-  rect: { w: 168, h: 96 },
-  pill: { w: 168, h: 72 },
-  oval: { w: 120, h: 120 },
-  diamond: { w: 168, h: 108 },
+  rect: { w: 192, h: 96 },
+  pill: { w: 192, h: 96 },
+  oval: { w: 144, h: 144 },
+  diamond: { w: 192, h: 144 },
   trapezoid: { w: 168, h: 96 },
   triangle: { w: 132, h: 120 },
   hexagon: { w: 168, h: 96 },
@@ -59,7 +64,7 @@ export const STICKY_COLOURS = [
   { name: "Grey", fill: "#e6ebef" },
 ];
 
-export function defaultFont(size = 14): TextStyle {
+export function defaultFont(size = 18): TextStyle {
   return { size, bold: false, align: "center" };
 }
 
@@ -78,7 +83,17 @@ function base(r: Rect): Omit<ElementBase, "type"> {
 }
 
 export function makeShape(kind: ShapeKind, r: Rect, extra: Partial<ShapeElement> = {}): ShapeElement {
-  return { ...base(r), type: "shape", shape: kind, radius: 6, text: "", font: defaultFont(), ...extra };
+  return {
+    ...base(r),
+    type: "shape",
+    shape: kind,
+    radius: 2,
+    text: "",
+    font: defaultFont(),
+    // Whimsical default "Outline": white fill, 2px light blue-gray border, no shadow
+    style: { ...defaultStyle(), fill: "#ffffff", stroke: DIAGRAM_BORDER, strokeWidth: 2 },
+    ...extra,
+  };
 }
 
 export function makeText(r: Rect, extra: Partial<TextElement> = {}): TextElement {
@@ -135,7 +150,7 @@ export function makeConnector(
       { x: start.x, y: start.y },
       { x: end.x, y: end.y },
     ],
-    style: { ...defaultStyle(), fill: "transparent", stroke: "#4a5a69", strokeWidth: 1.5 },
+    style: { ...defaultStyle(), fill: "transparent", stroke: CONNECTOR_COLOUR, strokeWidth: 4 },
     ...extra,
   };
 }
@@ -165,6 +180,25 @@ export function normalizeElement(raw: BoardElement): BoardElement {
   }
   if ((e.type === "shape" || e.type === "text" || e.type === "sticky") && !e.font)
     return { ...e, font: defaultFont() } as BoardElement;
+  // Boards saved before the parity pass carry the old default look (1.5px #8a99a8 border, 6px
+  // corners, 14px text). Bring those untouched defaults to Whimsical's current default look.
+  if (e.type === "shape") {
+    const sh = e as ShapeElement;
+    const oldStroke = sh.style.stroke === "#8a99a8" && sh.style.strokeWidth === 1.5;
+    if (oldStroke || sh.radius === 6 || sh.font?.size === 14) {
+      return {
+        ...sh,
+        radius: sh.radius === 6 ? 2 : sh.radius,
+        font: sh.font?.size === 14 ? { ...sh.font, size: 18 } : sh.font,
+        style: oldStroke ? { ...sh.style, stroke: DIAGRAM_BORDER, strokeWidth: 2 } : sh.style,
+      };
+    }
+  }
+  if (e.type === "connector") {
+    const c = e as ConnectorElement;
+    if (c.style.stroke === "#4a5a69" && c.style.strokeWidth === 1.5)
+      return { ...c, style: { ...c.style, stroke: CONNECTOR_COLOUR, strokeWidth: 4 } };
+  }
   return e;
 }
 

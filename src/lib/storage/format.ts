@@ -63,7 +63,7 @@ export function parseBoard(text: string): BoardFile {
   }
   if (!raw || typeof raw !== "object") throw new BoardFormatError("Not a board file");
   const f = raw as Partial<BoardFile>;
-  if (f.format !== BOARD_FORMAT) throw new BoardFormatError("Not a Whimsical Clone board file");
+  if (f.format !== BOARD_FORMAT) throw new BoardFormatError("Not a Whimsy board file");
   if (typeof f.version !== "number" || f.version > BOARD_VERSION)
     throw new BoardFormatError(`Board file version ${String(f.version)} needs a newer version of the app`);
   if (typeof f.id !== "string" || !Array.isArray(f.elements))

@@ -176,7 +176,15 @@
     },
   };
 
-  const boardTitle = $derived((void libVersion, open?.entry.name ?? ""));
+  /**
+   * Name shown in the board header. `open.entry` is wrapped by Svelte's $state proxy, which caches
+   * `name`; Library.rename changes the raw entry, so the cached value stayed "Untitled board".
+   * The rename handler therefore records the new name here as well.
+   */
+  let renamed = $state<{ id: string; name: string } | null>(null);
+  const boardTitle = $derived(
+    (void libVersion, open ? (renamed && renamed.id === open.entry.id ? renamed.name : open.entry.name) : ""),
+  );
   const saveStatus = $derived((void sessionVersion, open?.session.statusText ?? ""));
   const offline = $derived((void sessionVersion, open?.session.state === "offline"));
 </script>
@@ -198,7 +206,13 @@
           focusSearch = true;
           void goHome();
         }}
-        onRename={(n) => open && lib?.rename(open.entry.id, n)}
+        onRename={(n) => {
+          if (!open || !lib) return;
+          const id = open.entry.id;
+          const name = n.trim();
+          if (name) renamed = { id, name };
+          void lib.rename(id, n);
+        }}
         onInfo={() => (infoOpen = true)}
         onSaveAs={() => open && actions.saveAs(open.entry.id)}
         onExport={() => open && actions.exportBoard(open.entry.id)}

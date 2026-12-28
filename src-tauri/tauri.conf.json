@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Whimsical Clone",
+  "productName": "Whimsy",
   "version": "0.1.0",
   "identifier": "com.curiousanthony.whimsicalclone",
   "build": {
@@ -15,7 +15,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "Whimsical Clone",
+        "title": "Whimsy",
         "width": 1280,
         "height": 820,
         "minWidth": 900,

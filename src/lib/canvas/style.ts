@@ -2,7 +2,7 @@ import type { ElementStyle, StrokeStyle } from "./types";
 
 /** Whimsical-like default theme (hex values approximated from screenshots, spec §6). */
 export const PALETTE: { name: string; fill: string; stroke: string }[] = [
-  { name: "White", fill: "#ffffff", stroke: "#293845" },
+  { name: "White", fill: "#ffffff", stroke: "#c4cfda" },
   { name: "Light grey", fill: "#eef2f5", stroke: "#8a99a8" },
   { name: "Grey", fill: "#d5dde4", stroke: "#5f6f7e" },
   { name: "Dark grey", fill: "#5f6f7e", stroke: "#293845" },
@@ -23,16 +23,26 @@ export function defaultStyle(): ElementStyle {
   return { fill: "#ffffff", stroke: "#293845", strokeStyle: "solid", strokeWidth: 1.5, opacity: 1 };
 }
 
-/** Whimsical's three shape styles: Fill, Border (solid border + lighter fill), Dashed. */
-export type ShapeStyleKind = "fill" | "border" | "dashed";
+/** Whimsical's shape styles: Fill, Outline, Dash, Transparent. */
+export type ShapeStyleKind = "fill" | "border" | "dashed" | "transparent";
+
+export const DIAGRAM_STROKE_WIDTH = 2;
+
+/** Which style a shape currently shows (for the floating toolbar). */
+export function styleKindOf(st: ElementStyle): ShapeStyleKind {
+  if (st.strokeStyle === "dashed") return "dashed";
+  if (st.fill === "transparent") return "transparent";
+  if (st.strokeStyle === "none") return "fill";
+  return "border";
+}
 
 export function applyStyleKind(colour: { fill: string; stroke: string }, kind: ShapeStyleKind): ElementStyle {
   const strokeStyle: StrokeStyle = kind === "dashed" ? "dashed" : kind === "fill" ? "none" : "solid";
   return {
-    fill: kind === "fill" ? colour.stroke : colour.fill,
+    fill: kind === "fill" ? colour.stroke : kind === "transparent" ? "transparent" : colour.fill,
     stroke: colour.stroke,
     strokeStyle,
-    strokeWidth: 1.5,
+    strokeWidth: DIAGRAM_STROKE_WIDTH,
     opacity: 1,
   };
 }

@@ -27,13 +27,12 @@ import {
   makeSticky,
   makeText,
 } from "./elements";
-import { connectorLayout, distToPolyline, flatten, nearestSide } from "./connectors";
-import { snapToObjects, type Guide } from "./snapping";
+import { connectorLayout, distToPolyline, flatten, midpoint, nearestSide } from "./connectors";
+import { snapSpacing, snapToObjects, type Guide } from "./snapping";
 import {
   DEVICE_LABELS,
   DEVICE_SIZES,
   FRAME_TITLE,
-  WF,
   WIRE_SIZES,
   deviceOf,
   fitWidth,
@@ -74,6 +73,7 @@ import { PANELS } from "./toolbar";
 import { deleteKeepingConnections, saveAsDefaultStyle, withDefaultStyle } from "./menu";
 import { textHeight, LINE_HEIGHT } from "./text";
 import { textBox } from "./shapes";
+import { DRAW_CURSORS } from "./cursors";
 import { DOT_OFFSET, LINK_BADGE_R, SIDES, SECTION_TITLE, dotPositions, isDark, linkBadge } from "./renderer";
 import {
   SHAPE_KINDS,
@@ -100,7 +100,9 @@ export const HANDLE_HIT = 7;
 export const DUPLICATE_OFFSET = 24;
 export const DEFAULT_RECT = SHAPE_SIZES.rect;
 /** Gap between a shape and the one quick-added next to it. */
-export const QUICK_ADD_GAP = 72;
+export const QUICK_ADD_GAP = 96;
+/** Gap between sibling shapes stacked by a branching quick add (Whimsical ~56px). */
+export const QUICK_ADD_SIBLING_GAP = 56;
 /** Object snapping distance, in screen pixels. */
 export const SNAP_DISTANCE = 6;
 export const MIN_SIZE = 4;
@@ -448,7 +450,8 @@ export class Editor {
   }
   get cursor(): string {
     const i = this.interaction;
-    if (this.mode === "drawing" && this.draw.tool !== "lasso" && !this.spaceHeld) return "none";
+    if (this.mode === "drawing" && !this.spaceHeld && this.interaction.kind !== "pan")
+      return DRAW_CURSORS[this.draw.tool];
     if (i.kind === "pan") return "grabbing";
     if (this.spaceHeld || this.tool === "hand") return "grab";
     if (this.zHeld) return "zoom-in";
@@ -568,15 +571,27 @@ export class Editor {
   /** The panel to show: the one opened, while its own tool or one of its items is armed. */
   get openPanel(): string | null {
     const p = this.panel;
-    return p && (this.tool === p || this.panelHas(p, this.tool)) ? p : null;
+    return p &&
+      (this.tool === p || (p === "devices" && this.tool === "device") || this.panelHas(p, this.tool))
+      ? p
+      : null;
   }
   private panelHas(panel: string, t: string): boolean {
     if (panel === "icons") return t.startsWith("icon:");
     return !!PANELS[panel]?.items.some((i) => i.tool === t);
   }
+  /** Picking an item in the Components panel arms it and gives the toolbar back, so the placement preview is visible and the next canvas click places it. */
+  armFromPanel(t: Tool) {
+    this.setTool(t);
+    if (this.panel === "components") {
+      this.panel = null;
+      this.notify();
+    }
+  }
   setTool(t: Tool) {
     this.stopEditing();
-    if (PANELS[t]) this.panel = t;
+    if (t === "device") this.panel = "devices";
+    else if (PANELS[t]) this.panel = t;
     else if (!(this.panel && this.panelHas(this.panel, t))) this.panel = null;
     this.tool = t;
     if (t !== "icons") this.iconTarget = null;
@@ -614,6 +629,13 @@ export class Editor {
           distToPolyline(world, flatten(el)) <= tol + 3 / this.camera.zoom
         )
           return el;
+        // the label sits in a gap of the line: clicking its text still hits the connector
+        if (el.text) {
+          const m = midpoint(flatten(el));
+          const lw = el.text.length * 7 + 18;
+          const lh = 13 * 1.4 * el.text.split("\n").length + 8;
+          if (Math.abs(world.x - m.x) <= lw / 2 && Math.abs(world.y - m.y) <= lh / 2) return el;
+        }
         continue;
       }
       if (el.type === "frame" && world.y < el.y && world.y >= el.y - FRAME_TITLE.height) {
@@ -647,23 +669,141 @@ export class Editor {
     return opts.soft ? section : null;
   }
 
-  /** Connection dot under the pointer (screen), if the dots are showing. */
+  /**
+   * Where a quick add on `side` of `src` puts the new shape (Whimsical):
+   * straight ahead, 96px away, while that slot is free; once a shape occupies it, the next free
+   * tree-branch sibling slot (below the lowest sibling for left/right triggers, beside the column
+   * for top/bottom triggers, alternating right then left).
+   */
+  quickAddPlan(src: BoardElement, side: Side): { x: number; y: number; branched: boolean; enter: Side } {
+    const sticky = src.type === "sticky";
+    const gap = sticky ? 24 : QUICK_ADD_GAP;
+    const d = { top: [0, -1], bottom: [0, 1], left: [-1, 0], right: [1, 0] }[side] as [number, number];
+    const opposite = { top: "bottom", bottom: "top", left: "right", right: "left" }[side] as Side;
+    const w = src.w;
+    const h = src.h;
+    const x0 = src.x + d[0] * (src.w + gap);
+    const y0 = src.y + d[1] * (src.h + gap);
+    const others = this.scene
+      .ordered()
+      .filter(
+        (e) =>
+          e.id !== src.id &&
+          e.type !== "connector" &&
+          !isContainer(e) &&
+          !(e.type === "mindnode" && e.hidden),
+      );
+    const hits = (x: number, y: number) =>
+      others.some((o) => rectsIntersect(o, { x: x + 1, y: y + 1, w: w - 2, h: h - 2 }));
+    if (!hits(x0, y0)) return { x: x0, y: y0, branched: false, enter: opposite };
+    const sib = QUICK_ADD_SIBLING_GAP;
+    if (d[0] !== 0) {
+      // left/right trigger: stack downwards in the column of the shapes already on that side
+      const column = others.filter((o) =>
+        d[0] === 1
+          ? o.x >= src.x + src.w - 1 && o.x < src.x + src.w + gap + w
+          : o.x + o.w <= src.x + 1 && o.x + o.w > src.x - gap - w,
+      );
+      const blockers = column.filter((o) => o.y < y0 + h && o.y + o.h > y0);
+      const ref = blockers.length ? blockers : column;
+      const x = ref.length
+        ? d[0] === 1
+          ? Math.min(...ref.map((o) => o.x))
+          : Math.max(...ref.map((o) => o.x + o.w)) - w
+        : x0;
+      let y = (ref.length ? Math.max(...ref.map((o) => o.y + o.h)) : y0 + h) + sib;
+      for (let k = 0; k < 40 && hits(x, y); k++) {
+        const hit = others.filter((o) => rectsIntersect(o, { x: x + 1, y: y + 1, w: w - 2, h: h - 2 }));
+        y = Math.max(...hit.map((o) => o.y + o.h)) + sib;
+      }
+      return { x, y, branched: true, enter: opposite };
+    }
+    // top/bottom trigger: next free slot beside the column, right first then left, then further out
+    for (let k = 1; k < 20; k++) {
+      for (const dir of [1, -1]) {
+        const x = x0 + dir * k * (w + sib);
+        if (!hits(x, y0)) return { x, y: y0, branched: true, enter: d[1] === 1 ? "top" : "bottom" };
+      }
+    }
+    return { x: x0, y: y0 + d[1] * (h + sib), branched: true, enter: opposite };
+  }
+
+  /**
+   * Hovering a quick-add trigger (Whimsical): a gray preview arrow plus a ghost of the shape a click
+   * would add, straight ahead or in the next free tree-branch slot.
+   */
+  quickAddPreview(): { connector: ConnectorElement; ghost: BoardElement | null; branched: boolean } | null {
+    if (this.interaction.kind !== "idle" || !this.hoverDot || this.tool !== "select") return null;
+    const host = this.triggerHost;
+    const src = host ? this.scene.get(host) : undefined;
+    if (!src || !isConnectable(src)) return null;
+    const side = this.hoverDot;
+    const plan = this.quickAddPlan(src, side);
+    const copy = cloneElements([src], 0, 0)[0]!;
+    const ghost = {
+      ...copy,
+      id: "__quick_ghost",
+      x: plan.x,
+      y: plan.y,
+      groupIds: [],
+      ...(hasText(copy) ? { text: "" } : {}),
+    } as BoardElement;
+    const els: Record<ElementId, BoardElement> = { ...this.scene.data.elements, [ghost.id]: ghost };
+    const base = makeConnector(
+      { id: src.id, side, x: src.x, y: src.y },
+      { id: ghost.id, side: plan.enter, x: plan.x, y: plan.y },
+    );
+    const connector = {
+      ...base,
+      id: "__quick_preview",
+      style: { ...base.style, stroke: "#a9b6c2" },
+      ...connectorLayout(base, els),
+    } as ConnectorElement;
+    return { connector, ghost, branched: plan.branched };
+  }
+
+  /** Element whose quick-add triggers are drawn: the single selected shape, else the hovered one. */
+  get triggerHost(): ElementId | null {
+    if (this.tool !== "select" || this.editingId || this.mode === "drawing") return this.dotsFor;
+    const sel = this.selectedTriggerHost();
+    return sel ? sel.id : this.dotsFor;
+  }
+
+  /** The single selected element that shows quick-add triggers, if any. */
+  private selectedTriggerHost(): BoardElement | null {
+    if (this.scene.selection.size !== 1) return null;
+    const only = this.scene.get([...this.scene.selection][0]!);
+    if (only && isConnectable(only) && only.type !== "mindnode" && !only.locked) return only;
+    return null;
+  }
+
+  /** Quick-add trigger under the pointer (screen), if the triggers are showing. */
   dotAt(screen: Point): Side | null {
-    const el = this.dotsFor ? this.scene.get(this.dotsFor) : undefined;
+    const host = this.triggerHost;
+    const el = host ? this.scene.get(host) : undefined;
     if (!el) return null;
     const pos = dotPositions(this.camera, el);
-    const used = this.usedSides(el.id);
+    // Whimsical keeps the trigger on a side that already has a connector, so a click can branch
     for (const side of SIDES) {
-      if (used.has(side)) continue;
       const p = pos[side];
-      if (Math.hypot(p.x - screen.x, p.y - screen.y) <= 9) return side;
+      // generous hit area (~20×24px) reaching ~12px outside the edge and a little inside it
+      const dx = screen.x - p.x;
+      const dy = screen.y - p.y;
+      const horiz = side === "left" || side === "right";
+      const outward = side === "right" || side === "bottom" ? 1 : -1;
+      const along = horiz ? dy : dx;
+      const across = (horiz ? dx : dy) * outward;
+      if (Math.abs(along) <= 12 && across >= -8 && across <= 16) return side;
     }
     return null;
   }
 
-  /** Which element should show connection dots for a pointer at `screen`. */
+  /** Which element should show quick-add triggers for a pointer at `screen`. */
   private dotsTarget(screen: Point, world: Point): ElementId | null {
     if (this.tool !== "select" || this.editingId) return null;
+    // a selected shape keeps its four triggers wherever the mouse goes (Whimsical)
+    const sel = this.selectedTriggerHost();
+    if (sel) return sel.id;
     const cur = this.dotsFor ? this.scene.get(this.dotsFor) : undefined;
     if (cur && !cur.locked) {
       const m = (DOT_OFFSET + 12) / this.camera.zoom;
@@ -671,13 +811,6 @@ export class Editor {
     }
     const hit = this.hitTest(world);
     if (hit && isConnectable(hit) && hit.type !== "mindnode" && !hit.locked) return hit.id;
-    if (this.scene.selection.size === 1) {
-      const only = this.scene.get([...this.scene.selection][0]!);
-      if (only && isConnectable(only) && only.type !== "mindnode" && !only.locked) {
-        const m = (DOT_OFFSET + 12) / this.camera.zoom;
-        if (rectContainsPoint(only, world, m)) return only.id;
-      }
-    }
     void screen;
     return null;
   }
@@ -704,7 +837,10 @@ export class Editor {
       return null;
     const b = this.selectionScreenBounds();
     if (!b) return null;
+    // triggers are checked before handles, so the middle of an edge starts a connector, not a resize
+    const onTrigger = !!this.dotAt(screen);
     for (const h of HANDLES) {
+      if (onTrigger && (h === "n" || h === "s" || h === "e" || h === "w")) continue;
       const p = handlePoint(b, h);
       if (Math.abs(p.x - screen.x) <= HANDLE_HIT && Math.abs(p.y - screen.y) <= HANDLE_HIT) return h;
     }
@@ -785,8 +921,9 @@ export class Editor {
       return this.notify();
     }
     const dot = this.dotAt(screen);
-    if (dot && this.dotsFor) {
-      const el = this.scene.get(this.dotsFor)!;
+    if (dot && this.triggerHost) {
+      const el = this.scene.get(this.triggerHost)!;
+      this.dotsFor = el.id;
       this.interaction = {
         kind: "connect",
         startScreen: screen,
@@ -1052,7 +1189,11 @@ export class Editor {
           i.tool === "text" ||
           i.tool === "sticky" ||
           i.tool === "mindmap" ||
-          (isShapeTool(i.tool) && this.mode === "diagram");
+          (isShapeTool(i.tool) && this.mode === "diagram") ||
+          // wireframe Button, Checkbox and Text input start editing right away (not the Rectangle)
+          i.tool === "wire:button" ||
+          i.tool === "wire:checkbox" ||
+          i.tool === "wire:input";
         if (id && typeInto) editAfter = id;
         this.tool = "select";
         this.panel = null;
@@ -1060,8 +1201,11 @@ export class Editor {
       }
       case "connect": {
         if (!i.tx) {
-          // click on a connection dot: quick-add a connected copy on that side
-          if (i.dot && i.from.id) this.quickAdd(i.from.id, i.dot);
+          // click on a quick-add trigger: add a connected copy on that side and type into it
+          if (i.dot && i.from.id) {
+            const added = this.quickAdd(i.from.id, i.dot);
+            if (added && hasText(added) && added.type !== "sticky") editAfter = added.id;
+          }
           break;
         }
         const world = screenToWorld(this.camera, { x: p.x, y: p.y });
@@ -1071,6 +1215,9 @@ export class Editor {
         else {
           void world;
           i.tx.commit(i.id ? [i.id] : []);
+          // dragged from a trigger onto empty canvas: the loose connector opens its label
+          const c2 = i.id ? (this.scene.get(i.id) as ConnectorElement | undefined) : undefined;
+          if (i.dot && c2 && !c2.end.id) editAfter = c2.id;
         }
         this.tool = "select";
         break;
@@ -1131,7 +1278,7 @@ export class Editor {
     // right-click ▸ Save as default style (wireframe boxes keep their greyscale look)
     if (!(el.type === "shape" && this.mode === "wireframe")) el = withDefaultStyle(el);
     if (el.type === "shape" && this.mode === "wireframe")
-      return { ...el, radius: 4, style: { ...el.style, fill: "#ffffff", stroke: WF.line, strokeWidth: 1.5 } };
+      return { ...el, radius: 2, style: { ...el.style, fill: "#ffffff", stroke: "#c4cfda", strokeWidth: 2 } };
     if (el.type === "wire" && el.kind === "annotation") {
       const n = this.scene.ordered().filter((e) => e.type === "wire" && e.kind === "annotation").length;
       return { ...el, text: String(n + 1) };
@@ -1142,7 +1289,11 @@ export class Editor {
   /** Where a click with `tool` at world point `c` puts the new element (also the cursor preview). */
   private placementRect(tool: string, c: Point, p: PointerInput): Rect {
     if (tool === "wire:line") return this.placeLine(c, p);
-    const size = defaultSizeFor(tool);
+    const size = tool === "rect" && this.mode === "wireframe" ? { w: 240, h: 168 } : defaultSizeFor(tool);
+    if (isFrameTool(tool)) {
+      // frames: preview and click both centre the frame on the pointer (Whimsical)
+      return { x: this.snapValue(c.x - size.w / 2), y: this.snapValue(c.y - size.h / 2), ...size };
+    }
     const x = tool === "text" ? this.snapValue(c.x) : this.snapValue(c.x - size.w / 2);
     const y = tool === "text" ? this.snapValue(c.y - 12) : this.snapValue(c.y - size.h / 2);
     return tool === "text" ? { x, y, ...size } : this.alignToNeighbours({ x, y, ...size });
@@ -1263,9 +1414,31 @@ export class Editor {
       if (others.length < 600) {
         const cand = { x: i.bounds0.x + rawDx, y: i.bounds0.y + rawDy, w: i.bounds0.w, h: i.bounds0.h };
         const r = snapToObjects(cand, others, SNAP_DISTANCE / this.camera.zoom);
-        if (r.guides.some((g) => g.axis === "x")) dx = rawDx + r.dx;
-        if (r.guides.some((g) => g.axis === "y")) dy = rawDy + r.dy;
+        const snapX = r.guides.some((g) => g.axis === "x");
+        const snapY = r.guides.some((g) => g.axis === "y");
+        if (snapX) dx = rawDx + r.dx;
+        if (snapY) dy = rawDy + r.dy;
         this.guides = r.guides;
+        // equal spacing (Figma-style): wins on an axis when it is the closer correction
+        const boxes = others.filter((e) => !isContainer(e)).map((e) => ({ x: e.x, y: e.y, w: e.w, h: e.h }));
+        if (boxes.length >= 2) {
+          const sp = snapSpacing(cand, boxes, (SNAP_DISTANCE + 2) / this.camera.zoom);
+          if (sp.snappedX && (!snapX || Math.abs(sp.dx) < Math.abs(r.dx) - 0.01)) {
+            dx = rawDx + sp.dx;
+            // horizontal spacing measurements are horizontal lines (axis "y")
+            this.guides = [
+              ...this.guides.filter((g) => g.axis !== "x"),
+              ...sp.guides.filter((g) => g.axis === "y"),
+            ];
+          }
+          if (sp.snappedY && (!snapY || Math.abs(sp.dy) < Math.abs(r.dy) - 0.01)) {
+            dy = rawDy + sp.dy;
+            this.guides = [
+              ...this.guides.filter((g) => g.axis !== "y" || !!g.spacing),
+              ...sp.guides.filter((g) => g.axis === "x"),
+            ];
+          }
+        }
       }
     }
     for (const [id, o] of i.origins) {
@@ -1472,6 +1645,49 @@ export class Editor {
     );
   }
 
+  /** Selection bar ▸ Add icon: the next icon picked in the Icons panel goes inside the shape. */
+  requestShapeIcon() {
+    const el = this.scene.selected()[0];
+    if (!el || el.type !== "shape") return;
+    this.setTool("icons");
+    this.iconTarget = el.id;
+    this.notify();
+  }
+
+  /** Selection bar ▸ Rotate: turns the selected shapes 90° clockwise. */
+  rotateSelection() {
+    const shapes = this.scene.selected().filter((e) => e.type === "shape" && !e.locked);
+    if (!shapes.length) return;
+    this.scene.transact(
+      "Rotate",
+      (tx) => {
+        for (const e of shapes) {
+          const cx = e.x + e.w / 2;
+          const cy = e.y + e.h / 2;
+          tx.update(e.id, {
+            x: cx - e.h / 2,
+            y: cy - e.w / 2,
+            w: e.h,
+            h: e.w,
+            rotation: (((e.rotation ?? 0) + 90) % 360) as BoardElement["rotation"],
+          });
+        }
+      },
+      shapes.map((e) => e.id),
+    );
+  }
+
+  /** Selection bar ▸ switch shape. */
+  setShapeKind(shape: ShapeKind) {
+    const shapes = this.scene.selected().filter((e) => e.type === "shape" && !e.locked);
+    if (!shapes.length) return;
+    this.scene.transact(
+      "Switch shape",
+      (tx) => shapes.forEach((e) => tx.update(e.id, { shape })),
+      shapes.map((e) => e.id),
+    );
+  }
+
   duplicate() {
     if (!this.guard() || this.scene.selection.size === 0) return;
     const clones = cloneElements(this.scene.selected(), DUPLICATE_OFFSET, DUPLICATE_OFFSET);
@@ -1491,21 +1707,12 @@ export class Editor {
     const src = this.scene.get(id);
     if (!src || !isConnectable(src)) return null;
     const sticky = src.type === "sticky";
-    const gap = sticky ? 24 : QUICK_ADD_GAP;
-    const d = { top: [0, -1], bottom: [0, 1], left: [-1, 0], right: [1, 0] }[side] as [number, number];
-    let x = src.x + d[0] * (src.w + gap);
-    let y = src.y + d[1] * (src.h + gap);
-    // step sideways until the spot is free
-    const others = this.scene.ordered().filter((e) => e.type !== "connector" && !isContainer(e));
-    for (let k = 0; k < 20; k++) {
-      const r = { x, y, w: src.w, h: src.h };
-      if (!others.some((o) => rectsIntersect(o, { x: r.x + 1, y: r.y + 1, w: r.w - 2, h: r.h - 2 }))) break;
-      if (d[0] !== 0) y += src.h + gap / 2;
-      else x += src.w + gap / 2;
-    }
+    const plan = this.quickAddPlan(src, side);
+    const x = plan.x;
+    const y = plan.y;
     const copy = cloneElements([src], 0, 0)[0]!;
     const el = { ...copy, x, y, groupIds: [], ...(hasText(copy) ? { text: "" } : {}) } as BoardElement;
-    const opposite = { top: "bottom", bottom: "top", left: "right", right: "left" }[side] as Side;
+    const opposite = plan.enter;
     this.scene.transact(
       "Quick add",
       (tx) => {
@@ -1801,6 +2008,14 @@ export class Editor {
   /** An icon chosen in the panel: attach it to the ⇧X node, or arm it to follow the cursor. */
   pickIcon(name: string) {
     const target = this.iconTarget ? this.scene.get(this.iconTarget) : undefined;
+    if (target && target.type === "shape") {
+      this.iconTarget = null;
+      this.tool = "select";
+      this.panel = null;
+      this.scene.transact("Add icon", (tx) => tx.update(target.id, { icon: name }), [target.id]);
+      this.scene.setSelection([target.id]);
+      return this.notify();
+    }
     if (target && target.type === "mindnode") {
       this.iconTarget = null;
       this.tool = "select";
@@ -1868,6 +2083,8 @@ export class Editor {
     multiline: boolean;
     /** Text colour, so light text on a dark fill stays readable while editing. */
     colour: string;
+    /** Faint hint shown while the text is empty ("Add text" in shapes and connector labels). */
+    placeholder?: string;
   } | null {
     const el = this.editingId ? this.scene.get(this.editingId) : undefined;
     if (!el || !hasText(el)) return null;
@@ -1882,6 +2099,7 @@ export class Editor {
         font = el.font;
         valign = "middle";
         if (el.style.strokeStyle === "none" && isDark(el.style.fill)) colour = "#ffffff";
+        else colour = "#293744";
         break;
       case "sticky":
         box = { x: el.x + 14, y: el.y + 14, w: el.w - 28, h: el.h - 28 };
@@ -1942,6 +2160,7 @@ export class Editor {
       colour,
       multiline:
         el.type !== "section" && el.type !== "frame" && !(el.type === "wire" && el.kind !== "textarea"),
+      placeholder: el.type === "shape" || el.type === "connector" ? "Add text" : undefined,
     };
   }
 
@@ -2510,7 +2729,7 @@ export const WIRE_KEYS: [string, string, string][] = [
   ["g", "wire:image", "Image"],
   ["v", "wire:avatar", "Avatar"],
   ["p", "wire:input", "Text input"],
-  ["f", "frame:phone", "Frame"],
+  ["f", "device", "Frame"],
 ];
 
 export const DIAGRAM_SHAPE_KEYS: [string, ShapeKind][] = [
