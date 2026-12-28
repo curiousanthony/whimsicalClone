@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { ChevronLeft, ChevronDown, Workflow, CloudOff } from "@lucide/svelte";
+  import { ChevronLeft, ChevronDown, CloudOff } from "@lucide/svelte";
+  import whimsyIcon from "../assets/whimsy-icon.png";
   import { onMount } from "svelte";
 
   let {
@@ -45,7 +46,7 @@
 <!-- The whole bar is a native drag region; buttons inside stay clickable. -->
 <header class="titlebar" data-tauri-drag-region>
   <button class="tb-btn" onclick={onHome} aria-label="Back to home"><ChevronLeft size={16} /> Home</button>
-  <span class="file-icon" data-tauri-drag-region><Workflow size={14} /></span>
+  <img class="file-icon" src={whimsyIcon} alt="" draggable="false" data-tauri-drag-region />
   {#if editing}
     <!-- svelte-ignore a11y_autofocus -->
     <input
@@ -159,14 +160,13 @@
   .tb-btn:hover {
     background: rgba(41, 56, 69, 0.12);
   }
+  /* Whimsy Liquid Glass app icon (includes its own transparent margin). */
   .file-icon {
-    width: 22px;
-    height: 22px;
-    border-radius: 6px;
-    background: var(--purple);
-    color: #fff;
-    display: grid;
-    place-items: center;
+    width: 28px;
+    height: 28px;
+    margin: -3px;
+    display: block;
+    user-select: none;
   }
   .title-wrap {
     position: relative;
