@@ -615,6 +615,15 @@ export class Editor {
   hitTest(world: Point, opts: { soft?: boolean; skip?: ReadonlySet<ElementId> } = {}): BoardElement | null {
     const tol = 4 / this.camera.zoom;
     const order = this.scene.data.order;
+    // An open menu is painted above later elements, so it also wins the hit test.
+    for (let i = order.length - 1; i >= 0; i--) {
+      const el = this.scene.data.elements[order[i]!]!;
+      if (opts.skip?.has(el.id)) continue;
+      if (el.type !== "wire" || el.kind !== "dropdown" || !el.open || el.disabled || el.state === "disabled")
+        continue;
+      const vis = wireVisualRect(el);
+      if (world.y >= el.y + el.h && rectContainsPoint(vis, world, tol)) return el;
+    }
     let section: BoardElement | null = null;
     for (let i = order.length - 1; i >= 0; i--) {
       const el = this.scene.data.elements[order[i]!]!;
@@ -929,21 +938,9 @@ export class Editor {
       this.interaction = { kind: "endpoint", tx, ...end };
       return this.notify();
     }
-    const dot = this.dotAt(screen);
-    if (dot && this.triggerHost) {
-      const el = this.scene.get(this.triggerHost)!;
-      this.dotsFor = el.id;
-      this.interaction = {
-        kind: "connect",
-        startScreen: screen,
-        tx: null,
-        id: null,
-        from: { id: el.id, side: dot, x: world.x, y: world.y },
-        dot,
-      };
-      return this.notify();
-    }
-
+    // Corner resize handles win over quick-add dots. On short components (links, sliders,
+    // progress bars, lines) the side-dot hit area reaches the corners, and checking the dot
+    // first turned a corner drag into a connector instead of a resize.
     const handle = this.handleAt(screen);
     if (handle) {
       const sel = this.scene.selected();
@@ -956,6 +953,21 @@ export class Editor {
         origins: new Map(
           sel.filter((e) => e.type !== "connector").map((e) => [e.id, { x: e.x, y: e.y, w: e.w, h: e.h }]),
         ),
+      };
+      return this.notify();
+    }
+
+    const dot = this.dotAt(screen);
+    if (dot && this.triggerHost) {
+      const el = this.scene.get(this.triggerHost)!;
+      this.dotsFor = el.id;
+      this.interaction = {
+        kind: "connect",
+        startScreen: screen,
+        tx: null,
+        id: null,
+        from: { id: el.id, side: dot, x: world.x, y: world.y },
+        dot,
       };
       return this.notify();
     }

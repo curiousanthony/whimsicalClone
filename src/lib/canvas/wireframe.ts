@@ -164,6 +164,7 @@ const DEFAULT_TEXT: Partial<Record<WireKind, string>> = {
   textarea: "Write something…",
   table: "Name, Role, Status",
   annotation: "1",
+  avatar: "",
 };
 
 /** Components whose label can be edited (↩ or double-click). */
@@ -329,6 +330,7 @@ function wireFont(kind: WireKind): TextStyle {
   if (kind === "button") return { size: 14, bold: true, align: "center" };
   if (kind === "annotation") return { size: 13, bold: true, align: "center" };
   if (kind === "tabs-mobile") return { size: 11, bold: false, align: "center" };
+  if (kind === "avatar") return { size: 14, bold: true, align: "center" };
   return { size: 14, bold: false, align: "left" };
 }
 
@@ -568,6 +570,7 @@ export function drawWire(ctx: CanvasRenderingContext2D, el: WireElement, zoom: n
               t.colour,
               zoom,
               "middle",
+              true,
             );
             safeDrawIcon(ctx, el.icon, { x: startX + tw + gap, y: iy, w: iconSpec, h: iconSpec }, t.colour);
           } else {
@@ -580,10 +583,11 @@ export function drawWire(ctx: CanvasRenderingContext2D, el: WireElement, zoom: n
               t.colour,
               zoom,
               "middle",
+              true,
             );
           }
         } else {
-          label(ctx, el.text, t.box, el.font, t.colour, zoom, t.valign);
+          label(ctx, el.text, t.box, el.font, t.colour, zoom, t.valign, true);
         }
       }
       ctx.setLineDash([]);
@@ -785,7 +789,7 @@ export function drawWire(ctx: CanvasRenderingContext2D, el: WireElement, zoom: n
       ctx.fillStyle = accent ? accent + "28" : WF.soft;
       ctx.fill();
       ctx.clip();
-      const initials = el.text.trim().slice(0, 3).toUpperCase();
+      const initials = Array.from(el.text.trim()).slice(0, 3).join("").toUpperCase();
       if (initials) {
         const fs = Math.max(11, Math.round(Math.min(w, h) * 0.36));
         label(
@@ -845,7 +849,7 @@ export function drawWire(ctx: CanvasRenderingContext2D, el: WireElement, zoom: n
       break;
     case "link": {
       if (showText) {
-        label(ctx, el.text, t.box, el.font, t.colour, zoom, t.valign);
+        label(ctx, el.text, t.box, el.font, t.colour, zoom, t.valign, true);
         const tw = Math.min(w, Math.ceil(textWidth(el.text, el.font)));
         if (tw > 0 && el.font.size * zoom >= 4) {
           const uy = y + h / 2 + el.font.size * 0.52;
@@ -1101,12 +1105,35 @@ export function drawWire(ctx: CanvasRenderingContext2D, el: WireElement, zoom: n
             WF.ink,
             zoom,
             "middle",
+            true,
           ),
         );
       return;
     }
   }
-  if (showText) label(ctx, el.text, t.box, el.font, t.colour, zoom, t.valign);
+  if (showText) {
+    if (el.kind === "textarea") {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(x, y, w, h);
+      ctx.clip();
+    }
+    label(
+      ctx,
+      el.text,
+      t.box,
+      el.font,
+      t.colour,
+      zoom,
+      t.valign,
+      el.kind === "checkbox" ||
+        el.kind === "radio" ||
+        el.kind === "switch" ||
+        el.kind === "dropdown" ||
+        el.kind === "input",
+    );
+    if (el.kind === "textarea") ctx.restore();
+  }
   ctx.setLineDash([]);
 }
 

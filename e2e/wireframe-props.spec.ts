@@ -205,3 +205,138 @@ test("form & navigation props: input states, dropdown open, checkbox/switch disa
   await expect(bar).toBeVisible();
   await page.screenshot({ path: "docs/media/wireframe-props/03-wireframe-form-props.png" });
 });
+
+test("short components resize from the corner instead of starting a connector", async ({ page }) => {
+  await newBoard(page);
+  await page.keyboard.press("w");
+  await page.keyboard.press("e");
+  const panel = page.getByRole("region", { name: "components" });
+  await panel.getByRole("button", { name: "Slider", exact: true }).click();
+  await page.mouse.click(500, 300);
+  const before = await page.evaluate(() => {
+    const el = window.__wc!.scene.selected()[0]!;
+    return { w: el.w, x: el.x, y: el.y, h: el.h };
+  });
+  await page.mouse.move(before.x + before.w, before.y + before.h);
+  await page.mouse.down();
+  await page.mouse.move(before.x + 80, before.y + before.h, { steps: 6 });
+  await page.mouse.up();
+  const after = await page.evaluate(() =>
+    window.__wc!.scene.ordered().map((e) => ({ type: e.type, w: e.w })),
+  );
+  expect(after.some((e) => e.type === "connector")).toBe(false);
+  expect(after.find((e) => e.type === "wire")!.w).toBeLessThan(before.w - 20);
+});
+
+test("avatar initials can be edited, including emoji", async ({ page }) => {
+  await newBoard(page);
+  await page.keyboard.press("w");
+  await page.keyboard.press("v");
+  await page.mouse.click(500, 300);
+  await page.keyboard.press("Escape");
+  const box = await page.evaluate(() => {
+    const el = window.__wc!.scene.ordered().find((e) => e.type === "wire")!;
+    return { x: el.x, y: el.y, w: el.w, h: el.h };
+  });
+  await page.mouse.dblclick(box.x + box.w / 2, box.y + box.h / 2);
+  await expect.poll(() => page.evaluate(() => window.__wc!.editingId)).not.toBeNull();
+  await page.keyboard.type("😀A");
+  await page.keyboard.press("Escape");
+  expect(await page.evaluate(() => (window.__wc!.scene.ordered()[0] as { text: string }).text)).toBe("😀A");
+});
+
+test("table add/remove stops at its limits", async ({ page }) => {
+  await newBoard(page);
+  await page.keyboard.press("w");
+  await page.keyboard.press("e");
+  const panel = page.getByRole("region", { name: "components" });
+  await panel.getByRole("button", { name: "Table", exact: true }).click();
+  await page.mouse.click(480, 320);
+  const bar = page.getByRole("toolbar", { name: "Selection" });
+  for (let i = 0; i < 6; i++) {
+    const add = bar.getByRole("button", { name: "Add column" });
+    if (await add.isEnabled()) await add.click();
+  }
+  await expect(bar.getByRole("button", { name: "Add column" })).toBeDisabled();
+  for (let i = 0; i < 6; i++) {
+    const rm = bar.getByRole("button", { name: "Remove column" });
+    if (await rm.isEnabled()) await rm.click();
+  }
+  await expect(bar.getByRole("button", { name: "Remove column" })).toBeDisabled();
+});
+
+test("icon picker stays on screen when the selection is near the bottom", async ({ page }) => {
+  await newBoard(page);
+  await page.keyboard.press("w");
+  await page.keyboard.press("b");
+  await page.mouse.click(1100, 700);
+  await page.keyboard.press("Escape");
+  const bar = page.getByRole("toolbar", { name: "Selection" });
+  await bar.getByRole("button", { name: "Button icon" }).click();
+  const pop = page.getByRole("listbox", { name: "Button icons" });
+  await expect(pop).toBeVisible();
+  const box = await pop.boundingBox();
+  expect(box).not.toBeNull();
+  expect(box!.y).toBeGreaterThanOrEqual(0);
+  expect(box!.y + box!.height).toBeLessThanOrEqual(800);
+});
+
+test("an open dropdown menu stays clickable above a component placed under it", async ({ page }) => {
+  await newBoard(page);
+  await page.keyboard.press("w");
+  await page.keyboard.press("e");
+  const panel = page.getByRole("region", { name: "components" });
+  await panel.getByRole("button", { name: "Dropdown", exact: true }).click();
+  await page.mouse.click(420, 260);
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("e");
+  await panel.getByRole("button", { name: "Progress bar", exact: true }).click();
+  await page.mouse.click(420, 380);
+  const dd = await page.evaluate(() => {
+    const el = window.__wc!.scene.ordered().find((e) => (e as { kind?: string }).kind === "dropdown")!;
+    return { id: el.id, x: el.x, y: el.y, w: el.w, h: el.h };
+  });
+  await page.mouse.click(dd.x + 30, dd.y + 16);
+  const bar = page.getByRole("toolbar", { name: "Selection" });
+  await bar.getByRole("button", { name: /Open menu/i }).click();
+  const pr = await page.evaluate(() => {
+    const el = window.__wc!.scene.ordered().find((e) => (e as { kind?: string }).kind === "progress")!;
+    return { y: el.y, h: el.h };
+  });
+  await page.mouse.click(dd.x + 40, pr.y + pr.h / 2);
+  const sel = await page.evaluate(() => window.__wc!.scene.selected().map((e) => e.id));
+  expect(sel).toEqual([dd.id]);
+});
+
+test("multi-selected buttons share size, style, colour and disabled", async ({ page }) => {
+  await newBoard(page);
+  await page.keyboard.press("w");
+  await page.keyboard.press("b");
+  await page.mouse.click(360, 280);
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("b");
+  await page.mouse.click(620, 280);
+  await page.keyboard.press("Escape");
+  const pts = await page.evaluate(() =>
+    window.__wc!.scene.ordered().map((e) => ({ x: e.x + e.w / 2, y: e.y + e.h / 2 })),
+  );
+  await page.mouse.click(pts[0]!.x, pts[0]!.y);
+  await page.keyboard.down("Shift");
+  await page.mouse.click(pts[1]!.x, pts[1]!.y);
+  await page.keyboard.up("Shift");
+  const bar = page.getByRole("toolbar", { name: "Selection" });
+  await expect(bar.getByRole("radio", { name: "Text size XL" })).toHaveCount(0);
+  await bar.getByRole("radio", { name: "Large" }).click();
+  await bar.getByRole("radio", { name: "Outline" }).click();
+  await bar.getByRole("button", { name: "Disabled" }).click();
+  const buttons = await page.evaluate(() =>
+    window.__wc!.scene.ordered().map((e) => {
+      const w = e as { size?: string; variant?: string; disabled?: boolean; h: number };
+      return { size: w.size, variant: w.variant, disabled: w.disabled, h: w.h };
+    }),
+  );
+  expect(buttons).toEqual([
+    { size: "l", variant: "outline", disabled: true, h: 48 },
+    { size: "l", variant: "outline", disabled: true, h: 48 },
+  ]);
+});

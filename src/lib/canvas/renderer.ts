@@ -120,6 +120,27 @@ export function renderScene(ctx: CanvasRenderingContext2D, s: RenderState): Rend
     drawElement(ctx, el, c.zoom, id === s.editingId);
     drawn++;
   }
+  // Open dropdown menus extend below the control and should stay readable above elements placed there.
+  for (const id of s.order) {
+    const el = s.elements[id];
+    if (
+      !el ||
+      el.type !== "wire" ||
+      el.kind !== "dropdown" ||
+      !el.open ||
+      el.disabled ||
+      el.state === "disabled"
+    )
+      continue;
+    const vis = wireVisualRect(el);
+    if (vis.h <= el.h) continue;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(vis.x, el.y + el.h, vis.w, vis.h - el.h);
+    ctx.clip();
+    drawElement(ctx, el, c.zoom, id === s.editingId);
+    ctx.restore();
+  }
 
   // screen-space overlays
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
