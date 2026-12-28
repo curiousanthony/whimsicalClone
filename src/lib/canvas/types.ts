@@ -66,6 +66,8 @@ export interface ShapeElement extends ElementBase {
   radius: number;
   text: string;
   font: TextStyle;
+  /** Optional icon drawn inside the shape (selection bar ▸ Add icon). */
+  icon?: string | null;
 }
 
 /** Free text block: wraps at its width, height follows the text. */
@@ -110,6 +112,8 @@ export interface ConnectorElement extends ElementBase {
   arrowStart: Arrowhead;
   arrowEnd: Arrowhead;
   text: string;
+  /** Draw a small bridge where this connector crosses another line. */
+  jump?: boolean;
   /** Routed polyline (curved: [p0, c1, c2, p3]). Recomputed whenever an end or attached element moves. */
   points: Point[];
 }
@@ -172,7 +176,9 @@ export interface WireElement extends ElementBase {
   value: number;
 }
 
-export type DeviceKind = "phone" | "tablet" | "desktop";
+/** Wireframe frames. "phone" and "desktop" are older boards' names (drawn as iPhone / Window). */
+export type DeviceKind =
+  "plain" | "window" | "iphone" | "android" | "tablet" | "watch" | "iphone-duo" | "phone" | "desktop";
 
 /** Wireframe device frame: title above it, drawn behind everything, carries what sits inside it. */
 export interface FrameElement extends ElementBase {

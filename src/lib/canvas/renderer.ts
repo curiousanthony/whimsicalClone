@@ -1,9 +1,9 @@
 import { visibleWorldRect, worldRectToScreen, worldToScreen, type Camera } from "./camera";
 import { rectsIntersect } from "./geometry";
-import { HANDLES, handlePoint } from "./editor";
+import { handlePoint, type Handle } from "./editor";
 import { shapePath, textBox, isOpenShape } from "./shapes";
 import { FONT_FAMILY, LINE_HEIGHT, fontCss, wrapText } from "./text";
-import { flatten, midpoint, sidePoint } from "./connectors";
+import { distToSegment, flatten, midpoint, sidePoint } from "./connectors";
 import type { Guide } from "./snapping";
 import { MIND_PAD, MIND_STUB, mindIconSpace, mindToggle } from "./mindmap";
 import { drawIcon } from "./icons";
@@ -31,11 +31,11 @@ import type {
  * which keeps 2,000+ elements well inside a 16 ms frame.
  */
 export const COLORS = {
-  canvas: "#f0f4f7",
+  canvas: "#f3f5f8",
   dot: "#c3cdd7",
-  accent: "#3b82f6",
+  accent: "#2484d4",
   accentFill: "rgba(59, 130, 246, 0.08)",
-  handleStroke: "#3b82f6",
+  handleStroke: "#2484d4",
   guide: "#e5484d",
   ink: "#293845",
 };
@@ -71,6 +71,8 @@ export interface RenderState {
   eraser?: { x: number; y: number; r: number } | null;
   /** Element highlighted as the drop target of a connector end. */
   targetId?: ElementId | null;
+  /** Gray preview arrow (+ ghost shape) shown while hovering a quick-add trigger. */
+  quickPreview?: { connector: ConnectorElement; ghost: BoardElement | null; branched?: boolean } | null;
   /** Element showing its four connection dots. */
   dotsFor?: ElementId | null;
   hoverDot?: Side | null;
@@ -112,6 +114,7 @@ export function renderScene(ctx: CanvasRenderingContext2D, s: RenderState): Rend
       culled++;
       continue;
     }
+    jumpScene = s.elements;
     drawElement(ctx, el, c.zoom, id === s.editingId);
     drawn++;
   }
@@ -166,7 +169,7 @@ export function renderScene(ctx: CanvasRenderingContext2D, s: RenderState): Rend
     if (onlyMind) {
       for (const el of sel) mindOrOutline(ctx, c, el, COLORS.accent, 2, true, hasKids(s, el.id));
     } else if (!onlyConnectors) {
-      strokeScreenRect(ctx, b, COLORS.accent, 1.5);
+      strokeScreenRect(ctx, b, COLORS.accent, 2);
       if (s.showHandles !== false && !sel.some((e) => e.locked || e.type === "mindnode")) drawHandles(ctx, b);
       if (s.sizeLabel && !onlyConnectors) {
         const label = s.sizeLabel;
@@ -222,13 +225,14 @@ export function renderScene(ctx: CanvasRenderingContext2D, s: RenderState): Rend
   }
   if (s.dotsFor) {
     const el = s.elements[s.dotsFor];
-    if (el) drawDots(ctx, c, el, s.hoverDot ?? null, s.usedSides);
+    if (el) drawDots(ctx, c, el, s.hoverDot ?? null, s.usedSides, !!s.quickPreview?.branched);
   }
   if (s.liveStroke) {
     ctx.setTransform(dpr * c.zoom, 0, 0, dpr * c.zoom, dpr * c.ox, dpr * c.oy);
     drawStroke(ctx, s.liveStroke);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
+  if (s.quickPreview) drawQuickPreview(ctx, c, dpr, s.quickPreview);
   if (s.ghost) drawGhost(ctx, c, dpr, s.ghost);
   if (s.eraser) {
     ctx.beginPath();
@@ -253,6 +257,25 @@ const hasKids = (s: RenderState, id: ElementId) =>
   s.order.some((k) => (s.elements[k] as { parentId?: string | null } | undefined)?.parentId === id);
 
 /** Placement preview: the element at 55 % opacity with a blue outline and Whimsical's "192 x 96" size tag. */
+function drawQuickPreview(
+  ctx: CanvasRenderingContext2D,
+  c: Camera,
+  dpr: number,
+  p: { connector: ConnectorElement; ghost: BoardElement | null; branched?: boolean },
+) {
+  ctx.save();
+  ctx.setTransform(dpr * c.zoom, 0, 0, dpr * c.zoom, dpr * c.ox, dpr * c.oy);
+  if (p.ghost) {
+    ctx.globalAlpha = 0.45;
+    drawElement(ctx, p.ghost, c.zoom);
+    ctx.globalAlpha = 1;
+  }
+  ctx.globalAlpha = 0.9;
+  drawConnector(ctx, p.connector, c.zoom, false);
+  ctx.restore();
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+
 function drawGhost(ctx: CanvasRenderingContext2D, c: Camera, dpr: number, el: BoardElement) {
   ctx.save();
   ctx.setTransform(dpr * c.zoom, 0, 0, dpr * c.zoom, dpr * c.ox, dpr * c.oy);
@@ -265,6 +288,19 @@ function drawGhost(ctx: CanvasRenderingContext2D, c: Camera, dpr: number, el: Bo
   strokeScreenRect(ctx, r, COLORS.accent, 1);
   const label = Math.round(el.w) + " x " + Math.round(el.h);
   ctx.font = "500 11px " + FONT_FAMILY;
+  if (el.type === "frame") {
+    // frames are centred on the pointer, so their size sits just below the pointer
+    const tw = ctx.measureText(label).width;
+    ctx.beginPath();
+    ctx.roundRect(r.x + r.w / 2 + 12, r.y + r.h / 2 + 14, tw + 12, 18, 4);
+    ctx.fillStyle = COLORS.accent;
+    ctx.fill();
+    ctx.fillStyle = "#ffffff";
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    ctx.fillText(label, r.x + r.w / 2 + 18, r.y + r.h / 2 + 23.5);
+    return;
+  }
   ctx.fillStyle = COLORS.accent;
   ctx.textAlign = "right";
   ctx.textBaseline = "top";
@@ -297,6 +333,21 @@ function drawGrid(ctx: CanvasRenderingContext2D, c: Camera, width: number, heigh
 }
 
 export function drawElement(ctx: CanvasRenderingContext2D, el: BoardElement, zoom: number, editing = false) {
+  const rot = el.type === "shape" ? (el.rotation ?? 0) : 0;
+  if (rot) {
+    // rotated shapes: draw in the unrotated local box around the same centre
+    const cx = el.x + el.w / 2;
+    const cy = el.y + el.h / 2;
+    const swap = rot === 90 || rot === 270;
+    const local = swap ? { ...el, x: cx - el.h / 2, y: cy - el.w / 2, w: el.h, h: el.w } : el;
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate((rot * Math.PI) / 180);
+    ctx.translate(-cx, -cy);
+    drawElement(ctx, { ...local, rotation: 0 } as BoardElement, zoom, editing);
+    ctx.restore();
+    return;
+  }
   ctx.globalAlpha = el.style.opacity;
   switch (el.type) {
     case "shape":
@@ -362,9 +413,16 @@ function drawShape(ctx: CanvasRenderingContext2D, el: ShapeElement, zoom: number
     ctx.stroke();
     ctx.setLineDash([]);
   } else strokeWithStyle(ctx, st);
+  const ink = st.strokeStyle === "none" && isDark(st.fill) ? "#ffffff" : "#293744";
+  let tb = textBox(el.shape, el);
+  if (el.icon) {
+    const s = Math.max(12, Math.min(28, el.h * 0.32));
+    const top = el.text ? el.y + el.h * 0.14 : el.y + (el.h - s) / 2;
+    drawIcon(ctx, el.icon, { x: el.x + (el.w - s) / 2, y: top, w: s, h: s }, ink, "outline");
+    if (el.text) tb = { ...tb, y: top + s, h: Math.max(10, el.y + el.h - (top + s) - 4) };
+  }
   if (!editing && el.text) {
-    const ink = st.strokeStyle === "none" && isDark(st.fill) ? "#ffffff" : COLORS.ink;
-    drawTextIn(ctx, el.text, textBox(el.shape, el), el.font, ink, zoom, "middle");
+    drawTextIn(ctx, el.text, tb, el.font, ink, zoom, "middle");
   }
 }
 
@@ -547,18 +605,127 @@ function drawSection(ctx: CanvasRenderingContext2D, el: SectionElement, zoom: nu
   ctx.fillText(label, el.x + 7, ty + tabH / 2 + 1, tabW - 14);
 }
 
+let jumpScene: Record<ElementId, BoardElement> | null = null;
+
+/** Small bridges where `el` crosses other connectors (selection bar ▸ Line jumps). */
+function drawJumps(
+  ctx: CanvasRenderingContext2D,
+  el: ConnectorElement,
+  flat: Point[],
+  els: Record<ElementId, BoardElement>,
+) {
+  const R = 6;
+  const hits: { p: Point; a: Point; b: Point }[] = [];
+  for (const o of Object.values(els)) {
+    if (o.type !== "connector" || o.id === el.id || o.id.startsWith("__")) continue;
+    const of = flatten(o);
+    for (let i = 1; i < flat.length; i++)
+      for (let j = 1; j < of.length; j++) {
+        const p = segCross(flat[i - 1]!, flat[i]!, of[j - 1]!, of[j]!);
+        if (p) hits.push({ p, a: flat[i - 1]!, b: flat[i]! });
+      }
+  }
+  for (const h of hits) {
+    const len = Math.hypot(h.b.x - h.a.x, h.b.y - h.a.y) || 1;
+    const ux = (h.b.x - h.a.x) / len;
+    const uy = (h.b.y - h.a.y) / len;
+    ctx.save();
+    ctx.setLineDash([]);
+    ctx.fillStyle = COLORS.canvas;
+    ctx.beginPath();
+    ctx.arc(h.p.x, h.p.y, R + el.style.strokeWidth / 2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = el.style.stroke;
+    ctx.lineWidth = el.style.strokeWidth;
+    ctx.beginPath();
+    // semicircle bump on the upper/left side
+    const side = ux >= 0 ? -1 : 1;
+    const nx = -uy * side;
+    const ny = ux * side;
+    void nx;
+    void ny;
+    const ang = Math.atan2(uy, ux);
+    ctx.arc(h.p.x, h.p.y, R, ang + Math.PI, ang, false);
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
+function segCross(a: Point, b: Point, c: Point, d: Point): Point | null {
+  const r = { x: b.x - a.x, y: b.y - a.y };
+  const s = { x: d.x - c.x, y: d.y - c.y };
+  const den = r.x * s.y - r.y * s.x;
+  if (Math.abs(den) < 1e-9) return null;
+  const t = ((c.x - a.x) * s.y - (c.y - a.y) * s.x) / den;
+  const u = ((c.x - a.x) * r.y - (c.y - a.y) * r.x) / den;
+  if (t <= 0.02 || t >= 0.98 || u <= 0.02 || u >= 0.98) return null;
+  return { x: a.x + t * r.x, y: a.y + t * r.y };
+}
+
+/** Label box of a connector (world units), or null when it has no label. */
+export function connectorLabelBox(
+  ctx: CanvasRenderingContext2D,
+  el: ConnectorElement,
+  text = el.text,
+): { box: Rect; lines: string[]; lh: number; font: TextStyle; mid: Point; vertical: boolean } | null {
+  if (!text) return null;
+  const flat = flatten(el);
+  const m = midpoint(flat);
+  const font: TextStyle = { size: 13, bold: false, align: "center" };
+  const lines = wrapText(text, 160, font);
+  const lh = font.size * LINE_HEIGHT;
+  ctx.save();
+  ctx.font = fontCss(font);
+  const w = Math.max(...lines.map((l) => ctx.measureText(l).width));
+  ctx.restore();
+  // direction of the line where the label sits
+  let vertical = false;
+  let best = Infinity;
+  for (let i = 1; i < flat.length; i++) {
+    const d = distToSegment(m, flat[i - 1]!, flat[i]!);
+    if (d < best) {
+      best = d;
+      vertical = Math.abs(flat[i]!.y - flat[i - 1]!.y) > Math.abs(flat[i]!.x - flat[i - 1]!.x);
+    }
+  }
+  const h = lines.length * lh;
+  return { box: { x: m.x - w / 2, y: m.y - h / 2, w, h }, lines, lh, font, mid: m, vertical };
+}
+
+/** Padding between a connector label and the line on each side (along the line / across it). */
+const LABEL_PAD_ALONG = 9;
+const LABEL_PAD_ACROSS = 4;
+
+function labelGap(l: { box: Rect; vertical: boolean }, extra = 0): Rect {
+  const px = (l.vertical ? LABEL_PAD_ACROSS : LABEL_PAD_ALONG) + extra;
+  const py = (l.vertical ? LABEL_PAD_ALONG : LABEL_PAD_ACROSS) + extra;
+  return { x: l.box.x - px, y: l.box.y - py, w: l.box.w + 2 * px, h: l.box.h + 2 * py };
+}
+
 function drawConnector(ctx: CanvasRenderingContext2D, el: ConnectorElement, zoom: number, editing: boolean) {
   const pts = el.points;
   if (pts.length < 2) return;
   const st = el.style;
+  // break the line around the label (Whimsical): clip out the label box with padding
+  const label = zoom > 0.25 ? connectorLabelBox(ctx, el, editing ? el.text || "Add text" : el.text) : null;
+  const clipped = !!label && (!editing || true);
+  if (clipped && label) {
+    const g = labelGap(label, editing ? 3 : 0);
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(-1e6, -1e6, 2e6, 2e6);
+    if (editing) ctx.roundRect(g.x, g.y, g.w, g.h, 3);
+    else ctx.rect(g.x, g.y, g.w, g.h);
+    ctx.clip("evenodd");
+  }
   ctx.lineWidth = st.strokeWidth;
   ctx.strokeStyle = st.stroke;
   ctx.lineJoin = "round";
   ctx.lineCap = "round";
   if (st.strokeStyle === "dashed") ctx.setLineDash([6, 5]);
   ctx.beginPath();
-  const startTrim = el.arrowStart === "none" ? 0 : arrowLength(st.strokeWidth) * 0.7;
-  const endTrim = el.arrowEnd === "none" ? 0 : arrowLength(st.strokeWidth) * 0.7;
+  const startTrim = el.arrowStart === "none" ? 0 : arrowTrim(el.arrowStart, st.strokeWidth);
+  const endTrim = el.arrowEnd === "none" ? 0 : arrowTrim(el.arrowEnd, st.strokeWidth);
   if (el.routing === "curved" && pts.length === 4) {
     const [p0, p1, p2, p3] = pts as [Point, Point, Point, Point];
     const a = trimToward(p0, p1, startTrim);
@@ -582,26 +749,34 @@ function drawConnector(ctx: CanvasRenderingContext2D, el: ConnectorElement, zoom
   const flat = flatten(el);
   drawArrow(ctx, el.arrowEnd, flat[flat.length - 1]!, flat[flat.length - 2]!, st);
   drawArrow(ctx, el.arrowStart, flat[0]!, flat[1]!, st);
-  if (el.text && !editing && zoom > 0.25) {
-    const m = midpoint(flat);
-    const f: TextStyle = { size: 13, bold: false, align: "center" };
-    const lines = wrapText(el.text, 160, f);
-    const lh = f.size * LINE_HEIGHT;
-    ctx.font = fontCss(f);
-    const w = Math.max(...lines.map((l) => ctx.measureText(l).width)) + 12;
-    const h = lines.length * lh + 6;
-    ctx.fillStyle = COLORS.canvas;
-    ctx.beginPath();
-    ctx.roundRect(m.x - w / 2, m.y - h / 2, w, h, 4);
-    ctx.fill();
+  if (el.jump && jumpScene) drawJumps(ctx, el, flat, jumpScene);
+  if (clipped) ctx.restore();
+  if (label && !editing) {
+    const { box, lines, lh, font, mid } = label;
+    ctx.font = fontCss(font);
     ctx.fillStyle = COLORS.ink;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    lines.forEach((l, i) => ctx.fillText(l, m.x, m.y - h / 2 + 3 + lh * (i + 0.5)));
+    lines.forEach((l, i) => ctx.fillText(l, mid.x, box.y + lh * (i + 0.5)));
+  }
+  if (label && editing) {
+    // crisp blue editing outline around the label field (Whimsical)
+    const g = labelGap(label, 3);
+    ctx.save();
+    ctx.lineWidth = 1.5 / zoom;
+    ctx.strokeStyle = "#2f80ed";
+    ctx.setLineDash([]);
+    ctx.beginPath();
+    ctx.roundRect(g.x, g.y, g.w, g.h, 3);
+    ctx.stroke();
+    ctx.restore();
   }
 }
 
 const arrowLength = (w: number) => 7 + w * 2;
+/** How far the line stops short of the tip so it doesn't poke out of the arrowhead. */
+const arrowTrim = (kind: Arrowhead, w: number) =>
+  kind === "arrow" ? Math.max(10, w * 2.5) * 0.8 : arrowLength(w) * 0.7;
 
 function trimToward(p: Point, toward: Point, d: number): Point {
   if (d <= 0) return p;
@@ -650,10 +825,14 @@ function drawArrow(
   ctx.lineCap = "round";
   ctx.beginPath();
   if (kind === "arrow") {
-    ctx.moveTo(-L, -L * 0.55);
-    ctx.lineTo(0, 0);
-    ctx.lineTo(-L, L * 0.55);
-    ctx.stroke();
+    // Whimsical: a filled triangle, about 10px long and 12px wide for the default 4px line
+    const len = Math.max(10, st.strokeWidth * 2.5);
+    const half = Math.max(6, st.strokeWidth * 1.5);
+    ctx.moveTo(0, 0);
+    ctx.lineTo(-len, -half);
+    ctx.lineTo(-len, half);
+    ctx.closePath();
+    ctx.fill();
   } else if (kind === "triangle") {
     ctx.moveTo(0, 0);
     ctx.lineTo(-L, -L * 0.5);
@@ -732,10 +911,13 @@ function outline(ctx: CanvasRenderingContext2D, c: Camera, el: BoardElement, col
   strokeScreenRect(ctx, worldRectToScreen(c, el), color, width);
 }
 
+/** Corner handles only, as in Whimsical: the middle of each edge carries a quick-add trigger. */
+const CORNER_HANDLES: Handle[] = ["nw", "ne", "se", "sw"];
+
 function drawHandles(ctx: CanvasRenderingContext2D, b: Rect) {
   const s = 8;
   ctx.lineWidth = 1;
-  for (const h of HANDLES) {
+  for (const h of CORNER_HANDLES) {
     if (b.w < 24 && (h === "n" || h === "s")) continue;
     if (b.h < 24 && (h === "e" || h === "w")) continue;
     const p = handlePoint(b, h);
@@ -764,11 +946,25 @@ function drawConnectorSelection(ctx: CanvasRenderingContext2D, c: Camera, el: Bo
 }
 
 /** Connection dots shown around a hovered/selected element; drag to connect, click to quick-add. */
+/** Quick-add triggers sit right on the middle of each edge of the shape (Whimsical). */
 export function dotPositions(c: Camera, el: Rect): Record<Side, Point> {
   const r = worldRectToScreen(c, el);
   const out = {} as Record<Side, Point>;
-  for (const s of SIDES) out[s] = sidePoint(r, s, DOT_OFFSET);
+  for (const s of SIDES) out[s] = sidePoint(r, s, 0);
   return out;
+}
+
+export const QUICK_ADD_BLUE = "#2484d4";
+
+/** Outward direction of a side, in screen space. */
+export function sideDir(s: Side): Point {
+  return s === "top"
+    ? { x: 0, y: -1 }
+    : s === "bottom"
+      ? { x: 0, y: 1 }
+      : s === "left"
+        ? { x: -1, y: 0 }
+        : { x: 1, y: 0 };
 }
 
 function drawDots(
@@ -777,29 +973,61 @@ function drawDots(
   el: BoardElement,
   hot: Side | null,
   used?: ReadonlySet<Side>,
+  branched = false,
 ) {
+  void used;
   const pos = dotPositions(c, el);
   for (const s of SIDES) {
-    if (used?.has(s)) continue;
     const p = pos[s];
-    const on = s === hot;
-    ctx.beginPath();
-    ctx.arc(p.x, p.y, on ? 7 : 5, 0, Math.PI * 2);
-    ctx.fillStyle = on ? COLORS.accent : "#ffffff";
-    ctx.fill();
-    ctx.lineWidth = 1.5;
-    ctx.strokeStyle = COLORS.accent;
-    ctx.stroke();
-    if (on) {
-      ctx.strokeStyle = "#ffffff";
-      ctx.lineWidth = 1.5;
+    const d = sideDir(s);
+    ctx.fillStyle = QUICK_ADD_BLUE;
+    if (s !== hot) {
+      // at rest: a small blue semicircle (4.5px radius) protruding outward from the edge
+      const a = Math.atan2(d.y, d.x);
       ctx.beginPath();
-      ctx.moveTo(p.x - 3, p.y);
-      ctx.lineTo(p.x + 3, p.y);
-      ctx.moveTo(p.x, p.y - 3);
-      ctx.lineTo(p.x, p.y + 3);
+      ctx.arc(p.x, p.y, 4.5, a - Math.PI / 2, a + Math.PI / 2);
+      ctx.closePath();
+      ctx.fill();
+      continue;
+    }
+    // hovered: a 24px blue circle with a white arrow pointing outward
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, 12, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.save();
+    ctx.translate(p.x, p.y);
+    ctx.rotate(Math.atan2(d.y, d.x));
+    ctx.strokeStyle = "#ffffff";
+    ctx.lineWidth = 2;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.lineWidth = 1.8;
+    if (!branched) {
+      // straight add: a short line ending in a small filled square (–■)
+      ctx.beginPath();
+      ctx.moveTo(-6, 0);
+      ctx.lineTo(1.5, 0);
+      ctx.stroke();
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(2, -3.2, 6.4, 6.4);
+    } else {
+      // branch: a line into a square, with a second branch dropping down and turning outward
+      ctx.beginPath();
+      ctx.moveTo(-6, -3);
+      ctx.lineTo(1, -3);
+      ctx.moveTo(-2.5, -3);
+      ctx.lineTo(-2.5, 3.5);
+      ctx.lineTo(2, 3.5);
+      ctx.stroke();
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(1.5, -6, 5.6, 5.6);
+      ctx.beginPath();
+      ctx.moveTo(2.5, 1.2);
+      ctx.lineTo(5.5, 3.5);
+      ctx.lineTo(2.5, 5.8);
       ctx.stroke();
     }
+    ctx.restore();
   }
 }
 
@@ -818,6 +1046,29 @@ function drawGuides(ctx: CanvasRenderingContext2D, c: Camera, guides: Guide[]) {
       const b = worldToScreen(c, { x: g.to, y: g.at });
       ctx.moveTo(a.x - 6, Math.round(a.y) + 0.5);
       ctx.lineTo(b.x + 6, Math.round(b.y) + 0.5);
+    }
+  }
+  ctx.stroke();
+  // end ticks across each equal-spacing measurement
+  ctx.beginPath();
+  for (const g of guides) {
+    if (!g.spacing) continue;
+    if (g.axis === "y") {
+      const a = worldToScreen(c, { x: g.from, y: g.at });
+      const b = worldToScreen(c, { x: g.to, y: g.at });
+      const y = Math.round(a.y) + 0.5;
+      for (const x of [a.x, b.x]) {
+        ctx.moveTo(Math.round(x) + 0.5, y - 5);
+        ctx.lineTo(Math.round(x) + 0.5, y + 5);
+      }
+    } else {
+      const a = worldToScreen(c, { x: g.at, y: g.from });
+      const b = worldToScreen(c, { x: g.at, y: g.to });
+      const x = Math.round(a.x) + 0.5;
+      for (const y of [a.y, b.y]) {
+        ctx.moveTo(x - 5, Math.round(y) + 0.5);
+        ctx.lineTo(x + 5, Math.round(y) + 0.5);
+      }
     }
   }
   ctx.stroke();

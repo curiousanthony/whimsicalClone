@@ -7,6 +7,8 @@ export interface Guide {
   at: number;
   from: number;
   to: number;
+  /** Equal-spacing measurement (Figma-style): drawn with end ticks across the gap. */
+  spacing?: boolean;
 }
 
 export interface SnapResult {
@@ -66,4 +68,153 @@ export function snapToObjects(moving: Rect, others: Rect[], threshold: number): 
     guides.push({ axis: "y", at: bestY.at, from, to });
   }
   return { dx, dy, guides };
+}
+
+const EPS = 0.01;
+
+interface Gap {
+  /** gap start (right/bottom edge of the first box) */
+  a: number;
+  /** gap end (left/top edge of the second box) */
+  b: number;
+  size: number;
+  first: Rect;
+  second: Rect;
+}
+
+const overlap = (a0: number, a1: number, b0: number, b1: number) => a0 < b1 - EPS && b0 < a1 - EPS;
+
+/** Gaps between boxes that follow each other along one axis (nothing in between on the cross axis). */
+function gapsAlong(boxes: Rect[], horizontal: boolean): Gap[] {
+  const start = (r: Rect) => (horizontal ? r.x : r.y);
+  const end = (r: Rect) => (horizontal ? r.x + r.w : r.y + r.h);
+  const c0 = (r: Rect) => (horizontal ? r.y : r.x);
+  const c1 = (r: Rect) => (horizontal ? r.y + r.h : r.x + r.w);
+  const sorted = [...boxes].sort((p, q) => start(p) - start(q));
+  const out: Gap[] = [];
+  for (let i = 0; i < sorted.length; i++) {
+    const a = sorted[i]!;
+    // nearest following box that shares the cross-axis band
+    let best: Rect | null = null;
+    for (let j = 0; j < sorted.length; j++) {
+      const b = sorted[j]!;
+      if (b === a || start(b) < end(a) - EPS) continue;
+      if (!overlap(c0(a), c1(a), c0(b), c1(b))) continue;
+      if (!best || start(b) < start(best)) best = b;
+    }
+    if (best && start(best) - end(a) > EPS) {
+      // skip if another box sits inside the gap band between them
+      const blocked = sorted.some(
+        (o) =>
+          o !== a &&
+          o !== best &&
+          start(o) >= end(a) - EPS &&
+          end(o) <= start(best) + EPS &&
+          overlap(Math.max(c0(a), c0(best)), Math.min(c1(a), c1(best)), c0(o), c1(o)),
+      );
+      if (!blocked)
+        out.push({ a: end(a), b: start(best), size: start(best) - end(a), first: a, second: best });
+    }
+  }
+  return out;
+}
+
+interface SpacingHit {
+  d: number;
+  delta: number;
+  marks: Guide[];
+}
+
+function spacingOnAxis(
+  moving: Rect,
+  others: Rect[],
+  threshold: number,
+  horizontal: boolean,
+): SpacingHit | null {
+  const start = (r: Rect) => (horizontal ? r.x : r.y);
+  const end = (r: Rect) => (horizontal ? r.x + r.w : r.y + r.h);
+  const size = (r: Rect) => (horizontal ? r.w : r.h);
+  const c0 = (r: Rect) => (horizontal ? r.y : r.x);
+  const c1 = (r: Rect) => (horizontal ? r.y + r.h : r.x + r.w);
+  const crossMid = (rs: Rect[]) => {
+    const lo = Math.max(...rs.map(c0));
+    const hi = Math.min(...rs.map(c1));
+    if (lo < hi) return (lo + hi) / 2;
+    return (Math.min(...rs.map(c0)) + Math.max(...rs.map(c1))) / 2;
+  };
+  const mark = (a: number, b: number, rs: Rect[]): Guide => ({
+    axis: horizontal ? "y" : "x",
+    at: crossMid(rs),
+    from: a,
+    to: b,
+    spacing: true,
+  });
+  let best: SpacingHit | null = null;
+  const consider = (delta: number, marks: Guide[]) => {
+    const d = Math.abs(delta);
+    if (d <= threshold && (!best || d < best.d - EPS)) best = { d, delta, marks };
+  };
+  const gaps = gapsAlong(others, horizontal);
+  // neighbours of the moving box on each side, sharing its cross band
+  const before = others
+    .filter((o) => end(o) <= start(moving) + threshold && overlap(c0(o), c1(o), c0(moving), c1(moving)))
+    .sort((p, q) => end(q) - end(p))[0];
+  const after = others
+    .filter((o) => start(o) >= end(moving) - threshold && overlap(c0(o), c1(o), c0(moving), c1(moving)))
+    .sort((p, q) => start(p) - start(q))[0];
+
+  // 1. same gap as an existing gap between two other boxes
+  for (const g of gaps) {
+    if (before) {
+      const delta = end(before) + g.size - start(moving);
+      consider(delta, [
+        mark(g.a, g.b, [g.first, g.second]),
+        mark(end(before), end(before) + g.size, [before, moving]),
+      ]);
+    }
+    if (after) {
+      const delta = start(after) - g.size - size(moving) - start(moving);
+      consider(delta, [
+        mark(g.a, g.b, [g.first, g.second]),
+        mark(start(after) - g.size, start(after), [after, moving]),
+      ]);
+    }
+  }
+
+  // 2. centred between two boxes: equal gaps on both sides of the moving box
+  if (before && after) {
+    const room = start(after) - end(before);
+    const gap = (room - size(moving)) / 2;
+    if (gap > EPS) {
+      const target = end(before) + gap;
+      const delta = target - start(moving);
+      consider(delta, [
+        mark(end(before), target, [before, moving]),
+        mark(target + size(moving), start(after), [after, moving]),
+      ]);
+    }
+  }
+
+  return best;
+}
+
+/**
+ * Equal-spacing snapping (Figma-style). Snaps the moving box so the gap to its neighbour equals
+ * the gap between two other boxes, or so it is centred between its two neighbours.
+ * Returns corrections and the spacing measurements to draw.
+ */
+export function snapSpacing(
+  moving: Rect,
+  others: Rect[],
+  threshold: number,
+): { dx: number; dy: number; guides: Guide[]; snappedX: boolean; snappedY: boolean } {
+  const hx = spacingOnAxis(moving, others, threshold, true);
+  const vy = spacingOnAxis(moving, others, threshold, false);
+  return {
+    dx: hx?.delta ?? 0,
+    dy: vy?.delta ?? 0,
+    guides: [...(hx?.marks ?? []), ...(vy?.marks ?? [])],
+    snappedX: !!hx,
+    snappedY: !!vy,
+  };
 }

@@ -42,7 +42,8 @@
   }
   function pickFromPanel(id: string) {
     if (id.startsWith("mode:")) return editor.setMode(id.slice(5) as "wireframe" | "drawing");
-    editor.setTool(id);
+    if (panel?.id === "components") editor.armFromPanel(id);
+    else editor.setTool(id);
   }
 </script>
 

@@ -67,8 +67,14 @@ describe("wireframe mode (spec §1.8)", () => {
     const e = setup();
     let x = 100;
     for (const [k, tool] of WIRE_KEYS) {
-      e.keyDown(key(k));
-      expect(e.tool).toBe(tool);
+      // F opens the frames picker; a frame is armed by choosing one there
+      if (k === "f") {
+        e.setTool("frame:phone");
+        expect(e.tool).toBe("frame:phone");
+      } else {
+        e.keyDown(key(k));
+        expect(e.tool).toBe(tool);
+      }
       click(e, x, 1100);
       const el = e.scene.get([...e.scene.selection][0]!)!;
       expect(e.tool).toBe("select");
@@ -82,7 +88,7 @@ describe("wireframe mode (spec §1.8)", () => {
 
   it("frames sit behind, carry their contents, rename with Enter, resize per device", () => {
     const e = setup();
-    e.keyDown(key("f"));
+    e.setTool("frame:phone");
     click(e, 400, 500);
     const f = byType(e, "frame")[0]!;
     expect({ w: f.w, h: f.h }).toEqual(DEVICE_SIZES.phone);
@@ -111,7 +117,7 @@ describe("wireframe mode (spec §1.8)", () => {
 
   it("a click inside a frame selects it; a drag inside draws a marquee", () => {
     const e = setup();
-    e.keyDown(key("f"));
+    e.setTool("frame:phone");
     click(e, 400, 500);
     const f = byType(e, "frame")[0]!;
     e.scene.setSelection([]);
@@ -132,7 +138,7 @@ describe("wireframe mode (spec §1.8)", () => {
     const v = last(e) as WireElement;
     expect(v.w).toBe(12);
     expect(v.h).toBeGreaterThan(100);
-    e.keyDown(key("f"));
+    e.setTool("frame:phone");
     click(e, 1000, 600);
     const f = byType(e, "frame")[0]!;
     e.keyDown(key("l"));
@@ -153,7 +159,7 @@ describe("wireframe mode (spec §1.8)", () => {
     e.keyDown(key("b"));
     click(e, 503, 707);
     const b = last(e);
-    expect(b.x).toBe(503 - 60);
+    expect(b.x).toBe(503 - 44);
     expect(b.y).toBe(707 - 20);
   });
 
@@ -165,7 +171,9 @@ describe("wireframe mode (spec §1.8)", () => {
     click(e, 600, 300);
     const s = byType(e, "shape") as ShapeElement[];
     expect(s.map((x) => x.shape)).toEqual(["rect", "oval"]);
-    expect(s.every((x) => x.style.fill === "#ffffff" && x.style.stroke === "#b4bfca")).toBe(true);
+    expect(
+      s.every((x) => x.style.fill === "#ffffff" && x.style.stroke === "#c4cfda" && x.style.strokeWidth === 2),
+    ).toBe(true);
   });
 
   it("labelless pieces do not open the text editor; labelled ones do", () => {
@@ -183,7 +191,7 @@ describe("wireframe mode (spec §1.8)", () => {
 
   it("wire and frame elements survive save and load, and their text is searchable", () => {
     const e = setup();
-    e.keyDown(key("f"));
+    e.setTool("frame:phone");
     click(e, 400, 500);
     e.keyDown(key("p"));
     click(e, 400, 400);

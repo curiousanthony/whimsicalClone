@@ -49,6 +49,7 @@
     bind:this={field}
     class="text-edit"
     aria-label="Edit text"
+    placeholder={layout.placeholder ?? ""}
     data-testid="text-editor"
     spellcheck="false"
     style:left="{layout.box.x}px"
@@ -89,6 +90,9 @@
     color: #293845;
     caret-color: #7b4fe0;
     white-space: pre-wrap;
+  }
+  .text-edit::placeholder {
+    color: rgba(41, 55, 68, 0.32);
     overflow-wrap: break-word;
   }
 </style>

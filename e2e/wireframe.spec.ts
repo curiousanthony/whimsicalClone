@@ -23,22 +23,29 @@ test("wireframe mode: W swaps the toolbar, frame + components from keys and pane
   await expect(page.getByRole("button", { name: "Components" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Shapes" })).toHaveCount(0);
   await page.keyboard.press("f");
+  await page.keyboard.press("3"); // iPhone
   await page.mouse.click(640, 460);
   await page.keyboard.press("Escape");
   await page.keyboard.press("b");
-  await page.mouse.click(640, 500);
-  await page.keyboard.press("Enter");
+  await page.mouse.click(640, 560);
+  // a placed button starts editing its label straight away
   await expect(page.getByTestId("text-editor")).toBeFocused();
   await page.keyboard.press("Control+a");
   await page.keyboard.type("Sign in");
   await page.keyboard.press("Escape");
   await page.keyboard.press("p");
-  await page.mouse.click(640, 400);
+  await page.mouse.click(640, 620);
+  // a placed text input starts editing its label straight away
+  await expect(page.getByTestId("text-editor")).toBeFocused();
+  await page.keyboard.press("Escape");
   await page.keyboard.press("e");
   const panel = page.getByRole("region", { name: "components" });
   await expect(panel).toBeVisible();
   await panel.getByRole("button", { name: /Checkbox/ }).click();
-  await page.mouse.click(640, 560);
+  await page.mouse.click(640, 680);
+  // a placed checkbox starts editing its label straight away
+  await expect(page.getByTestId("text-editor")).toBeFocused();
+  await page.keyboard.press("Escape");
   expect(await types(page)).toEqual(["frame", "wire:button", "wire:checkbox", "wire:input"]);
   // the button sits inside the frame and moves with it (drag by the title)
   const before = await page.evaluate(() => window.__wc!.scene.ordered().find((e) => e.type === "wire")!.x);
@@ -57,7 +64,7 @@ test("wireframe mode: W swaps the toolbar, frame + components from keys and pane
   expect(after - before).toBe(200); // 100 screen px at 50 %
   await page.getByRole("radio", { name: "Tablet" }).click();
   expect(await page.evaluate(() => window.__wc!.scene.ordered().find((e) => e.type === "frame")!.w)).toBe(
-    768,
+    820,
   );
   await page.keyboard.press("Escape");
   await page.keyboard.press("q");
