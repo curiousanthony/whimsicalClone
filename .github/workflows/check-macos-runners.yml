@@ -1,0 +1,19 @@
+name: Check macOS runner availability
+
+on:
+  push:
+    branches: [check/macos-runner-availability]
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-26, macos-26-intel]
+    steps:
+      - run: uname -m && sw_vers
