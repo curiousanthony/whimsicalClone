@@ -24,13 +24,24 @@
   import { relativeTime } from "../lib/time";
   import BoardInfo from "./BoardInfo.svelte";
   import type { HomeActions } from "../lib/actions";
+  import VersionPill from "./VersionPill.svelte";
+  import type { Updater } from "../lib/updater/updater";
 
   let {
     lib,
     version,
     actions,
     focusSearch = false,
-  }: { lib: Library; version: number; actions: HomeActions; focusSearch?: boolean } = $props();
+    updater = null,
+    updaterVersion = 0,
+  }: {
+    lib: Library;
+    version: number;
+    actions: HomeActions;
+    focusSearch?: boolean;
+    updater?: Updater | null;
+    updaterVersion?: number;
+  } = $props();
 
   type View =
     | { kind: "recent" }
@@ -319,6 +330,7 @@
           Delete folder
         </button>
       {/if}
+      {#if updater}<VersionPill {updater} version={updaterVersion} />{/if}
     </div>
   </aside>
 

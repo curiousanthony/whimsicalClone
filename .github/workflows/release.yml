@@ -1,0 +1,144 @@
+name: Release
+
+# Every push to main publishes a signed macOS build as the latest GitHub Release.
+# The app checks https://github.com/curiousanthony/whimsicalClone/releases/latest/download/latest.json
+# on startup and offers "Update & restart" when the release version is newer than the installed one.
+#
+# Version: 0.1.<run number of this workflow>, so each main build is strictly newer (semver) than the last.
+# The version is stamped into the build only; nothing is committed back.
+#
+# Required repository secret: TAURI_SIGNING_PRIVATE_KEY (Tauri updater private key).
+# Optional: TAURI_SIGNING_PRIVATE_KEY_PASSWORD (empty for a key generated without a password).
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+# Releases are published one at a time, in order, so a slower older build never becomes "latest".
+concurrency:
+  group: release-main
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: macOS · build, sign and publish
+    runs-on: macos-15-intel
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Compute version
+        id: version
+        run: |
+          base="$(node -p "require('./src-tauri/tauri.conf.json').version")"
+          IFS=. read -r major minor _ <<< "$base"
+          version="$major.$minor.$GITHUB_RUN_NUMBER"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=v$version" >> "$GITHUB_OUTPUT"
+          echo "Release version $version (tag v$version)"
+
+      - name: Check the signing key
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            echo "::error::TAURI_SIGNING_PRIVATE_KEY is not set. Add it under Settings › Secrets and variables › Actions."
+            exit 1
+          fi
+
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          key: macos-universal
+          cache-on-failure: true
+      - run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - run: pnpm install --frozen-lockfile
+
+      - name: Build universal app, dmg and signed updater bundle
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          pnpm tauri build --bundles app,dmg --target universal-apple-darwin \
+            --config '{"version":"${{ steps.version.outputs.version }}"}'
+
+      - name: Collect release assets and write latest.json
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          set -euo pipefail
+          bundle="src-tauri/target/universal-apple-darwin/release/bundle"
+          mkdir -p release-assets
+          cp "$bundle/macos/Whimsical Clone.app.tar.gz" release-assets/Whimsical-Clone.app.tar.gz
+          cp "$bundle/macos/Whimsical Clone.app.tar.gz.sig" release-assets/Whimsical-Clone.app.tar.gz.sig
+          dmg="$(ls "$bundle"/dmg/*.dmg | head -1)"
+          cp "$dmg" "release-assets/Whimsical-Clone-$VERSION.dmg"
+          (cd "$bundle/macos" && ditto -c -k --keepParent "Whimsical Clone.app" "$GITHUB_WORKSPACE/release-assets/Whimsical-Clone-macOS.zip")
+          built="$(defaults read "$bundle/macos/Whimsical Clone.app/Contents/Info" CFBundleShortVersionString)"
+          if [ "$built" != "$VERSION" ]; then
+            echo "::error::Built app version is $built, expected $VERSION"
+            exit 1
+          fi
+          # Release notes: commits since the previous release tag.
+          prev="$(git describe --tags --abbrev=0 --match 'v*' HEAD^ 2>/dev/null || true)"
+          if [ -n "$prev" ]; then
+            notes="$(git log --no-merges --pretty='- %s' "$prev..HEAD")"
+          else
+            notes="$(git log --no-merges -5 --pretty='- %s')"
+          fi
+          [ -n "$notes" ] || notes="Build from main"
+          printf '%s\n' "$notes" > release-assets/notes.txt
+          base="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG"
+          jq -n \
+            --arg version "$VERSION" \
+            --arg notes "$notes" \
+            --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --arg sig "$(cat release-assets/Whimsical-Clone.app.tar.gz.sig)" \
+            --arg url "$base/Whimsical-Clone.app.tar.gz" \
+            '{
+              version: $version,
+              notes: $notes,
+              pub_date: $date,
+              platforms: {
+                "darwin-aarch64": { signature: $sig, url: $url },
+                "darwin-x86_64": { signature: $sig, url: $url }
+              }
+            }' > release-assets/latest.json
+          cat release-assets/latest.json
+          ls -la release-assets
+
+      - name: Publish the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          assets=(
+            release-assets/Whimsical-Clone.app.tar.gz
+            release-assets/Whimsical-Clone.app.tar.gz.sig
+            "release-assets/Whimsical-Clone-$VERSION.dmg"
+            release-assets/Whimsical-Clone-macOS.zip
+            release-assets/latest.json
+          )
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" "${assets[@]}" --repo "$GITHUB_REPOSITORY" --clobber
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --latest --notes-file release-assets/notes.txt
+          else
+            gh release create "$TAG" "${assets[@]}" --repo "$GITHUB_REPOSITORY" \
+              --target "$GITHUB_SHA" --title "Whimsical Clone $VERSION" \
+              --notes-file release-assets/notes.txt --latest
+          fi

@@ -14,6 +14,9 @@
   import { renderThumbnail } from "./lib/storage/thumbnail";
   import { safeFileName } from "./lib/storage/fs";
   import type { HomeActions } from "./lib/actions";
+  import UpdateBanner from "./components/UpdateBanner.svelte";
+  import { createUpdater } from "./lib/updater/backend";
+  import { STARTUP_CHECK_DELAY_MS } from "./lib/updater/updater";
 
   interface OpenBoard {
     entry: BoardEntry;
@@ -32,6 +35,12 @@
   let focusSearch = $state(false);
   let dialogs: Dialogs = new PromptDialogs();
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
+  let updaterVersion = $state(0);
+  // The backend is chosen from the runtime: Tauri plugins in the Mac app, a mock in tests, none on the web.
+  const updater = createUpdater(async () => {
+    if (open) await open.session.close();
+  });
+  updater.subscribe(() => updaterVersion++);
 
   function say(msg: string) {
     toast = msg;
@@ -60,12 +69,18 @@
         });
       }
     })();
+    // silent background update check, after the library is on screen; failures (offline) stay silent
+    void updater.loadVersion();
+    const updateTimer = updater.state.supported
+      ? setTimeout(() => void updater.check(false), STARTUP_CHECK_DELAY_MS)
+      : undefined;
     const onFocus = () => lib && !open && void lib.refreshStatus();
     window.addEventListener("focus", onFocus);
     return () => {
       unsubLib();
       unlisten?.();
       window.removeEventListener("focus", onFocus);
+      clearTimeout(updateTimer);
     };
   });
 
@@ -187,6 +202,7 @@
         onInfo={() => (infoOpen = true)}
         onSaveAs={() => open && actions.saveAs(open.entry.id)}
         onExport={() => open && actions.exportBoard(open.entry.id)}
+        onCheckUpdates={() => void updater.check(true)}
       />
     {/key}
     {#if infoOpen}
@@ -201,9 +217,11 @@
       />
     {/if}
   {:else}
-    <HomeScreen {lib} version={libVersion} {actions} {focusSearch} />
+    <HomeScreen {lib} version={libVersion} {actions} {focusSearch} {updater} {updaterVersion} />
   {/if}
 {/if}
+
+<UpdateBanner {updater} version={updaterVersion} where={open ? "board" : "home"} />
 
 {#if toast}<div class="toast glass" role="status">{toast}</div>{/if}
 

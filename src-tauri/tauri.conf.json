@@ -23,9 +23,15 @@
         "transparent": true,
         "titleBarStyle": "Overlay",
         "hiddenTitle": true,
-        "trafficLightPosition": { "x": 18, "y": 22 },
+        "trafficLightPosition": {
+          "x": 18,
+          "y": 22
+        },
         "theme": "Light",
-        "windowEffects": { "effects": ["sidebar"], "state": "followsWindowActiveState" }
+        "windowEffects": {
+          "effects": ["sidebar"],
+          "state": "followsWindowActiveState"
+        }
       }
     ],
     "security": {
@@ -43,6 +49,15 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ],
-    "macOS": { "minimumSystemVersion": "13.0" }
+    "macOS": {
+      "minimumSystemVersion": "13.0"
+    },
+    "createUpdaterArtifacts": true
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDE2M0I4QzJGQzI5RUU3RTYKUldUbTU1N0NMNHc3RnRWMU1CcCtvUC9xRFQzaHIrRldyWmxEQXo0UlVsQjAzQkxSUWk0OCsrUXkK",
+      "endpoints": ["https://github.com/curiousanthony/whimsicalClone/releases/latest/download/latest.json"]
+    }
   }
 }
