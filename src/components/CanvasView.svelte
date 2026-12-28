@@ -53,13 +53,14 @@
       editingId: editor.editingId,
       guides: editor.guides,
       targetId: editor.targetId,
-      dotsFor: editor.isTransforming || editor.interactionKind === "marquee" ? null : editor.dotsFor,
+      dotsFor: editor.isTransforming || editor.interactionKind === "marquee" ? null : editor.triggerHost,
       hoverDot: editor.hoverDot,
-      usedSides: editor.dotsFor ? editor.usedSides(editor.dotsFor) : undefined,
+      usedSides: editor.triggerHost ? editor.usedSides(editor.triggerHost) : undefined,
       // wireframe mode hides the dot grid (and snaps to whole pixels), spec §1.8
       showGrid: editor.mode !== "wireframe",
       liveStroke: editor.liveStroke,
       ghost: editor.placementGhost(),
+      quickPreview: editor.quickAddPreview(),
       eraser:
         editor.mode === "drawing" && editor.draw.tool === "eraser" && eraserAt ? { ...eraserAt, r: 8 } : null,
     });
@@ -171,7 +172,8 @@
       eraserAt = null;
       editor.pointerLeave();
       if (editor.interactionKind === "idle" && (editor.dotsFor || editor.hoverId)) {
-        editor.dotsFor = null;
+        // a selected shape keeps its quick-add triggers even when the pointer leaves the canvas
+        editor.dotsFor = editor.scene.selection.size === 1 ? editor.dotsFor : null;
         editor.hoverDot = null;
         editor.hoverId = null;
         editor.setCamera(editor.camera);

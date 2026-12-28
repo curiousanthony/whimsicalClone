@@ -21,23 +21,46 @@ export const WF = {
 };
 
 export const DEVICE_SIZES: Record<DeviceKind, { w: number; h: number }> = {
+  plain: { w: 1080, h: 960 },
+  window: { w: 1080, h: 960 },
+  iphone: { w: 432, h: 892 },
+  android: { w: 432, h: 892 },
+  tablet: { w: 820, h: 1180 },
+  watch: { w: 368, h: 448 },
+  "iphone-duo": { w: 880, h: 892 },
+  // older boards
   phone: { w: 375, h: 812 },
-  tablet: { w: 768, h: 1024 },
   desktop: { w: 1280, h: 800 },
 };
 export const DEVICE_LABELS: Record<DeviceKind, string> = {
-  phone: "Phone",
+  plain: "Plain",
+  window: "Window",
+  iphone: "iPhone",
+  android: "Android",
   tablet: "Tablet",
-  desktop: "Desktop",
+  watch: "Watch",
+  "iphone-duo": "iPhone Duo",
+  phone: "iPhone",
+  desktop: "Window",
 };
-const DEVICE_RADIUS: Record<DeviceKind, number> = { phone: 32, tablet: 20, desktop: 8 };
+const DEVICE_RADIUS: Record<DeviceKind, number> = {
+  plain: 2,
+  window: 8,
+  iphone: 56,
+  android: 40,
+  tablet: 36,
+  watch: 80,
+  "iphone-duo": 56,
+  phone: 56,
+  desktop: 8,
+};
 /** Frame title sits above the frame, outside it. */
 export const FRAME_TITLE = { size: 13, height: 24 };
 
 export const WIRE_SIZES: Record<WireKind, { w: number; h: number }> = {
-  button: { w: 120, h: 40 },
-  input: { w: 240, h: 40 },
-  checkbox: { w: 132, h: 24 },
+  button: { w: 88, h: 40 },
+  input: { w: 192, h: 40 },
+  checkbox: { w: 102, h: 32 },
   radio: { w: 132, h: 24 },
   switch: { w: 132, h: 24 },
   avatar: { w: 48, h: 48 },
@@ -125,7 +148,8 @@ export function makeWire(kind: WireKind, r: Rect, extra: Partial<WireElement> = 
     kind,
     text: DEFAULT_TEXT[kind] ?? "",
     font: wireFont(kind),
-    checked: kind !== "button" ? kind === "checkbox" || kind === "radio" || kind === "switch" : true,
+    // checkboxes start empty (white box), as in Whimsical
+    checked: kind !== "button" ? kind === "radio" || kind === "switch" : true,
     value: kind === "progress" ? 0.6 : 0.4,
     ...extra,
   };
@@ -234,24 +258,38 @@ export function drawWire(ctx: CanvasRenderingContext2D, el: WireElement, zoom: n
   const { x, y, w, h } = el;
   const lw = 1.5;
   ctx.lineWidth = lw;
-  ctx.strokeStyle = WF.line;
+  // a colour picked in the selection bar lives in style.stroke; the default wire stroke keeps the greys
+  const tinted = !!el.style.stroke && el.style.stroke.toLowerCase() !== WF.line.toLowerCase();
+  const accent = tinted ? el.style.stroke : null;
+  const ink = accent ?? WF.ink;
+  ctx.strokeStyle = accent ?? WF.line;
+  if (el.style.strokeStyle === "dashed") ctx.setLineDash([6, 4]);
   const showText = !editing && wireHasLabel(el.kind);
   const t = wireTextBox(el);
   switch (el.kind) {
     case "button":
       ctx.beginPath();
-      ctx.roundRect(x, y, w, h, 8);
+      ctx.roundRect(x, y, w, h, 4);
       if (el.checked) {
-        ctx.fillStyle = WF.ink;
+        ctx.fillStyle = accent ?? "#4d5d6c";
         ctx.fill();
       } else {
         ctx.fillStyle = "#ffffff";
         ctx.fill();
-        ctx.strokeStyle = WF.ink;
+        ctx.strokeStyle = ink;
         ctx.stroke();
       }
       break;
     case "input":
+      ctx.beginPath();
+      ctx.roundRect(x, y, w, h, 2);
+      ctx.fillStyle = "#ffffff";
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = accent ?? "#9fadba";
+      ctx.stroke();
+      ctx.lineWidth = lw;
+      break;
     case "dropdown":
     case "textarea":
       ctx.beginPath();
@@ -266,21 +304,23 @@ export function drawWire(ctx: CanvasRenderingContext2D, el: WireElement, zoom: n
         ctx.moveTo(cx - 5, cy - 2.5);
         ctx.lineTo(cx, cy + 2.5);
         ctx.lineTo(cx + 5, cy - 2.5);
-        ctx.strokeStyle = WF.ink;
+        ctx.strokeStyle = accent ?? WF.ink;
         ctx.stroke();
       }
       break;
     case "checkbox":
     case "radio": {
-      const s = 16;
+      const s = el.kind === "checkbox" ? 18 : 16;
       const by = y + (h - s) / 2;
       ctx.beginPath();
-      if (el.kind === "checkbox") ctx.roundRect(x + 1, by, s, s, 4);
+      if (el.kind === "checkbox") ctx.roundRect(x + 1, by, s, s, 3);
       else ctx.arc(x + 1 + s / 2, by + s / 2, s / 2, 0, Math.PI * 2);
-      ctx.fillStyle = el.checked && el.kind === "checkbox" ? WF.ink : "#ffffff";
+      ctx.fillStyle = el.checked && el.kind === "checkbox" ? ink : "#ffffff";
       ctx.fill();
-      ctx.strokeStyle = el.checked ? WF.ink : WF.line;
+      ctx.lineWidth = el.kind === "checkbox" ? 2 : lw;
+      ctx.strokeStyle = el.checked ? ink : (accent ?? (el.kind === "checkbox" ? "#c5ced6" : WF.line));
       ctx.stroke();
+      ctx.lineWidth = lw;
       if (el.checked && el.kind === "checkbox") {
         ctx.beginPath();
         ctx.moveTo(x + 5, by + 8.5);
@@ -292,7 +332,7 @@ export function drawWire(ctx: CanvasRenderingContext2D, el: WireElement, zoom: n
       } else if (el.checked) {
         ctx.beginPath();
         ctx.arc(x + 1 + s / 2, by + s / 2, 4, 0, Math.PI * 2);
-        ctx.fillStyle = WF.ink;
+        ctx.fillStyle = ink;
         ctx.fill();
       }
       break;
@@ -303,7 +343,7 @@ export function drawWire(ctx: CanvasRenderingContext2D, el: WireElement, zoom: n
       const ty = y + (h - th) / 2;
       ctx.beginPath();
       ctx.roundRect(x + 1, ty, tw, th, th / 2);
-      ctx.fillStyle = el.checked ? WF.ink : WF.mid;
+      ctx.fillStyle = el.checked ? ink : (accent ?? WF.mid);
       ctx.fill();
       ctx.beginPath();
       ctx.arc(el.checked ? x + 1 + tw - th / 2 : x + 1 + th / 2, ty + th / 2, th / 2 - 3, 0, Math.PI * 2);
@@ -318,10 +358,10 @@ export function drawWire(ctx: CanvasRenderingContext2D, el: WireElement, zoom: n
       ctx.save();
       ctx.beginPath();
       ctx.arc(cx, cy, r, 0, Math.PI * 2);
-      ctx.fillStyle = WF.soft;
+      ctx.fillStyle = accent ? accent + "33" : WF.soft;
       ctx.fill();
       ctx.clip();
-      ctx.fillStyle = WF.mid;
+      ctx.fillStyle = accent ?? WF.mid;
       ctx.beginPath();
       ctx.arc(cx, cy - r * 0.18, r * 0.36, 0, Math.PI * 2);
       ctx.fill();
@@ -334,12 +374,12 @@ export function drawWire(ctx: CanvasRenderingContext2D, el: WireElement, zoom: n
     case "image": {
       ctx.beginPath();
       ctx.roundRect(x, y, w, h, 6);
-      ctx.fillStyle = WF.soft;
+      ctx.fillStyle = accent ? accent + "33" : WF.soft;
       ctx.fill();
       const s = Math.min(w, h) * 0.34;
       const cx = x + w / 2,
         cy = y + h / 2;
-      ctx.fillStyle = WF.mid;
+      ctx.fillStyle = accent ?? WF.mid;
       ctx.beginPath();
       ctx.moveTo(cx - s, cy + s * 0.55);
       ctx.lineTo(cx - s * 0.3, cy - s * 0.25);
@@ -367,7 +407,7 @@ export function drawWire(ctx: CanvasRenderingContext2D, el: WireElement, zoom: n
     case "annotation":
       ctx.beginPath();
       ctx.arc(x + w / 2, y + h / 2, Math.min(w, h) / 2, 0, Math.PI * 2);
-      ctx.fillStyle = WF.note;
+      ctx.fillStyle = accent ?? WF.note;
       ctx.fill();
       break;
     case "cross":
@@ -388,7 +428,7 @@ export function drawWire(ctx: CanvasRenderingContext2D, el: WireElement, zoom: n
       ctx.beginPath();
       ctx.roundRect(x, ty, w, th, th / 2);
       ctx.fill();
-      ctx.fillStyle = WF.ink;
+      ctx.fillStyle = accent ?? WF.ink;
       ctx.beginPath();
       ctx.roundRect(x, ty, Math.max(th, w * v), th, th / 2);
       ctx.fill();
@@ -397,7 +437,7 @@ export function drawWire(ctx: CanvasRenderingContext2D, el: WireElement, zoom: n
         ctx.arc(x + w * v, y + h / 2, 9, 0, Math.PI * 2);
         ctx.fillStyle = "#ffffff";
         ctx.fill();
-        ctx.strokeStyle = WF.ink;
+        ctx.strokeStyle = accent ?? WF.ink;
         ctx.stroke();
       }
       break;
@@ -409,9 +449,9 @@ export function drawWire(ctx: CanvasRenderingContext2D, el: WireElement, zoom: n
       ctx.beginPath();
       ctx.moveTo(x, y + h - 0.75);
       ctx.lineTo(x + w, y + h - 0.75);
-      ctx.strokeStyle = WF.mid;
+      ctx.strokeStyle = accent ?? WF.mid;
       ctx.stroke();
-      ctx.fillStyle = WF.ink;
+      ctx.fillStyle = accent ?? WF.ink;
       ctx.fillRect(x + 8, y + h - 3, cw - 16, 3);
       if (!editing && el.font.size * zoom >= 4)
         names.forEach((name, i) =>
@@ -420,7 +460,7 @@ export function drawWire(ctx: CanvasRenderingContext2D, el: WireElement, zoom: n
             name,
             { x: x + i * cw + 4, y, w: cw - 8, h: h - 3 },
             { ...el.font, align: "center", bold: i === 0 },
-            i === 0 ? WF.ink : WF.muted,
+            i === 0 ? (accent ?? WF.ink) : WF.muted,
             zoom,
             "middle",
           ),
@@ -438,11 +478,11 @@ export function drawWire(ctx: CanvasRenderingContext2D, el: WireElement, zoom: n
       ctx.fillStyle = "#ffffff";
       ctx.fill();
       ctx.stroke();
-      ctx.fillStyle = WF.soft;
+      ctx.fillStyle = accent ? accent + "33" : WF.soft;
       ctx.beginPath();
       ctx.roundRect(x + 0.75, y + 0.75, w - 1.5, Math.min(rowH, h) - 0.75, [5.25, 5.25, 0, 0]);
       ctx.fill();
-      ctx.strokeStyle = WF.mid;
+      ctx.strokeStyle = accent ?? WF.mid;
       ctx.lineWidth = 1;
       ctx.beginPath();
       for (let r = 1; r < rows; r++) {
@@ -450,7 +490,7 @@ export function drawWire(ctx: CanvasRenderingContext2D, el: WireElement, zoom: n
         ctx.lineTo(x + w, y + r * rowH);
       }
       ctx.stroke();
-      ctx.fillStyle = WF.mid;
+      ctx.fillStyle = accent ?? WF.mid;
       for (let r = 1; r < rows; r++)
         for (let c = 0; c < cols; c++) {
           const bw = Math.min(cw - 16, cw * (0.45 + ((r * 3 + c * 5) % 4) * 0.1));
@@ -474,62 +514,114 @@ export function drawWire(ctx: CanvasRenderingContext2D, el: WireElement, zoom: n
     }
   }
   if (showText) label(ctx, el.text, t.box, el.font, t.colour, zoom, t.valign);
+  ctx.setLineDash([]);
+}
+
+const BEZEL = "#9fadba";
+const BEZEL_DOT = "#8f9eac";
+
+function statusIcons(ctx: CanvasRenderingContext2D, right: number, cy: number, colour: string) {
+  ctx.fillStyle = colour;
+  // signal bars
+  for (let i = 0; i < 4; i++) {
+    const bh = 3 + i * 2;
+    ctx.fillRect(right - 46 + i * 4, cy + 4 - bh, 2.5, bh);
+  }
+  // battery
+  ctx.strokeStyle = colour;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.roundRect(right - 24, cy - 5, 20, 10, 3);
+  ctx.stroke();
+  ctx.fillRect(right - 22, cy - 3, 14, 6);
 }
 
 export function drawFrame(ctx: CanvasRenderingContext2D, el: FrameElement, zoom: number, editing: boolean) {
   const { x, y, w, h } = el;
-  const r = DEVICE_RADIUS[el.device];
-  if (zoom * w > 40) {
+  const dev: DeviceKind = el.device === "phone" ? "iphone" : el.device === "desktop" ? "window" : el.device;
+  const r = DEVICE_RADIUS[dev];
+  const shadow = () => {
+    if (zoom * w <= 40) return;
     ctx.save();
     ctx.shadowColor = "rgba(41, 56, 69, 0.10)";
-    ctx.shadowBlur = 16 * zoom;
-    ctx.shadowOffsetY = 4 * zoom;
+    ctx.shadowBlur = 14 * zoom;
+    ctx.shadowOffsetY = 3 * zoom;
     ctx.beginPath();
     ctx.roundRect(x, y, w, h, r);
-    ctx.fillStyle = el.style.fill;
+    ctx.fillStyle = "#ffffff";
     ctx.fill();
     ctx.restore();
-  }
-  ctx.beginPath();
-  ctx.roundRect(x, y, w, h, r);
-  ctx.fillStyle = el.style.fill;
-  ctx.fill();
-  ctx.lineWidth = 1;
-  ctx.strokeStyle = el.style.stroke;
-  ctx.stroke();
-  if (zoom * w > 60) {
-    ctx.fillStyle = WF.mid;
-    if (el.device === "desktop") {
-      // browser bar: three dots and an address pill
-      ctx.beginPath();
-      ctx.moveTo(x, y + 36);
-      ctx.lineTo(x + w, y + 36);
-      ctx.strokeStyle = WF.soft;
-      ctx.stroke();
+  };
+  shadow();
+  if (dev === "window") {
+    // Window: white body, slightly rounded, very subtle shadow, no strong outer border,
+    // ~36px top bar #9FADBA with three darker #8F9EAC dots on the left
+    ctx.beginPath();
+    ctx.roundRect(x, y, w, h, r);
+    ctx.fillStyle = "#ffffff";
+    ctx.fill();
+    ctx.save();
+    ctx.clip();
+    ctx.fillStyle = BEZEL;
+    ctx.fillRect(x, y, w, 36);
+    ctx.restore();
+    if (zoom * w > 60) {
+      ctx.fillStyle = BEZEL_DOT;
       for (let i = 0; i < 3; i++) {
         ctx.beginPath();
-        ctx.arc(x + 18 + i * 14, y + 18, 4, 0, Math.PI * 2);
+        ctx.arc(x + 20 + i * 18, y + 18, 5.5, 0, Math.PI * 2);
         ctx.fill();
       }
-      ctx.fillStyle = WF.soft;
-      ctx.beginPath();
-      ctx.roundRect(x + w / 2 - Math.min(180, w / 4), y + 9, Math.min(360, w / 2), 18, 9);
-      ctx.fill();
-    } else {
-      // status bar and home indicator
-      ctx.font = "600 12px " + FONT_FAMILY;
+    }
+  } else if (dev === "plain") {
+    ctx.beginPath();
+    ctx.roundRect(x, y, w, h, r);
+    ctx.fillStyle = "#ffffff";
+    ctx.fill();
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = "#dfe5eb";
+    ctx.stroke();
+  } else {
+    // devices: thick #9FADBA bezel (~20px on iPhone), white screen
+    const bezel = dev === "watch" ? 16 : dev === "tablet" ? 24 : 20;
+    ctx.beginPath();
+    ctx.roundRect(x, y, w, h, r);
+    ctx.fillStyle = BEZEL;
+    ctx.fill();
+    const sx = x + bezel,
+      sy = y + bezel,
+      sw = w - bezel * 2,
+      sh = h - bezel * 2;
+    const sr = Math.max(2, r - bezel * 0.7);
+    ctx.beginPath();
+    ctx.roundRect(sx, sy, sw, sh, sr);
+    ctx.fillStyle = "#ffffff";
+    ctx.fill();
+    if (zoom * w > 60 && dev !== "watch") {
+      ctx.font = "600 14px " + FONT_FAMILY;
       ctx.textAlign = "left";
       ctx.textBaseline = "middle";
       ctx.fillStyle = WF.ink;
-      ctx.fillText("9:41", x + 28, y + 22);
-      ctx.fillStyle = WF.mid;
-      ctx.beginPath();
-      ctx.roundRect(x + w - 52, y + 17, 24, 10, 3);
-      ctx.fill();
-      ctx.beginPath();
-      ctx.roundRect(x + w / 2 - 50, y + h - 14, 100, 5, 2.5);
-      ctx.fillStyle = WF.ink;
-      ctx.fill();
+      ctx.fillText("9:41", sx + 24, sy + 22);
+      statusIcons(ctx, sx + sw - 16, sy + 22, WF.ink);
+      if (dev === "iphone" || dev === "iphone-duo") {
+        // dynamic island
+        ctx.fillStyle = BEZEL;
+        ctx.beginPath();
+        ctx.roundRect(sx + sw / 2 - 46, sy + 10, 92, 26, 13);
+        ctx.fill();
+      } else if (dev === "android") {
+        ctx.fillStyle = BEZEL;
+        ctx.beginPath();
+        ctx.arc(sx + sw / 2, sy + 16, 6, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      if (dev !== "android") {
+        ctx.beginPath();
+        ctx.roundRect(sx + sw / 2 - 60, sy + sh - 16, 120, 5, 2.5);
+        ctx.fillStyle = WF.ink;
+        ctx.fill();
+      }
     }
   }
   if (editing || zoom * w < 60) return;

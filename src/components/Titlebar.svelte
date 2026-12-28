@@ -27,14 +27,32 @@
   let editing = $state(false);
   let value = $state("");
 
+  /** Escape was pressed: the blur that follows must not save. */
+  let cancelled = false;
+
   function startRename() {
     menu = false;
     value = title;
+    cancelled = false;
     editing = true;
   }
   function commit() {
-    if (editing && value.trim() && value.trim() !== title) onRename?.(value.trim());
+    if (!editing) return;
     editing = false;
+    if (cancelled) return;
+    const n = value.trim();
+    if (n && n !== title) onRename?.(n);
+  }
+  /** Focus the field and select the current name, so typing replaces it. */
+  function focusSelect(node: HTMLInputElement) {
+    // after the click that opened the field has finished, otherwise it can steal focus back
+    // focus synchronously, so the very next keystroke already goes into the field
+    node.focus();
+    node.select();
+    // the click that opened the field may still move the caret to its end: select again after it
+    queueMicrotask(() => {
+      if (document.activeElement === node) node.select();
+    });
   }
   onMount(() => {
     const close = () => (menu = false);
@@ -48,31 +66,39 @@
   <button class="tb-btn" onclick={onHome} aria-label="Back to home"><ChevronLeft size={16} /> Home</button>
   <img class="file-icon" src={whimsyIcon} alt="" draggable="false" data-tauri-drag-region />
   {#if editing}
-    <!-- svelte-ignore a11y_autofocus -->
     <input
       class="title-input"
       aria-label="Board name"
-      autofocus
+      use:focusSelect
       bind:value
       onkeydown={(e) => {
-        if (e.key === "Enter") commit();
-        if (e.key === "Escape") editing = false;
+        if (e.key === "Enter") {
+          e.preventDefault();
+          commit();
+        }
+        if (e.key === "Escape") {
+          cancelled = true;
+          editing = false;
+        }
         e.stopPropagation();
       }}
       onblur={commit}
     />
   {:else}
     <div class="title-wrap">
+      <button class="title" aria-label="Rename board" title="Rename" onclick={startRename}>
+        {title}
+      </button>
       <button
-        class="title"
+        class="title-menu"
         aria-label="Board menu"
-        ondblclick={startRename}
+        aria-haspopup="menu"
+        aria-expanded={menu}
         onclick={(e) => {
           e.stopPropagation();
           menu = !menu;
         }}
       >
-        {title}
         <ChevronDown size={13} />
       </button>
       {#if menu}
@@ -170,6 +196,20 @@
   }
   .title-wrap {
     position: relative;
+    display: inline-flex;
+    align-items: center;
+  }
+  .title-menu {
+    display: inline-flex;
+    align-items: center;
+    border: 0;
+    background: transparent;
+    padding: 4px 4px;
+    border-radius: 6px;
+    color: var(--muted, #5f6f7e);
+  }
+  .title-menu:hover {
+    background: rgba(41, 56, 69, 0.07);
   }
   .title {
     display: inline-flex;
@@ -186,10 +226,11 @@
   }
   .title-input {
     font-weight: 600;
-    border: 1px solid var(--accent);
+    border: 1px solid #2484d4;
     border-radius: 7px;
     padding: 3px 6px;
     outline: none;
+    box-shadow: 0 0 0 2px rgba(36, 132, 212, 0.25);
     user-select: text;
   }
   .menu {

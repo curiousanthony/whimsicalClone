@@ -239,7 +239,7 @@ describe("quick add and layout help", () => {
     e.keyDown(key("ArrowRight", { altKey: true }));
     const b = shapes(e).find((s) => s.id !== a.id)!;
     expect(b.shape).toBe("diamond");
-    expect(b.x).toBe(a.x + a.w + 72);
+    expect(b.x).toBe(a.x + a.w + 96);
     expect(b.y).toBe(a.y);
     expect(connectors(e)[0]).toMatchObject({ start: { id: a.id }, end: { id: b.id } });
     expect([...e.scene.selection]).toEqual([b.id]);

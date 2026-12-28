@@ -14,10 +14,11 @@ test("opens on the home screen and enters a board shell", async ({ page }) => {
 
 test("makes no network request outside the app origin", async ({ page }) => {
   const external: string[] = [];
-  page.on("request", (r) => {
-    if (!r.url().startsWith("http://localhost:4173") && !r.url().startsWith("data:")) external.push(r.url());
-  });
   await page.goto("/");
+  const origin = new URL(page.url()).origin;
+  page.on("request", (r) => {
+    if (!r.url().startsWith(origin) && !r.url().startsWith("data:")) external.push(r.url());
+  });
   await page.getByRole("button", { name: "New board" }).click();
   await page.waitForLoadState("networkidle");
   expect(external).toEqual([]);
