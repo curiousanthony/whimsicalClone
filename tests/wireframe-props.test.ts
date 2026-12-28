@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Editor } from "../src/lib/canvas/editor";
+import { textWidth } from "../src/lib/canvas/text";
 import { Scene } from "../src/lib/canvas/scene";
 import {
   DEFAULT_MOBILE_TAB_ICONS,
@@ -209,7 +210,8 @@ describe("wireframe component props (Whimsical parity)", () => {
     const btn = makeWire("button", { x: 0, y: 0, w: 150, h: 40 }, { text: "Continue to checkout" });
     const patch = buttonIconPatch(btn, "arrow-right");
     expect(patch.icon).toBe("arrow-right");
-    expect(patch.w).toBeGreaterThan(btn.w);
+    const needed = Math.ceil(textWidth(btn.text || " ", btn.font)) + 52;
+    expect(patch.w).toBeGreaterThanOrEqual(needed);
     const wide = { ...btn, w: 400 };
     expect(buttonIconPatch(wide, "arrow-right").w).toBe(400);
     expect(buttonIconPatch(btn, undefined)).toEqual({ icon: undefined });

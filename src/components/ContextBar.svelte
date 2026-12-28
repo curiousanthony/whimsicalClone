@@ -279,6 +279,7 @@
   onkeydowncapture={(e) => {
     if (
       e.key === "Escape" &&
+      !editor.editingId &&
       (moreOpen || paletteOpen || shapeOpen || arrowMenu || wireIconOpen || wireStateOpen)
     ) {
       e.preventDefault();

@@ -468,14 +468,15 @@ export function wireTextBox(el: WireElement): { box: Rect; valign: "top" | "midd
 function ellipsize(text: string, maxWidth: number, f: TextStyle): string {
   if (textWidth(text, f) <= maxWidth) return text;
   const ell = "…";
+  const chars = Array.from(text);
   let lo = 0;
-  let hi = text.length;
+  let hi = chars.length;
   while (lo < hi) {
     const mid = Math.ceil((lo + hi) / 2);
-    if (textWidth(text.slice(0, mid) + ell, f) <= maxWidth) lo = mid;
+    if (textWidth(chars.slice(0, mid).join("") + ell, f) <= maxWidth) lo = mid;
     else hi = mid - 1;
   }
-  return lo <= 0 ? ell : text.slice(0, lo).trimEnd() + ell;
+  return lo <= 0 ? ell : chars.slice(0, lo).join("").trimEnd() + ell;
 }
 
 function label(
@@ -715,6 +716,7 @@ export function drawWire(ctx: CanvasRenderingContext2D, el: WireElement, zoom: n
             i === 0 ? ink : WF.ink,
             zoom,
             "middle",
+            true,
           );
         });
       }
