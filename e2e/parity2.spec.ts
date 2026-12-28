@@ -178,8 +178,9 @@ test("wireframe frames picker and components match Whimsical", async ({ page }) 
       .sort(),
   );
   expect(frames).toEqual([
-    ["iphone", 640, 560, 432, 892],
-    ["window", 300, 150, 1080, 960],
+    // frames are placed centred on the click (Whimsical)
+    ["iphone", 640 - 216, 560 - 446, 432, 892],
+    ["window", 300 - 540, 150 - 480, 1080, 960],
   ]);
 
   await page.evaluate(() => window.__wc!.setCamera({ zoom: 1, ox: 0, oy: 0 }));

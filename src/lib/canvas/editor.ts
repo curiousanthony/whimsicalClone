@@ -27,8 +27,8 @@ import {
   makeSticky,
   makeText,
 } from "./elements";
-import { connectorLayout, distToPolyline, flatten, nearestSide } from "./connectors";
-import { snapToObjects, type Guide } from "./snapping";
+import { connectorLayout, distToPolyline, flatten, midpoint, nearestSide } from "./connectors";
+import { snapSpacing, snapToObjects, type Guide } from "./snapping";
 import {
   DEVICE_LABELS,
   DEVICE_SIZES,
@@ -81,7 +81,6 @@ import {
   isContainer,
   type BoardElement,
   type ConnectorElement,
-  type ConnectorEnd,
   type DeviceKind,
   type ElementId,
   type MindNodeElement,
@@ -102,6 +101,8 @@ export const DUPLICATE_OFFSET = 24;
 export const DEFAULT_RECT = SHAPE_SIZES.rect;
 /** Gap between a shape and the one quick-added next to it. */
 export const QUICK_ADD_GAP = 96;
+/** Gap between sibling shapes stacked by a branching quick add (Whimsical ~56px). */
+export const QUICK_ADD_SIBLING_GAP = 56;
 /** Object snapping distance, in screen pixels. */
 export const SNAP_DISTANCE = 6;
 export const MIN_SIZE = 4;
@@ -628,6 +629,13 @@ export class Editor {
           distToPolyline(world, flatten(el)) <= tol + 3 / this.camera.zoom
         )
           return el;
+        // the label sits in a gap of the line: clicking its text still hits the connector
+        if (el.text) {
+          const m = midpoint(flatten(el));
+          const lw = el.text.length * 7 + 18;
+          const lh = 13 * 1.4 * el.text.split("\n").length + 8;
+          if (Math.abs(world.x - m.x) <= lw / 2 && Math.abs(world.y - m.y) <= lh / 2) return el;
+        }
         continue;
       }
       if (el.type === "frame" && world.y < el.y && world.y >= el.y - FRAME_TITLE.height) {
@@ -662,67 +670,96 @@ export class Editor {
   }
 
   /**
-   * Hovering a quick-add trigger (Whimsical): a gray preview arrow plus a ghost of the shape a click
-   * would add (96px away), or a preview arrow to a nearby existing shape in that direction.
+   * Where a quick add on `side` of `src` puts the new shape (Whimsical):
+   * straight ahead, 96px away, while that slot is free; once a shape occupies it, the next free
+   * tree-branch sibling slot (below the lowest sibling for left/right triggers, beside the column
+   * for top/bottom triggers, alternating right then left).
    */
-  quickAddPreview(): { connector: ConnectorElement; ghost: BoardElement | null } | null {
+  quickAddPlan(src: BoardElement, side: Side): { x: number; y: number; branched: boolean; enter: Side } {
+    const sticky = src.type === "sticky";
+    const gap = sticky ? 24 : QUICK_ADD_GAP;
+    const d = { top: [0, -1], bottom: [0, 1], left: [-1, 0], right: [1, 0] }[side] as [number, number];
+    const opposite = { top: "bottom", bottom: "top", left: "right", right: "left" }[side] as Side;
+    const w = src.w;
+    const h = src.h;
+    const x0 = src.x + d[0] * (src.w + gap);
+    const y0 = src.y + d[1] * (src.h + gap);
+    const others = this.scene
+      .ordered()
+      .filter(
+        (e) =>
+          e.id !== src.id &&
+          e.type !== "connector" &&
+          !isContainer(e) &&
+          !(e.type === "mindnode" && e.hidden),
+      );
+    const hits = (x: number, y: number) =>
+      others.some((o) => rectsIntersect(o, { x: x + 1, y: y + 1, w: w - 2, h: h - 2 }));
+    if (!hits(x0, y0)) return { x: x0, y: y0, branched: false, enter: opposite };
+    const sib = QUICK_ADD_SIBLING_GAP;
+    if (d[0] !== 0) {
+      // left/right trigger: stack downwards in the column of the shapes already on that side
+      const column = others.filter((o) =>
+        d[0] === 1
+          ? o.x >= src.x + src.w - 1 && o.x < src.x + src.w + gap + w
+          : o.x + o.w <= src.x + 1 && o.x + o.w > src.x - gap - w,
+      );
+      const blockers = column.filter((o) => o.y < y0 + h && o.y + o.h > y0);
+      const ref = blockers.length ? blockers : column;
+      const x = ref.length
+        ? d[0] === 1
+          ? Math.min(...ref.map((o) => o.x))
+          : Math.max(...ref.map((o) => o.x + o.w)) - w
+        : x0;
+      let y = (ref.length ? Math.max(...ref.map((o) => o.y + o.h)) : y0 + h) + sib;
+      for (let k = 0; k < 40 && hits(x, y); k++) {
+        const hit = others.filter((o) => rectsIntersect(o, { x: x + 1, y: y + 1, w: w - 2, h: h - 2 }));
+        y = Math.max(...hit.map((o) => o.y + o.h)) + sib;
+      }
+      return { x, y, branched: true, enter: opposite };
+    }
+    // top/bottom trigger: next free slot beside the column, right first then left, then further out
+    for (let k = 1; k < 20; k++) {
+      for (const dir of [1, -1]) {
+        const x = x0 + dir * k * (w + sib);
+        if (!hits(x, y0)) return { x, y: y0, branched: true, enter: d[1] === 1 ? "top" : "bottom" };
+      }
+    }
+    return { x: x0, y: y0 + d[1] * (h + sib), branched: true, enter: opposite };
+  }
+
+  /**
+   * Hovering a quick-add trigger (Whimsical): a gray preview arrow plus a ghost of the shape a click
+   * would add, straight ahead or in the next free tree-branch slot.
+   */
+  quickAddPreview(): { connector: ConnectorElement; ghost: BoardElement | null; branched: boolean } | null {
     if (this.interaction.kind !== "idle" || !this.hoverDot || this.tool !== "select") return null;
     const host = this.triggerHost;
     const src = host ? this.scene.get(host) : undefined;
     if (!src || !isConnectable(src)) return null;
     const side = this.hoverDot;
-    const d = { top: [0, -1], bottom: [0, 1], left: [-1, 0], right: [1, 0] }[side] as [number, number];
-    const opposite = { top: "bottom", bottom: "top", left: "right", right: "left" }[side] as Side;
-    // an existing shape straight ahead, within reach?
-    let near: BoardElement | null = null;
-    let best = Infinity;
-    for (const o of this.scene.ordered()) {
-      if (o.id === src.id || o.type === "connector" || isContainer(o) || (o.type === "mindnode" && o.hidden))
-        continue;
-      if (!isConnectable(o)) continue;
-      const gap =
-        d[0] === 1
-          ? o.x - (src.x + src.w)
-          : d[0] === -1
-            ? src.x - (o.x + o.w)
-            : d[1] === 1
-              ? o.y - (src.y + src.h)
-              : src.y - (o.y + o.h);
-      const overlap =
-        d[0] !== 0 ? o.y < src.y + src.h && o.y + o.h > src.y : o.x < src.x + src.w && o.x + o.w > src.x;
-      if (overlap && gap >= 0 && gap <= QUICK_ADD_GAP + Math.max(src.w, src.h) && gap < best) {
-        best = gap;
-        near = o;
-      }
-    }
-    let ghost: BoardElement | null = null;
-    let target: ConnectorEnd;
-    const els: Record<ElementId, BoardElement> = { ...this.scene.data.elements };
-    if (near) {
-      target = { id: near.id, side: opposite, x: near.x, y: near.y };
-    } else {
-      const x = src.x + d[0] * (src.w + QUICK_ADD_GAP);
-      const y = src.y + d[1] * (src.h + QUICK_ADD_GAP);
-      const copy = cloneElements([src], 0, 0)[0]!;
-      ghost = {
-        ...copy,
-        id: "__quick_ghost",
-        x,
-        y,
-        groupIds: [],
-        ...(hasText(copy) ? { text: "" } : {}),
-      } as BoardElement;
-      els[ghost.id] = ghost;
-      target = { id: ghost.id, side: opposite, x, y };
-    }
-    const base = makeConnector({ id: src.id, side, x: src.x, y: src.y }, target);
+    const plan = this.quickAddPlan(src, side);
+    const copy = cloneElements([src], 0, 0)[0]!;
+    const ghost = {
+      ...copy,
+      id: "__quick_ghost",
+      x: plan.x,
+      y: plan.y,
+      groupIds: [],
+      ...(hasText(copy) ? { text: "" } : {}),
+    } as BoardElement;
+    const els: Record<ElementId, BoardElement> = { ...this.scene.data.elements, [ghost.id]: ghost };
+    const base = makeConnector(
+      { id: src.id, side, x: src.x, y: src.y },
+      { id: ghost.id, side: plan.enter, x: plan.x, y: plan.y },
+    );
     const connector = {
       ...base,
       id: "__quick_preview",
       style: { ...base.style, stroke: "#a9b6c2" },
       ...connectorLayout(base, els),
     } as ConnectorElement;
-    return { connector, ghost };
+    return { connector, ghost, branched: plan.branched };
   }
 
   /** Element whose quick-add triggers are drawn: the single selected shape, else the hovered one. */
@@ -746,9 +783,8 @@ export class Editor {
     const el = host ? this.scene.get(host) : undefined;
     if (!el) return null;
     const pos = dotPositions(this.camera, el);
-    const used = this.usedSides(el.id);
+    // Whimsical keeps the trigger on a side that already has a connector, so a click can branch
     for (const side of SIDES) {
-      if (used.has(side)) continue;
       const p = pos[side];
       // generous hit area (~20×24px) reaching ~12px outside the edge and a little inside it
       const dx = screen.x - p.x;
@@ -1255,8 +1291,8 @@ export class Editor {
     if (tool === "wire:line") return this.placeLine(c, p);
     const size = tool === "rect" && this.mode === "wireframe" ? { w: 240, h: 168 } : defaultSizeFor(tool);
     if (isFrameTool(tool)) {
-      // frames: the preview hangs from the pointer, click places the frame's top-left there
-      return { x: this.snapValue(c.x), y: this.snapValue(c.y), ...size };
+      // frames: preview and click both centre the frame on the pointer (Whimsical)
+      return { x: this.snapValue(c.x - size.w / 2), y: this.snapValue(c.y - size.h / 2), ...size };
     }
     const x = tool === "text" ? this.snapValue(c.x) : this.snapValue(c.x - size.w / 2);
     const y = tool === "text" ? this.snapValue(c.y - 12) : this.snapValue(c.y - size.h / 2);
@@ -1378,9 +1414,31 @@ export class Editor {
       if (others.length < 600) {
         const cand = { x: i.bounds0.x + rawDx, y: i.bounds0.y + rawDy, w: i.bounds0.w, h: i.bounds0.h };
         const r = snapToObjects(cand, others, SNAP_DISTANCE / this.camera.zoom);
-        if (r.guides.some((g) => g.axis === "x")) dx = rawDx + r.dx;
-        if (r.guides.some((g) => g.axis === "y")) dy = rawDy + r.dy;
+        const snapX = r.guides.some((g) => g.axis === "x");
+        const snapY = r.guides.some((g) => g.axis === "y");
+        if (snapX) dx = rawDx + r.dx;
+        if (snapY) dy = rawDy + r.dy;
         this.guides = r.guides;
+        // equal spacing (Figma-style): wins on an axis when it is the closer correction
+        const boxes = others.filter((e) => !isContainer(e)).map((e) => ({ x: e.x, y: e.y, w: e.w, h: e.h }));
+        if (boxes.length >= 2) {
+          const sp = snapSpacing(cand, boxes, (SNAP_DISTANCE + 2) / this.camera.zoom);
+          if (sp.snappedX && (!snapX || Math.abs(sp.dx) < Math.abs(r.dx) - 0.01)) {
+            dx = rawDx + sp.dx;
+            // horizontal spacing measurements are horizontal lines (axis "y")
+            this.guides = [
+              ...this.guides.filter((g) => g.axis !== "x"),
+              ...sp.guides.filter((g) => g.axis === "y"),
+            ];
+          }
+          if (sp.snappedY && (!snapY || Math.abs(sp.dy) < Math.abs(r.dy) - 0.01)) {
+            dy = rawDy + sp.dy;
+            this.guides = [
+              ...this.guides.filter((g) => g.axis !== "y" || !!g.spacing),
+              ...sp.guides.filter((g) => g.axis === "x"),
+            ];
+          }
+        }
       }
     }
     for (const [id, o] of i.origins) {
@@ -1587,6 +1645,49 @@ export class Editor {
     );
   }
 
+  /** Selection bar ▸ Add icon: the next icon picked in the Icons panel goes inside the shape. */
+  requestShapeIcon() {
+    const el = this.scene.selected()[0];
+    if (!el || el.type !== "shape") return;
+    this.setTool("icons");
+    this.iconTarget = el.id;
+    this.notify();
+  }
+
+  /** Selection bar ▸ Rotate: turns the selected shapes 90° clockwise. */
+  rotateSelection() {
+    const shapes = this.scene.selected().filter((e) => e.type === "shape" && !e.locked);
+    if (!shapes.length) return;
+    this.scene.transact(
+      "Rotate",
+      (tx) => {
+        for (const e of shapes) {
+          const cx = e.x + e.w / 2;
+          const cy = e.y + e.h / 2;
+          tx.update(e.id, {
+            x: cx - e.h / 2,
+            y: cy - e.w / 2,
+            w: e.h,
+            h: e.w,
+            rotation: (((e.rotation ?? 0) + 90) % 360) as BoardElement["rotation"],
+          });
+        }
+      },
+      shapes.map((e) => e.id),
+    );
+  }
+
+  /** Selection bar ▸ switch shape. */
+  setShapeKind(shape: ShapeKind) {
+    const shapes = this.scene.selected().filter((e) => e.type === "shape" && !e.locked);
+    if (!shapes.length) return;
+    this.scene.transact(
+      "Switch shape",
+      (tx) => shapes.forEach((e) => tx.update(e.id, { shape })),
+      shapes.map((e) => e.id),
+    );
+  }
+
   duplicate() {
     if (!this.guard() || this.scene.selection.size === 0) return;
     const clones = cloneElements(this.scene.selected(), DUPLICATE_OFFSET, DUPLICATE_OFFSET);
@@ -1606,21 +1707,12 @@ export class Editor {
     const src = this.scene.get(id);
     if (!src || !isConnectable(src)) return null;
     const sticky = src.type === "sticky";
-    const gap = sticky ? 24 : QUICK_ADD_GAP;
-    const d = { top: [0, -1], bottom: [0, 1], left: [-1, 0], right: [1, 0] }[side] as [number, number];
-    let x = src.x + d[0] * (src.w + gap);
-    let y = src.y + d[1] * (src.h + gap);
-    // step sideways until the spot is free
-    const others = this.scene.ordered().filter((e) => e.type !== "connector" && !isContainer(e));
-    for (let k = 0; k < 20; k++) {
-      const r = { x, y, w: src.w, h: src.h };
-      if (!others.some((o) => rectsIntersect(o, { x: r.x + 1, y: r.y + 1, w: r.w - 2, h: r.h - 2 }))) break;
-      if (d[0] !== 0) y += src.h + gap / 2;
-      else x += src.w + gap / 2;
-    }
+    const plan = this.quickAddPlan(src, side);
+    const x = plan.x;
+    const y = plan.y;
     const copy = cloneElements([src], 0, 0)[0]!;
     const el = { ...copy, x, y, groupIds: [], ...(hasText(copy) ? { text: "" } : {}) } as BoardElement;
-    const opposite = { top: "bottom", bottom: "top", left: "right", right: "left" }[side] as Side;
+    const opposite = plan.enter;
     this.scene.transact(
       "Quick add",
       (tx) => {
@@ -1916,6 +2008,14 @@ export class Editor {
   /** An icon chosen in the panel: attach it to the ⇧X node, or arm it to follow the cursor. */
   pickIcon(name: string) {
     const target = this.iconTarget ? this.scene.get(this.iconTarget) : undefined;
+    if (target && target.type === "shape") {
+      this.iconTarget = null;
+      this.tool = "select";
+      this.panel = null;
+      this.scene.transact("Add icon", (tx) => tx.update(target.id, { icon: name }), [target.id]);
+      this.scene.setSelection([target.id]);
+      return this.notify();
+    }
     if (target && target.type === "mindnode") {
       this.iconTarget = null;
       this.tool = "select";

@@ -17,33 +17,28 @@
   focusable="false"
 >
   {#if kind === "plain"}
-    <rect x="2.5" y="4.5" width="19" height="15" rx="1.5" />
+    <rect x="4" y="4" width="16" height="16" rx="1.5" />
   {:else if kind === "window"}
-    <rect x="2.5" y="4.5" width="19" height="15" rx="2" />
-    <path d="M2.5 10h19" />
+    <rect x="2" y="4.5" width="20" height="15" rx="2" />
+    <path d="M2 9h20" />
     <g fill="currentColor" stroke="none">
-      <circle cx="5.8" cy="7.25" r="1.05" />
-      <circle cx="9.2" cy="7.25" r="1.05" />
-      <circle cx="12.6" cy="7.25" r="1.05" />
+      <circle cx="5" cy="6.8" r="0.9" />
+      <circle cx="7.8" cy="6.8" r="0.9" />
+      <circle cx="10.6" cy="6.8" r="0.9" />
     </g>
   {:else if kind === "iphone"}
-    <rect x="6" y="2.5" width="12" height="19" rx="3" />
-    <path d="M10.5 5.8h3M10.5 18.5h3" />
+    <rect x="6.5" y="2" width="11" height="20" rx="2.6" />
+    <path d="M10.4 4.6h3.2" stroke-width="1.6" />
   {:else if kind === "android"}
-    <rect x="6" y="2.5" width="12" height="19" rx="1.5" />
-    <circle cx="12" cy="6" r="1.1" fill="currentColor" stroke="none" />
-    <path d="M6 9.5h12" />
+    <rect x="6.5" y="2" width="11" height="20" rx="1.6" />
   {:else if kind === "tablet"}
-    <rect x="4" y="2.5" width="16" height="19" rx="2.5" />
-    <circle cx="12" cy="18.3" r="0.95" fill="currentColor" stroke="none" />
+    <rect x="4.5" y="2.5" width="15" height="19" rx="2" />
   {:else if kind === "watch"}
-    <rect x="5.5" y="6" width="12" height="12" rx="3" />
-    <path d="M8.5 6l.7-3.5h4.6l.7 3.5M8.5 18l.7 3.5h4.6l.7-3.5M20 10.5v3" />
-    <path d="M11.5 9v3l2 1.2" />
+    <rect x="6" y="6.5" width="11" height="11" rx="3" />
+    <path d="M8.3 6.5 8.8 2.5h5.4l.5 4M8.3 17.5l.5 4h5.4l.5-4" />
   {:else if kind === "iphone-duo"}
-    <rect x="2" y="4" width="8.5" height="16" rx="2" />
-    <rect x="13.5" y="4" width="8.5" height="16" rx="2" />
-    <path d="M5.8 7h2M16.3 7h2" />
+    <rect x="6.5" y="2" width="11" height="20" rx="2.6" />
+    <circle cx="14.6" cy="5" r="0.9" fill="currentColor" stroke="none" />
   {/if}
 </svg>
 

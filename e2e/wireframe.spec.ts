@@ -27,14 +27,14 @@ test("wireframe mode: W swaps the toolbar, frame + components from keys and pane
   await page.mouse.click(640, 460);
   await page.keyboard.press("Escape");
   await page.keyboard.press("b");
-  await page.mouse.click(740, 560);
+  await page.mouse.click(640, 560);
   // a placed button starts editing its label straight away
   await expect(page.getByTestId("text-editor")).toBeFocused();
   await page.keyboard.press("Control+a");
   await page.keyboard.type("Sign in");
   await page.keyboard.press("Escape");
   await page.keyboard.press("p");
-  await page.mouse.click(740, 620);
+  await page.mouse.click(640, 620);
   // a placed text input starts editing its label straight away
   await expect(page.getByTestId("text-editor")).toBeFocused();
   await page.keyboard.press("Escape");
@@ -42,7 +42,7 @@ test("wireframe mode: W swaps the toolbar, frame + components from keys and pane
   const panel = page.getByRole("region", { name: "components" });
   await expect(panel).toBeVisible();
   await panel.getByRole("button", { name: /Checkbox/ }).click();
-  await page.mouse.click(740, 680);
+  await page.mouse.click(640, 680);
   // a placed checkbox starts editing its label straight away
   await expect(page.getByTestId("text-editor")).toBeFocused();
   await page.keyboard.press("Escape");

@@ -2,6 +2,19 @@
   import { Copy, BringToFront, SendToBack, Group, Ungroup, Lock, LockOpen, Trash2, X } from "@lucide/svelte";
   import type { Editor } from "../lib/canvas/editor";
   import { PALETTE, applyStyleKind, styleKindOf, type ShapeStyleKind } from "../lib/canvas/style";
+  import { reverseConnectors } from "../lib/canvas/menu";
+  import {
+    align,
+    copyStyle,
+    distribute,
+    hasCopiedStyle,
+    pasteStyle,
+    snapToGrid,
+    wrapInSection,
+  } from "../lib/canvas/arrange";
+  import { deleteKeepingConnections, saveAsDefaultStyle, setBoardThumbnail } from "../lib/canvas/menu";
+  import { copyPng, copyText } from "../lib/canvas/exportImage";
+  import { mermaidOf, textOf } from "../lib/canvas/menu";
   import { STICKY_COLOURS } from "../lib/canvas/elements";
   import { TEXT_SIZES } from "../lib/canvas/text";
   import type {
@@ -14,12 +27,74 @@
     Routing,
     TextStyle,
     WireElement,
+    ShapeKind,
   } from "../lib/canvas/types";
+  import { SHAPE_KINDS } from "../lib/canvas/types";
   import { DEVICE_LABELS, wireHasLabel } from "../lib/canvas/wireframe";
 
   let { editor, version }: { editor: Editor; version: number } = $props();
 
   let paletteOpen = $state(false);
+  let shapeOpen = $state(false);
+  let moreOpen = $state(false);
+  let arrowMenu = $state<"start" | "end" | null>(null);
+  let sub = $state<"copyas" | "arrange" | "align" | null>(null);
+  const ARROWS: [Arrowhead, string][] = [
+    ["none", "None"],
+    ["arrow", "Arrow"],
+    ["triangle", "Triangle"],
+    ["circle", "Circle"],
+  ];
+  const hexOf = (c: string) => (/^#[0-9a-f]{6}$/i.test(c) ? c : "#ffffff");
+  function parseHex(v: string): string | null {
+    const t = v.trim().replace(/^#/, "");
+    if (/^[0-9a-f]{6}$/i.test(t)) return "#" + t.toLowerCase();
+    if (/^[0-9a-f]{3}$/i.test(t))
+      return (
+        "#" +
+        [...t]
+          .map((ch) => ch + ch)
+          .join("")
+          .toLowerCase()
+      );
+    return null;
+  }
+  /** Custom colour: keeps the current style kind, derives a light fill from the chosen colour. */
+  function setCustom(v: string) {
+    const hex = parseHex(v);
+    if (!hex) return;
+    const kind = info?.kind ?? "border";
+    const n = parseInt(hex.slice(1), 16);
+    const mix = (c: number) => Math.round(c + (255 - c) * 0.78);
+    const fill =
+      "#" +
+      [mix(n >> 16), mix((n >> 8) & 255), mix(n & 255)].map((c) => c.toString(16).padStart(2, "0")).join("");
+    editor.updateSelected("Colour", () => ({ style: styleFor({ name: "Custom", fill, stroke: hex }, kind) }));
+  }
+  function run(fn: () => unknown) {
+    moreOpen = false;
+    sub = null;
+    fn();
+  }
+  /** Colour shown for a wireframe component: its picked colour, else Whimsical's default grey. */
+  function wireColour(w: WireElement) {
+    return w.style.stroke && w.style.stroke.toLowerCase() !== "#b4bfca" ? w.style.stroke : "#4d5d6c";
+  }
+  function setWireColour(v: string) {
+    const hex = parseHex(v);
+    if (!hex) return;
+    editor.updateSelected("Colour", (e) => ({ style: { ...e.style, stroke: hex, fill: hex } }));
+    paletteOpen = false;
+  }
+  function setLineStyle(k: string) {
+    editor.updateSelected("Line style", (e) => ({
+      style: {
+        ...e.style,
+        strokeStyle: k === "dashed" ? "dashed" : "solid",
+        strokeWidth: k === "thick" ? 7 : 4,
+      },
+    }));
+  }
 
   const info = $derived.by(() => {
     void version;
@@ -69,6 +144,8 @@
       top,
       left,
       shapes: only === "shape",
+      shapeKind: only === "shape" ? (first as { shape: ShapeKind }).shape : null,
+      stroke: first.style.stroke,
       sticky: only === "sticky",
       conn,
       wire,
@@ -96,14 +173,6 @@
   function setRouting(routing: Routing) {
     editor.setConnector({ routing });
   }
-  function toggleArrow(which: "arrowStart" | "arrowEnd", cur: Arrowhead) {
-    editor.setConnector({ [which]: cur === "none" ? "arrow" : "none" });
-  }
-  function toggleDashed() {
-    editor.updateSelected("Line style", (e) => ({
-      style: { ...e.style, strokeStyle: e.style.strokeStyle === "dashed" ? "solid" : "dashed" },
-    }));
-  }
   function setLineColour(stroke: string) {
     editor.updateSelected("Colour", (e) => ({ style: { ...e.style, stroke } }));
     paletteOpen = false;
@@ -130,6 +199,17 @@
   }
 </script>
 
+<svelte:window
+  onkeydown={(e) => {
+    if (e.key === "Escape" && (moreOpen || paletteOpen || shapeOpen || arrowMenu)) {
+      moreOpen = false;
+      paletteOpen = false;
+      shapeOpen = false;
+      arrowMenu = null;
+      sub = null;
+    }
+  }}
+/>
 {#if info}
   <div
     class="contextbar glass"
@@ -139,12 +219,81 @@
     aria-label="Selection"
   >
     {#if info.shapes}
+      <button
+        class="cbtn txt big"
+        aria-label="Edit text"
+        title="Edit text"
+        onclick={() => editor.startEditing(editor.scene.selected()[0]!.id)}
+      >
+        T
+      </button>
       <div class="pal-wrap">
-        <button class="cbtn" aria-label="Colour" onclick={() => (paletteOpen = !paletteOpen)}>
+        <button
+          class="cbtn"
+          aria-label="Switch shape"
+          title="Switch shape"
+          aria-expanded={shapeOpen}
+          onclick={() => ((shapeOpen = !shapeOpen), (paletteOpen = false), (moreOpen = false))}
+        >
+          <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
+            <rect x="2.5" y="4" width="11" height="8" rx="1.5" />
+            <circle cx="13.5" cy="13" r="4" />
+          </svg>
+          <svg class="chev" viewBox="0 0 8 8" width="7" height="7" aria-hidden="true">
+            <path d="M1.5 3 4 5.5 6.5 3" />
+          </svg>
+        </button>
+        {#if shapeOpen}
+          <div class="palette glass shapes" role="listbox" aria-label="Shapes">
+            {#each SHAPE_KINDS as k (k)}
+              <button
+                class="pcell shape"
+                role="option"
+                aria-selected={info.shapeKind === k}
+                class:on={info.shapeKind === k}
+                aria-label={k}
+                title={k}
+                onclick={() => (editor.setShapeKind(k), (shapeOpen = false))}
+              >
+                <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+                  {#if k === "rect"}<rect x="3" y="5" width="18" height="14" rx="2" />
+                  {:else if k === "pill"}<rect x="2" y="6" width="20" height="12" rx="6" />
+                  {:else if k === "oval"}<ellipse cx="12" cy="12" rx="9" ry="8" />
+                  {:else if k === "diamond"}<path d="M12 3 22 12 12 21 2 12Z" />
+                  {:else if k === "triangle"}<path d="M12 4 22 20H2Z" />
+                  {:else if k === "trapezoid"}<path d="M7 5h10l5 14H2Z" />
+                  {:else if k === "hexagon"}<path d="M7 4h10l5 8-5 8H7l-5-8Z" />
+                  {:else if k === "cylinder"}<path
+                      d="M4 7c0-2 16-2 16 0v10c0 2-16 2-16 0Z M4 7c0 2 16 2 16 0"
+                    />
+                  {:else if k === "star"}<path
+                      d="m12 3 2.7 5.8 6.3.7-4.7 4.3 1.3 6.2L12 17l-5.6 3 1.3-6.2L3 9.5l6.3-.7Z"
+                    />
+                  {:else if k === "cloud"}<path
+                      d="M7 18a4 4 0 0 1-.5-8A5.5 5.5 0 0 1 17 8.5 4.5 4.5 0 0 1 17.5 18Z"
+                    />
+                  {:else}<path d="M8 4H4v16h4M16 4h4v16h-4" />{/if}
+                </svg>
+              </button>
+            {/each}
+          </div>
+        {/if}
+      </div>
+      <div class="pal-wrap">
+        <button
+          class="cbtn"
+          aria-label="Colour"
+          title="Colour"
+          onclick={() => ((paletteOpen = !paletteOpen), (shapeOpen = false), (moreOpen = false))}
+        >
           <span
             class="swatch"
-            style:background={info.kind === "fill" ? info.colour.stroke : info.colour.fill}
-            style:border-color={info.colour.stroke}
+            style:background={info.kind === "fill"
+              ? info.stroke
+              : info.fill === "transparent"
+                ? "#ffffff"
+                : info.fill}
+            style:border-color={info.stroke}
           ></span>
         </button>
         {#if paletteOpen}
@@ -152,7 +301,7 @@
             {#each PALETTE as c (c.name)}
               <button
                 class="pcell"
-                class:on={c === info.colour}
+                class:on={c.stroke === info.stroke}
                 title={c.name}
                 aria-label={c.name}
                 onclick={() => setColour(c)}
@@ -160,11 +309,29 @@
                 style:border-color={c.stroke}
               ></button>
             {/each}
+            <label class="custom">
+              <span>Custom</span>
+              <input
+                type="color"
+                aria-label="Custom colour"
+                value={hexOf(info.kind === "fill" ? info.stroke : info.fill)}
+                oninput={(e) => setCustom((e.currentTarget as HTMLInputElement).value)}
+              />
+              <input
+                class="hex"
+                type="text"
+                aria-label="Custom colour hex"
+                placeholder="#hex"
+                value={hexOf(info.kind === "fill" ? info.stroke : info.fill)}
+                onchange={(e) => setCustom((e.currentTarget as HTMLInputElement).value)}
+                onkeydown={(e) => e.stopPropagation()}
+              />
+            </label>
           </div>
         {/if}
       </div>
-      <div class="seg" role="radiogroup" aria-label="Shape style">
-        {#each [["fill", "Fill"], ["border", "Outline"], ["dashed", "Dash"], ["transparent", "Transparent"]] as [k, label] (k)}
+      <div class="seg group" role="radiogroup" aria-label="Shape style">
+        {#each [["fill", "Solid"], ["border", "Outline"], ["dashed", "Dashed"]] as [k, label] (k)}
           <button
             class="cbtn sm"
             class:active={info.kind === k}
@@ -178,6 +345,30 @@
           </button>
         {/each}
       </div>
+      <button
+        class="cbtn sm"
+        class:active={info.kind === "transparent"}
+        aria-pressed={info.kind === "transparent"}
+        aria-label="Transparent"
+        title="Transparent"
+        onclick={() => setKind(info.kind === "transparent" ? "border" : "transparent")}
+      >
+        <span class="kind transparent"></span>
+      </button>
+      <span class="csep"></span>
+      <button class="cbtn" aria-label="Add icon" title="Add icon" onclick={() => editor.requestShapeIcon()}>
+        <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
+          <circle cx="8" cy="8" r="2.2" />
+          <path d="M3 15.5 7.5 11l3 3 2-2 4 3.5" />
+          <rect x="2.5" y="2.5" width="15" height="15" rx="3" />
+        </svg>
+      </button>
+      <button class="cbtn" aria-label="Rotate" title="Rotate" onclick={() => editor.rotateSelection()}>
+        <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
+          <path d="M15.5 8A6 6 0 1 0 16 12" />
+          <path d="M16 3.5V8h-4.5" />
+        </svg>
+      </button>
       <span class="csep"></span>
     {:else if info.sticky}
       <div class="pal-wrap">
@@ -217,16 +408,97 @@
         {/each}
       </div>
       <span class="csep"></span>
-    {:else if info.wire && TOGGLES[info.wire.kind]}
+    {:else if info.wire}
       {@const wire = info.wire}
-      <button
-        class="cbtn sm txt wide"
-        class:active={wire.checked}
-        aria-pressed={wire.checked}
-        onclick={() => editor.updateSelected("Component state", () => ({ checked: !wire.checked }))}
-      >
-        {TOGGLES[wire.kind]}
-      </button>
+      {#if wireHasLabel(wire.kind)}
+        <button
+          class="cbtn txt big"
+          aria-label="Edit text"
+          title="Edit text"
+          onclick={() => editor.startEditing(wire.id)}
+        >
+          T
+        </button>
+      {/if}
+      <div class="pal-wrap">
+        <button
+          class="cbtn"
+          aria-label="Colour"
+          title="Colour"
+          onclick={() => ((paletteOpen = !paletteOpen), (moreOpen = false))}
+        >
+          <span class="swatch" style:background={wireColour(wire)} style:border-color={wireColour(wire)}
+          ></span>
+        </button>
+        {#if paletteOpen}
+          <div class="palette glass" role="listbox" aria-label="Colours">
+            {#each PALETTE as c (c.name)}
+              <button
+                class="pcell"
+                class:on={c.stroke === wire.style.stroke}
+                title={c.name}
+                aria-label={c.name}
+                onclick={() => setWireColour(c.name === "White" ? "#ffffff" : c.stroke)}
+                style:background={c.stroke}
+                style:border-color={c.stroke}
+              ></button>
+            {/each}
+            <label class="custom">
+              <span>Custom</span>
+              <input
+                type="color"
+                aria-label="Custom colour"
+                value={hexOf(wireColour(wire))}
+                oninput={(e) => setWireColour((e.currentTarget as HTMLInputElement).value)}
+              />
+              <input
+                class="hex"
+                type="text"
+                aria-label="Custom colour hex"
+                placeholder="#hex"
+                value={wireColour(wire)}
+                onchange={(e) => setWireColour((e.currentTarget as HTMLInputElement).value)}
+                onkeydown={(e) => e.stopPropagation()}
+              />
+            </label>
+          </div>
+        {/if}
+      </div>
+      {#if wire.kind === "button"}
+        <div class="seg group" role="radiogroup" aria-label="Button style">
+          <button
+            class="cbtn sm"
+            class:active={wire.checked}
+            role="radio"
+            aria-checked={wire.checked}
+            aria-label="Solid"
+            title="Solid"
+            onclick={() => editor.updateSelected("Button style", () => ({ checked: true }))}
+          >
+            <span class="kind fill"></span>
+          </button>
+          <button
+            class="cbtn sm"
+            class:active={!wire.checked}
+            role="radio"
+            aria-checked={!wire.checked}
+            aria-label="Outline"
+            title="Outline"
+            onclick={() => editor.updateSelected("Button style", () => ({ checked: false }))}
+          >
+            <span class="kind border"></span>
+          </button>
+        </div>
+      {:else if TOGGLES[wire.kind]}
+        <button
+          class="cbtn sm txt wide"
+          class:active={wire.checked}
+          aria-pressed={wire.checked}
+          onclick={() => editor.updateSelected("Component state", () => ({ checked: !wire.checked }))}
+        >
+          {TOGGLES[wire.kind]}
+        </button>
+      {/if}
       <span class="csep"></span>
     {:else if info.icon}
       {@const icon = info.icon}
@@ -290,9 +562,23 @@
       <span class="csep"></span>
     {:else if info.conn}
       {@const conn = info.conn}
+      <button
+        class="cbtn txt big"
+        aria-label="Edit label"
+        title="Edit label"
+        onclick={() => editor.startEditing(conn.id)}
+      >
+        T
+      </button>
       <div class="pal-wrap">
-        <button class="cbtn" aria-label="Line colour" onclick={() => (paletteOpen = !paletteOpen)}>
-          <span class="swatch line" style:background={conn.style.stroke}></span>
+        <button
+          class="cbtn"
+          aria-label="Line colour"
+          title="Colour"
+          onclick={() => ((paletteOpen = !paletteOpen), (moreOpen = false), (arrowMenu = null))}
+        >
+          <span class="swatch" style:background={conn.style.stroke} style:border-color={conn.style.stroke}
+          ></span>
         </button>
         {#if paletteOpen}
           <div class="palette glass" role="listbox" aria-label="Colours">
@@ -307,11 +593,176 @@
                 style:border-color={c.stroke}
               ></button>
             {/each}
+            <label class="custom">
+              <span>Custom</span>
+              <input
+                type="color"
+                aria-label="Custom colour"
+                value={hexOf(conn.style.stroke)}
+                oninput={(e) => setLineColour((e.currentTarget as HTMLInputElement).value)}
+              />
+              <input
+                class="hex"
+                type="text"
+                aria-label="Custom colour hex"
+                placeholder="#hex"
+                value={conn.style.stroke}
+                onchange={(e) => setLineColour((e.currentTarget as HTMLInputElement).value)}
+                onkeydown={(e) => e.stopPropagation()}
+              />
+            </label>
           </div>
         {/if}
       </div>
-      <div class="seg" role="radiogroup" aria-label="Line type">
-        {#each [["elbow", "Elbow"], ["straight", "Straight"], ["curved", "Curved"]] as [k, label] (k)}
+      <div class="seg group" role="radiogroup" aria-label="Line style">
+        {#each [["solid", "Solid"], ["dashed", "Dashed"], ["thick", "Thick"]] as [k, label] (k)}
+          {@const on =
+            k === "dashed"
+              ? conn.style.strokeStyle === "dashed"
+              : k === "thick"
+                ? conn.style.strokeStyle !== "dashed" && conn.style.strokeWidth >= 6
+                : conn.style.strokeStyle !== "dashed" && conn.style.strokeWidth < 6}
+          <button
+            class="cbtn sm"
+            class:active={on}
+            role="radio"
+            aria-checked={on}
+            aria-label="{label} line"
+            title="{label} line"
+            onclick={() => setLineStyle(k)}
+          >
+            <svg
+              viewBox="0 0 16 16"
+              width="16"
+              height="16"
+              aria-hidden="true"
+              stroke-width={k === "thick" ? 3.2 : 1.6}
+            >
+              {#if k === "dashed"}<path d="M2.5 13.5 6 10M8 8l2-2M12 4l1.5-1.5" />{:else}<path
+                  d="M2.5 13.5 13.5 2.5"
+                />{/if}
+            </svg>
+          </button>
+        {/each}
+      </div>
+      <span class="csep"></span>
+      <div class="pal-wrap">
+        <button
+          class="cbtn sm"
+          aria-label="Start arrowhead"
+          title="Start arrowhead"
+          aria-expanded={arrowMenu === "start"}
+          onclick={() => (
+            (arrowMenu = arrowMenu === "start" ? null : "start"),
+            (paletteOpen = false),
+            (moreOpen = false)
+          )}
+        >
+          <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+            {#if conn.arrowStart === "none"}<path d="M14 8H2" />{:else}<path
+                d="M14 8H4M7.5 4.5 4 8l3.5 3.5"
+              />{/if}
+          </svg>
+          <svg class="chev" viewBox="0 0 8 8" width="7" height="7" aria-hidden="true">
+            <path d="M1.5 3 4 5.5 6.5 3" />
+          </svg>
+        </button>
+        {#if arrowMenu === "start"}
+          <div class="palette glass heads" role="listbox" aria-label="Start arrowheads">
+            {#each ARROWS as [a, label] (a)}
+              <button
+                class="pcell shape"
+                class:on={conn.arrowStart === a}
+                role="option"
+                aria-selected={conn.arrowStart === a}
+                aria-label="Start: {label}"
+                title={label}
+                onclick={() => (editor.setConnector({ arrowStart: a }), (arrowMenu = null))}
+              >
+                <svg viewBox="0 0 20 16" width="20" height="16" aria-hidden="true">
+                  <path d="M18 8H6" />
+                  {#if a === "arrow"}<path d="M8 4 3 8l5 4" />{:else if a === "triangle"}<path
+                      d="M9 3.5 3 8l6 4.5Z"
+                      fill="currentColor"
+                    />{:else if a === "circle"}<circle cx="5.5" cy="8" r="2.8" fill="currentColor" />{/if}
+                </svg>
+              </button>
+            {/each}
+          </div>
+        {/if}
+      </div>
+      <button
+        class="cbtn sm"
+        aria-label="Reverse direction"
+        title="Reverse direction"
+        onclick={() => reverseConnectors(editor)}
+      >
+        <svg viewBox="0 0 18 16" width="18" height="16" aria-hidden="true">
+          <path d="M7 5H2m0 0 2.5-2.5M2 5l2.5 2.5M11 11h5m0 0-2.5-2.5M16 11l-2.5 2.5" />
+        </svg>
+      </button>
+      <div class="pal-wrap">
+        <button
+          class="cbtn sm"
+          aria-label="End arrowhead"
+          title="End arrowhead"
+          aria-expanded={arrowMenu === "end"}
+          onclick={() => (
+            (arrowMenu = arrowMenu === "end" ? null : "end"),
+            (paletteOpen = false),
+            (moreOpen = false)
+          )}
+        >
+          <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+            {#if conn.arrowEnd === "none"}<path d="M2 8h12" />{:else}<path
+                d="M2 8h8M8.5 4.5 12 8l-3.5 3.5"
+              />{/if}
+          </svg>
+          <svg class="chev" viewBox="0 0 8 8" width="7" height="7" aria-hidden="true">
+            <path d="M1.5 3 4 5.5 6.5 3" />
+          </svg>
+        </button>
+        {#if arrowMenu === "end"}
+          <div class="palette glass heads" role="listbox" aria-label="End arrowheads">
+            {#each ARROWS as [a, label] (a)}
+              <button
+                class="pcell shape"
+                class:on={conn.arrowEnd === a}
+                role="option"
+                aria-selected={conn.arrowEnd === a}
+                aria-label="End: {label}"
+                title={label}
+                onclick={() => (editor.setConnector({ arrowEnd: a }), (arrowMenu = null))}
+              >
+                <svg viewBox="0 0 20 16" width="20" height="16" aria-hidden="true">
+                  <path d="M2 8h12" />
+                  {#if a === "arrow"}<path d="M12 4l5 4-5 4" />{:else if a === "triangle"}<path
+                      d="M11 3.5 17 8l-6 4.5Z"
+                      fill="currentColor"
+                    />{:else if a === "circle"}<circle cx="14.5" cy="8" r="2.8" fill="currentColor" />{/if}
+                </svg>
+              </button>
+            {/each}
+          </div>
+        {/if}
+      </div>
+      <span class="csep"></span>
+      <button
+        class="cbtn sm"
+        class:active={!!conn.jump}
+        aria-pressed={!!conn.jump}
+        aria-label="Line jumps"
+        title="Line jumps over crossing lines"
+        onclick={() =>
+          editor.updateSelected("Line jumps", (e) => (e.type === "connector" ? { jump: !e.jump } : {}))}
+      >
+        <svg viewBox="0 0 18 16" width="18" height="16" aria-hidden="true">
+          <path d="M2 8h4.5a2.5 2.5 0 0 1 5 0H16M9 2v2M9 12v2" />
+        </svg>
+      </button>
+      <span class="csep"></span>
+      <div class="seg group" role="radiogroup" aria-label="Line type">
+        {#each [["elbow", "Elbow"], ["curved", "Curved"], ["straight", "Straight"]] as [k, label] (k)}
           <button
             class="cbtn sm"
             class:active={conn.routing === k}
@@ -329,42 +780,9 @@
           </button>
         {/each}
       </div>
-      <button
-        class="cbtn sm"
-        class:active={conn.arrowStart !== "none"}
-        aria-label="Start arrow"
-        title="Start arrow"
-        onclick={() => toggleArrow("arrowStart", conn.arrowStart)}
-      >
-        <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
-          <path d="M14 8H3M7 4 3 8l4 4" />
-        </svg>
-      </button>
-      <button
-        class="cbtn sm"
-        class:active={conn.arrowEnd !== "none"}
-        aria-label="End arrow"
-        title="End arrow"
-        onclick={() => toggleArrow("arrowEnd", conn.arrowEnd)}
-      >
-        <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
-          <path d="M2 8h11M9 4l4 4-4 4" />
-        </svg>
-      </button>
-      <button
-        class="cbtn sm"
-        class:active={conn.style.strokeStyle === "dashed"}
-        aria-label="Dashed line"
-        title="Dashed line"
-        onclick={toggleDashed}
-      >
-        <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
-          <path d="M2 8h3M7 8h3M12 8h2" />
-        </svg>
-      </button>
       <span class="csep"></span>
     {/if}
-    {#if info.size !== null}
+    {#if info.size !== null && !info.shapes && !info.wire}
       <div class="seg" role="radiogroup" aria-label="Text size">
         {#each TEXT_SIZES as t (t.label)}
           <button
@@ -385,51 +803,234 @@
     <button class="cbtn" aria-label="Duplicate" title="Duplicate  ⌘D" onclick={() => editor.duplicate()}>
       <Copy size={17} />
     </button>
-    <button
-      class="cbtn"
-      aria-label="Bring to front"
-      title="Bring to front  ]"
-      onclick={() => editor.reorder("front")}
-    >
-      <BringToFront size={17} />
-    </button>
-    <button
-      class="cbtn"
-      aria-label="Send to back"
-      title="Send to back  ["
-      onclick={() => editor.reorder("back")}
-    >
-      <SendToBack size={17} />
-    </button>
-    {#if info.grouped}
-      <button class="cbtn" aria-label="Ungroup" title="Ungroup  ⌘⇧G" onclick={() => editor.ungroup()}>
-        <Ungroup size={17} />
+    {#if info.shapes || info.conn || info.wire}
+      <div class="pal-wrap">
+        <button
+          class="cbtn"
+          class:active={moreOpen}
+          aria-label="More actions"
+          title="More actions"
+          aria-expanded={moreOpen}
+          onclick={() => (
+            (moreOpen = !moreOpen),
+            (sub = null),
+            (paletteOpen = false),
+            (shapeOpen = false),
+            (arrowMenu = null)
+          )}
+        >
+          <svg
+            viewBox="0 0 20 20"
+            width="18"
+            height="18"
+            aria-hidden="true"
+            fill="currentColor"
+            stroke="none"
+          >
+            <circle cx="4.5" cy="10" r="1.7" /><circle cx="10" cy="10" r="1.7" /><circle
+              cx="15.5"
+              cy="10"
+              r="1.7"
+            />
+          </svg>
+        </button>
+        {#if moreOpen}
+          <div class="more glass" role="menu" aria-label="Selection actions">
+            <button role="menuitem" onclick={() => run(() => editor.copy())}>
+              <span>Copy</span><kbd>⌘C</kbd>
+            </button>
+            <div class="subwrap">
+              <button
+                role="menuitem"
+                aria-expanded={sub === "copyas"}
+                onclick={() => (sub = sub === "copyas" ? null : "copyas")}
+              >
+                <span>Copy as…</span><span class="arrow">›</span>
+              </button>
+              {#if sub === "copyas"}
+                <div class="more glass submenu" role="menu" aria-label="Copy as">
+                  <button
+                    role="menuitem"
+                    onclick={() =>
+                      run(() => void copyPng(editor.scene, new Set(editor.scene.selection), false))}
+                  >
+                    <span>PNG</span>
+                  </button>
+                  <button
+                    role="menuitem"
+                    onclick={() =>
+                      run(() => void copyPng(editor.scene, new Set(editor.scene.selection), true))}
+                  >
+                    <span>PNG with background</span>
+                  </button>
+                  <button
+                    role="menuitem"
+                    onclick={() => run(() => void copyText(textOf(editor, editor.scene.selected())))}
+                  >
+                    <span>Text</span>
+                  </button>
+                  <button
+                    role="menuitem"
+                    onclick={() => run(() => void copyText(mermaidOf(editor, editor.scene.selected())))}
+                  >
+                    <span>Mermaid</span>
+                  </button>
+                </div>
+              {/if}
+            </div>
+            <button role="menuitem" onclick={() => run(() => editor.cut())}>
+              <span>Cut</span><kbd>⌘X</kbd>
+            </button>
+            <button role="menuitem" onclick={() => run(() => editor.deleteSelection())}>
+              <span>Delete</span><kbd>⌫</kbd>
+            </button>
+            {#if info.shapes}
+              <button role="menuitem" onclick={() => run(() => deleteKeepingConnections(editor))}>
+                <span>Delete keeping connections</span><kbd>⌘⌫</kbd>
+              </button>
+            {/if}
+            <div class="msep" role="separator"></div>
+            <button role="menuitem" onclick={() => run(() => copyStyle(editor))}>
+              <span>Copy style</span><kbd>⌘⌥C</kbd>
+            </button>
+            <button
+              role="menuitem"
+              disabled={!hasCopiedStyle()}
+              onclick={() => run(() => pasteStyle(editor))}
+            >
+              <span>Paste style</span><kbd>⌘⌥V</kbd>
+            </button>
+            <button role="menuitem" onclick={() => run(() => saveAsDefaultStyle(editor))}>
+              <span>Save as default style</span>
+            </button>
+            <div class="msep" role="separator"></div>
+            <div class="subwrap">
+              <button
+                role="menuitem"
+                aria-expanded={sub === "arrange"}
+                onclick={() => (sub = sub === "arrange" ? null : "arrange")}
+              >
+                <span>Arrange</span><span class="arrow">›</span>
+              </button>
+              {#if sub === "arrange"}
+                <div class="more glass submenu" role="menu" aria-label="Arrange">
+                  <button role="menuitem" onclick={() => run(() => editor.reorder("front"))}>
+                    <span>Bring to front</span>
+                  </button>
+                  <button role="menuitem" onclick={() => run(() => editor.reorder("forward"))}>
+                    <span>Bring forward</span>
+                  </button>
+                  <button role="menuitem" onclick={() => run(() => editor.reorder("backward"))}>
+                    <span>Send backward</span>
+                  </button>
+                  <button role="menuitem" onclick={() => run(() => editor.reorder("back"))}>
+                    <span>Send to back</span>
+                  </button>
+                </div>
+              {/if}
+            </div>
+            <div class="subwrap">
+              <button
+                role="menuitem"
+                aria-expanded={sub === "align"}
+                onclick={() => (sub = sub === "align" ? null : "align")}
+              >
+                <span>Align</span><span class="arrow">›</span>
+              </button>
+              {#if sub === "align"}
+                <div class="more glass submenu" role="menu" aria-label="Align">
+                  <button role="menuitem" onclick={() => run(() => align(editor, "left"))}>
+                    <span>Align left</span>
+                  </button>
+                  <button role="menuitem" onclick={() => run(() => align(editor, "center"))}>
+                    <span>Align centre</span>
+                  </button>
+                  <button role="menuitem" onclick={() => run(() => align(editor, "right"))}>
+                    <span>Align right</span>
+                  </button>
+                  <button role="menuitem" onclick={() => run(() => align(editor, "top"))}>
+                    <span>Align top</span>
+                  </button>
+                  <button role="menuitem" onclick={() => run(() => align(editor, "middle"))}>
+                    <span>Align middle</span>
+                  </button>
+                  <button role="menuitem" onclick={() => run(() => align(editor, "bottom"))}>
+                    <span>Align bottom</span>
+                  </button>
+                  <button role="menuitem" onclick={() => run(() => distribute(editor, "h"))}>
+                    <span>Distribute horizontally</span>
+                  </button>
+                  <button role="menuitem" onclick={() => run(() => distribute(editor, "v"))}>
+                    <span>Distribute vertically</span>
+                  </button>
+                </div>
+              {/if}
+            </div>
+            <div class="msep" role="separator"></div>
+            <button role="menuitem" onclick={() => run(() => editor.toggleLock())}>
+              <span>{info.locked ? "Unlock" : "Lock"}</span><kbd>⌘⇧L</kbd>
+            </button>
+            {#if info.shapes}
+              <button role="menuitem" onclick={() => run(() => wrapInSection(editor))}>
+                <span>Wrap in section</span>
+              </button>
+              <button role="menuitem" onclick={() => run(() => snapToGrid(editor))}>
+                <span>Snap to grid</span>
+              </button>
+            {/if}
+            <button role="menuitem" onclick={() => run(() => setBoardThumbnail(editor))}>
+              <span>Set as board thumbnail</span>
+            </button>
+          </div>
+        {/if}
+      </div>
+    {:else}
+      <button
+        class="cbtn"
+        aria-label="Bring to front"
+        title="Bring to front  ]"
+        onclick={() => editor.reorder("front")}
+      >
+        <BringToFront size={17} />
       </button>
-    {:else if info.count > 1}
-      <button class="cbtn" aria-label="Group" title="Group  ⌘G" onclick={() => editor.group()}>
-        <Group size={17} />
+      <button
+        class="cbtn"
+        aria-label="Send to back"
+        title="Send to back  ["
+        onclick={() => editor.reorder("back")}
+      >
+        <SendToBack size={17} />
+      </button>
+      {#if info.grouped}
+        <button class="cbtn" aria-label="Ungroup" title="Ungroup  ⌘⇧G" onclick={() => editor.ungroup()}>
+          <Ungroup size={17} />
+        </button>
+      {:else if info.count > 1}
+        <button class="cbtn" aria-label="Group" title="Group  ⌘G" onclick={() => editor.group()}>
+          <Group size={17} />
+        </button>
+      {/if}
+      <button
+        class="cbtn"
+        aria-label={info.locked ? "Unlock" : "Lock"}
+        title="Lock  ⌘⇧L"
+        onclick={() => editor.toggleLock()}
+      >
+        {#if info.locked}<Lock size={17} />{:else}<LockOpen size={17} />{/if}
+      </button>
+      <button class="cbtn" aria-label="Delete" title="Delete  ⌫" onclick={() => editor.deleteSelection()}>
+        <Trash2 size={17} />
+      </button>
+      <span class="csep"></span>
+      <button
+        class="cbtn"
+        aria-label="Deselect"
+        title="Deselect  Esc"
+        onclick={() => editor.scene.setSelection([])}
+      >
+        <X size={17} />
       </button>
     {/if}
-    <button
-      class="cbtn"
-      aria-label={info.locked ? "Unlock" : "Lock"}
-      title="Lock  ⌘⇧L"
-      onclick={() => editor.toggleLock()}
-    >
-      {#if info.locked}<Lock size={17} />{:else}<LockOpen size={17} />{/if}
-    </button>
-    <button class="cbtn" aria-label="Delete" title="Delete  ⌫" onclick={() => editor.deleteSelection()}>
-      <Trash2 size={17} />
-    </button>
-    <span class="csep"></span>
-    <button
-      class="cbtn"
-      aria-label="Deselect"
-      title="Deselect  Esc"
-      onclick={() => editor.scene.setSelection([])}
-    >
-      <X size={17} />
-    </button>
   </div>
 {/if}
 
@@ -545,5 +1146,123 @@
   }
   .palette.sticky {
     grid-template-columns: repeat(7, 1fr);
+  }
+  .cbtn.txt.big {
+    font-size: 16px;
+    font-weight: 500;
+  }
+  .chev {
+    margin-left: 2px;
+    opacity: 0.7;
+  }
+  .seg.group {
+    background: rgba(41, 56, 69, 0.06);
+    border-radius: 9px;
+    padding: 1px;
+  }
+  .palette.shapes,
+  .palette.heads {
+    grid-template-columns: repeat(4, 30px);
+  }
+  .palette.heads {
+    grid-template-columns: repeat(2, 34px);
+  }
+  .pcell.shape {
+    width: 30px;
+    height: 30px;
+    border-radius: 7px;
+    border: 0;
+    display: grid;
+    place-items: center;
+    background: transparent;
+    color: inherit;
+  }
+  .pcell.shape svg {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.6;
+  }
+  .pcell.shape.on {
+    background: var(--accent);
+    color: #fff;
+    outline: none;
+  }
+  .custom {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    margin-top: 4px;
+  }
+  .custom input[type="color"] {
+    width: 26px;
+    height: 26px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+  }
+  .custom .hex {
+    width: 76px;
+    height: 26px;
+    border-radius: 7px;
+    border: 1px solid rgba(41, 56, 69, 0.18);
+    padding: 0 6px;
+    font: inherit;
+    background: rgba(255, 255, 255, 0.7);
+  }
+  .more {
+    position: absolute;
+    top: 42px;
+    right: -5px;
+    min-width: 250px;
+    padding: 6px;
+    border-radius: 12px;
+    background: var(--glass-strong);
+    display: flex;
+    flex-direction: column;
+    z-index: 20;
+    color: var(--ink);
+  }
+  .more button {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 16px;
+    border: 0;
+    background: transparent;
+    border-radius: 7px;
+    padding: 6px 10px;
+    font: inherit;
+    font-size: 13px;
+    color: inherit;
+    text-align: left;
+    white-space: nowrap;
+  }
+  .more button:hover:not(:disabled) {
+    background: var(--accent);
+    color: #fff;
+  }
+  .more button:disabled {
+    opacity: 0.4;
+  }
+  .more kbd {
+    font: inherit;
+    font-size: 12px;
+    opacity: 0.55;
+  }
+  .msep {
+    height: 1px;
+    background: currentColor;
+    opacity: 0.12;
+    margin: 5px 4px;
+  }
+  .subwrap {
+    position: relative;
+  }
+  .more.submenu {
+    top: -6px;
+    right: 100%;
+    min-width: 200px;
   }
 </style>

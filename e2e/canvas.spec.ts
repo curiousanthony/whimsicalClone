@@ -63,7 +63,12 @@ test("rectangle: create, select, move, resize, duplicate, copy, paste, delete, u
   expect(await count(page)).toBe(2);
   await page.getByRole("button", { name: "Undo" }).click();
   expect(await count(page)).toBe(3);
-  await page.getByRole("button", { name: "Delete" }).click();
+  // Delete lives in the ••• menu of the Whimsical-style shape bar
+  await page.getByRole("button", { name: "More actions" }).click();
+  await page
+    .getByRole("menuitem", { name: /^Delete/ })
+    .first()
+    .click();
   expect(await count(page)).toBe(2);
 });
 

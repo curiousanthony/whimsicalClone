@@ -258,7 +258,12 @@ export function drawWire(ctx: CanvasRenderingContext2D, el: WireElement, zoom: n
   const { x, y, w, h } = el;
   const lw = 1.5;
   ctx.lineWidth = lw;
-  ctx.strokeStyle = WF.line;
+  // a colour picked in the selection bar lives in style.stroke; the default wire stroke keeps the greys
+  const tinted = !!el.style.stroke && el.style.stroke.toLowerCase() !== WF.line.toLowerCase();
+  const accent = tinted ? el.style.stroke : null;
+  const ink = accent ?? WF.ink;
+  ctx.strokeStyle = accent ?? WF.line;
+  if (el.style.strokeStyle === "dashed") ctx.setLineDash([6, 4]);
   const showText = !editing && wireHasLabel(el.kind);
   const t = wireTextBox(el);
   switch (el.kind) {
@@ -266,12 +271,12 @@ export function drawWire(ctx: CanvasRenderingContext2D, el: WireElement, zoom: n
       ctx.beginPath();
       ctx.roundRect(x, y, w, h, 4);
       if (el.checked) {
-        ctx.fillStyle = "#4d5d6c";
+        ctx.fillStyle = accent ?? "#4d5d6c";
         ctx.fill();
       } else {
         ctx.fillStyle = "#ffffff";
         ctx.fill();
-        ctx.strokeStyle = WF.ink;
+        ctx.strokeStyle = ink;
         ctx.stroke();
       }
       break;
@@ -281,7 +286,7 @@ export function drawWire(ctx: CanvasRenderingContext2D, el: WireElement, zoom: n
       ctx.fillStyle = "#ffffff";
       ctx.fill();
       ctx.lineWidth = 2;
-      ctx.strokeStyle = "#9fadba";
+      ctx.strokeStyle = accent ?? "#9fadba";
       ctx.stroke();
       ctx.lineWidth = lw;
       break;
@@ -299,7 +304,7 @@ export function drawWire(ctx: CanvasRenderingContext2D, el: WireElement, zoom: n
         ctx.moveTo(cx - 5, cy - 2.5);
         ctx.lineTo(cx, cy + 2.5);
         ctx.lineTo(cx + 5, cy - 2.5);
-        ctx.strokeStyle = WF.ink;
+        ctx.strokeStyle = accent ?? WF.ink;
         ctx.stroke();
       }
       break;
@@ -310,10 +315,10 @@ export function drawWire(ctx: CanvasRenderingContext2D, el: WireElement, zoom: n
       ctx.beginPath();
       if (el.kind === "checkbox") ctx.roundRect(x + 1, by, s, s, 3);
       else ctx.arc(x + 1 + s / 2, by + s / 2, s / 2, 0, Math.PI * 2);
-      ctx.fillStyle = el.checked && el.kind === "checkbox" ? WF.ink : "#ffffff";
+      ctx.fillStyle = el.checked && el.kind === "checkbox" ? ink : "#ffffff";
       ctx.fill();
       ctx.lineWidth = el.kind === "checkbox" ? 2 : lw;
-      ctx.strokeStyle = el.checked ? WF.ink : el.kind === "checkbox" ? "#c5ced6" : WF.line;
+      ctx.strokeStyle = el.checked ? ink : (accent ?? (el.kind === "checkbox" ? "#c5ced6" : WF.line));
       ctx.stroke();
       ctx.lineWidth = lw;
       if (el.checked && el.kind === "checkbox") {
@@ -327,7 +332,7 @@ export function drawWire(ctx: CanvasRenderingContext2D, el: WireElement, zoom: n
       } else if (el.checked) {
         ctx.beginPath();
         ctx.arc(x + 1 + s / 2, by + s / 2, 4, 0, Math.PI * 2);
-        ctx.fillStyle = WF.ink;
+        ctx.fillStyle = ink;
         ctx.fill();
       }
       break;
@@ -338,7 +343,7 @@ export function drawWire(ctx: CanvasRenderingContext2D, el: WireElement, zoom: n
       const ty = y + (h - th) / 2;
       ctx.beginPath();
       ctx.roundRect(x + 1, ty, tw, th, th / 2);
-      ctx.fillStyle = el.checked ? WF.ink : WF.mid;
+      ctx.fillStyle = el.checked ? ink : (accent ?? WF.mid);
       ctx.fill();
       ctx.beginPath();
       ctx.arc(el.checked ? x + 1 + tw - th / 2 : x + 1 + th / 2, ty + th / 2, th / 2 - 3, 0, Math.PI * 2);
@@ -353,10 +358,10 @@ export function drawWire(ctx: CanvasRenderingContext2D, el: WireElement, zoom: n
       ctx.save();
       ctx.beginPath();
       ctx.arc(cx, cy, r, 0, Math.PI * 2);
-      ctx.fillStyle = WF.soft;
+      ctx.fillStyle = accent ? accent + "33" : WF.soft;
       ctx.fill();
       ctx.clip();
-      ctx.fillStyle = WF.mid;
+      ctx.fillStyle = accent ?? WF.mid;
       ctx.beginPath();
       ctx.arc(cx, cy - r * 0.18, r * 0.36, 0, Math.PI * 2);
       ctx.fill();
@@ -369,12 +374,12 @@ export function drawWire(ctx: CanvasRenderingContext2D, el: WireElement, zoom: n
     case "image": {
       ctx.beginPath();
       ctx.roundRect(x, y, w, h, 6);
-      ctx.fillStyle = WF.soft;
+      ctx.fillStyle = accent ? accent + "33" : WF.soft;
       ctx.fill();
       const s = Math.min(w, h) * 0.34;
       const cx = x + w / 2,
         cy = y + h / 2;
-      ctx.fillStyle = WF.mid;
+      ctx.fillStyle = accent ?? WF.mid;
       ctx.beginPath();
       ctx.moveTo(cx - s, cy + s * 0.55);
       ctx.lineTo(cx - s * 0.3, cy - s * 0.25);
@@ -402,7 +407,7 @@ export function drawWire(ctx: CanvasRenderingContext2D, el: WireElement, zoom: n
     case "annotation":
       ctx.beginPath();
       ctx.arc(x + w / 2, y + h / 2, Math.min(w, h) / 2, 0, Math.PI * 2);
-      ctx.fillStyle = WF.note;
+      ctx.fillStyle = accent ?? WF.note;
       ctx.fill();
       break;
     case "cross":
@@ -423,7 +428,7 @@ export function drawWire(ctx: CanvasRenderingContext2D, el: WireElement, zoom: n
       ctx.beginPath();
       ctx.roundRect(x, ty, w, th, th / 2);
       ctx.fill();
-      ctx.fillStyle = WF.ink;
+      ctx.fillStyle = accent ?? WF.ink;
       ctx.beginPath();
       ctx.roundRect(x, ty, Math.max(th, w * v), th, th / 2);
       ctx.fill();
@@ -432,7 +437,7 @@ export function drawWire(ctx: CanvasRenderingContext2D, el: WireElement, zoom: n
         ctx.arc(x + w * v, y + h / 2, 9, 0, Math.PI * 2);
         ctx.fillStyle = "#ffffff";
         ctx.fill();
-        ctx.strokeStyle = WF.ink;
+        ctx.strokeStyle = accent ?? WF.ink;
         ctx.stroke();
       }
       break;
@@ -444,9 +449,9 @@ export function drawWire(ctx: CanvasRenderingContext2D, el: WireElement, zoom: n
       ctx.beginPath();
       ctx.moveTo(x, y + h - 0.75);
       ctx.lineTo(x + w, y + h - 0.75);
-      ctx.strokeStyle = WF.mid;
+      ctx.strokeStyle = accent ?? WF.mid;
       ctx.stroke();
-      ctx.fillStyle = WF.ink;
+      ctx.fillStyle = accent ?? WF.ink;
       ctx.fillRect(x + 8, y + h - 3, cw - 16, 3);
       if (!editing && el.font.size * zoom >= 4)
         names.forEach((name, i) =>
@@ -455,7 +460,7 @@ export function drawWire(ctx: CanvasRenderingContext2D, el: WireElement, zoom: n
             name,
             { x: x + i * cw + 4, y, w: cw - 8, h: h - 3 },
             { ...el.font, align: "center", bold: i === 0 },
-            i === 0 ? WF.ink : WF.muted,
+            i === 0 ? (accent ?? WF.ink) : WF.muted,
             zoom,
             "middle",
           ),
@@ -473,11 +478,11 @@ export function drawWire(ctx: CanvasRenderingContext2D, el: WireElement, zoom: n
       ctx.fillStyle = "#ffffff";
       ctx.fill();
       ctx.stroke();
-      ctx.fillStyle = WF.soft;
+      ctx.fillStyle = accent ? accent + "33" : WF.soft;
       ctx.beginPath();
       ctx.roundRect(x + 0.75, y + 0.75, w - 1.5, Math.min(rowH, h) - 0.75, [5.25, 5.25, 0, 0]);
       ctx.fill();
-      ctx.strokeStyle = WF.mid;
+      ctx.strokeStyle = accent ?? WF.mid;
       ctx.lineWidth = 1;
       ctx.beginPath();
       for (let r = 1; r < rows; r++) {
@@ -485,7 +490,7 @@ export function drawWire(ctx: CanvasRenderingContext2D, el: WireElement, zoom: n
         ctx.lineTo(x + w, y + r * rowH);
       }
       ctx.stroke();
-      ctx.fillStyle = WF.mid;
+      ctx.fillStyle = accent ?? WF.mid;
       for (let r = 1; r < rows; r++)
         for (let c = 0; c < cols; c++) {
           const bw = Math.min(cw - 16, cw * (0.45 + ((r * 3 + c * 5) % 4) * 0.1));
@@ -509,6 +514,7 @@ export function drawWire(ctx: CanvasRenderingContext2D, el: WireElement, zoom: n
     }
   }
   if (showText) label(ctx, el.text, t.box, el.font, t.colour, zoom, t.valign);
+  ctx.setLineDash([]);
 }
 
 const BEZEL = "#9fadba";
