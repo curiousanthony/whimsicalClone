@@ -45,6 +45,18 @@ open "src-tauri/target/release/bundle/macos/Whimsy.app"
 
 CI also builds the `.app` on `macos-latest` for every pull request and uploads it as the **Whimsy-macOS** artifact. The app is not signed or notarised, so the first time you open a downloaded copy, right-click it and choose **Open**.
 
+## In-app updates
+
+Every push to `main` runs the **Release** workflow (`.github/workflows/release.yml`). It builds the universal Mac app with version `0.1.<run number>`, signs the updater bundle, and publishes it as the latest GitHub Release together with `latest.json`.
+
+The app checks `releases/latest/download/latest.json` a few seconds after launch. When the release is newer, a small banner offers **Update & restart**: it downloads the signed bundle (progress shown), installs it and relaunches. The Home sidebar footer shows the current version and **Check for updates**; on a board, the same action is in the ⌘K command menu. A failed background check (for example offline) is silent, so offline work is never interrupted.
+
+Updates are verified with a minisign key. The public key is in `src-tauri/tauri.conf.json`; the private key lives only in the `TAURI_SIGNING_PRIVATE_KEY` Actions secret. If that key is lost, installed copies can no longer be updated in place.
+
+The first copy that contains the updater still has to be installed once by hand (download the `.dmg` from the latest release). After that, updates happen from inside the app.
+
+To preview the update UI in the browser build, add `?updaterMock=available` (or `uptodate`, `offline`, `download-error`) to the URL.
+
 ## Window and Liquid Glass
 
 `src-tauri/tauri.conf.json`: transparent window, `macOSPrivateApi`, `titleBarStyle: Overlay`, `hiddenTitle`, traffic lights inset at (18, 22), native `sidebar` vibrancy behind the page, light theme forced. The page background is transparent; glass panels use CSS `backdrop-filter` with a translucent white fill and a bright edge (`.glass` in `src/app.css`). With *Reduce transparency* on, panels fall back to solid white. The top bar is a `data-tauri-drag-region`, so the window drags from it.

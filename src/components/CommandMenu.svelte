@@ -3,9 +3,26 @@
   import type { Editor } from "../lib/canvas/editor";
   import { buildCommands, filterCommands, type Command } from "../lib/canvas/commands";
 
-  let { editor, onClose }: { editor: Editor; onClose: () => void } = $props();
+  let {
+    editor,
+    onClose,
+    onCheckUpdates,
+  }: { editor: Editor; onClose: () => void; onCheckUpdates?: () => void } = $props();
 
-  const all = untrack(() => buildCommands(editor));
+  const all = untrack(() => {
+    const list = buildCommands(editor);
+    if (onCheckUpdates)
+      list.push({
+        id: "check-updates",
+        label: "Check for updates",
+        group: "Board",
+        keys: "",
+        ours: true,
+        enabled: () => true,
+        run: () => onCheckUpdates?.(),
+      });
+    return list;
+  });
   let q = $state("");
   let hi = $state(0);
   let input: HTMLInputElement | undefined = $state();

@@ -72,7 +72,8 @@ jobs:
           cache-on-failure: true
       - run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
       - run: pnpm install --frozen-lockfile
-      - run: pnpm tauri build --bundles app --target universal-apple-darwin
+      # --no-sign: updater signatures are only made by release.yml (which holds the signing key).
+      - run: pnpm tauri build --bundles app --target universal-apple-darwin --no-sign
       - name: Package the .app
         run: |
           cd "src-tauri/target/universal-apple-darwin/release/bundle/macos"

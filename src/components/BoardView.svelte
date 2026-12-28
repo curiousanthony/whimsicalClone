@@ -27,6 +27,7 @@
     onInfo,
     onSaveAs,
     onExport,
+    onCheckUpdates,
   }: {
     editor: Editor;
     title: string;
@@ -39,6 +40,7 @@
     onInfo?: () => void;
     onSaveAs?: () => void;
     onExport?: () => void;
+    onCheckUpdates?: () => void;
   } = $props();
 
   let version = $state(0);
@@ -110,7 +112,7 @@
       onNotice={say}
     />
   {/if}
-  {#if overlay === "commands"}<CommandMenu {editor} onClose={() => (overlay = null)} />{/if}
+  {#if overlay === "commands"}<CommandMenu {editor} {onCheckUpdates} onClose={() => (overlay = null)} />{/if}
   {#if overlay === "shortcuts"}<ShortcutSheet {editor} onClose={() => (overlay = null)} />{/if}
   {#if overlay === "link"}<LinkPopover {editor} onClose={() => (overlay = null)} />{/if}
 </main>
