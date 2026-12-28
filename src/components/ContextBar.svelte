@@ -26,11 +26,33 @@
     IconVariant,
     Routing,
     TextStyle,
+    WireButtonVariant,
     WireElement,
+    WireSize,
+    WireState,
     ShapeKind,
   } from "../lib/canvas/types";
   import { SHAPE_KINDS } from "../lib/canvas/types";
-  import { DEVICE_LABELS, wireHasLabel } from "../lib/canvas/wireframe";
+  import { ICON_PATHS } from "../lib/canvas/icon-data";
+  import {
+    DEVICE_LABELS,
+    WIRE_BUTTON_ICONS,
+    WIRE_INPUT_ICONS,
+    activeTabOf,
+    addTabPatch,
+    avatarShapeOf,
+    avatarSizePatch,
+    buttonSizePatch,
+    buttonVariant,
+    isWireDisabled,
+    removeTabPatch,
+    tabNamesOf,
+    tableColsPatch,
+    tableRowsPatch,
+    wireHasLabel,
+    wireSizeOf,
+    wireStateOf,
+  } from "../lib/canvas/wireframe";
 
   let { editor, version }: { editor: Editor; version: number } = $props();
 
@@ -38,6 +60,43 @@
   let shapeOpen = $state(false);
   let moreOpen = $state(false);
   let arrowMenu = $state<"start" | "end" | null>(null);
+  let wireIconOpen = $state(false);
+  let wireStateOpen = $state(false);
+  const WIRE_STATES: [WireState, string][] = [
+    ["normal", "Normal"],
+    ["focused", "Focused"],
+    ["error", "Error"],
+    ["disabled", "Disabled"],
+  ];
+  const WIRE_SIZES_LIST: [WireSize, string, string][] = [
+    ["s", "S", "Small"],
+    ["m", "M", "Medium"],
+    ["l", "L", "Large"],
+  ];
+  function closeWirePopovers() {
+    paletteOpen = false;
+    moreOpen = false;
+    wireIconOpen = false;
+    wireStateOpen = false;
+  }
+  function setWireState(st: WireState) {
+    editor.updateSelected("Component state", () => ({
+      state: st,
+      disabled: st === "disabled",
+    }));
+    wireStateOpen = false;
+  }
+  function toggleWireDisabled(w: WireElement) {
+    const next = !isWireDisabled(w);
+    editor.updateSelected("Disabled", () => ({
+      disabled: next,
+      state: next ? "disabled" : "normal",
+    }));
+  }
+  function stepWireValue(w: WireElement, delta: number) {
+    const next = Math.round(Math.max(0, Math.min(1, w.value + delta)) * 10) / 10;
+    editor.updateSelected("Value", () => ({ value: next }));
+  }
   let sub = $state<"copyas" | "arrange" | "align" | null>(null);
   const ARROWS: [Arrowhead, string][] = [
     ["none", "None"],
@@ -119,7 +178,7 @@
       : b.y - 70 >= 56
         ? b.y - 70
         : Math.min(b.y + b.h + 28, editor.viewport.h - 64);
-    const left = Math.max(80, Math.min(editor.viewport.w - 460, b.x + b.w / 2 - 200));
+    const left = Math.max(80, Math.min(editor.viewport.w - 560, b.x + b.w / 2 - 230));
     const types = new Set(sel.map((e) => e.type));
     const only = types.size === 1 ? first.type : null;
     const conn = only === "connector" ? (first as ConnectorElement) : null;
@@ -201,11 +260,16 @@
 
 <svelte:window
   onkeydown={(e) => {
-    if (e.key === "Escape" && (moreOpen || paletteOpen || shapeOpen || arrowMenu)) {
+    if (
+      e.key === "Escape" &&
+      (moreOpen || paletteOpen || shapeOpen || arrowMenu || wireIconOpen || wireStateOpen)
+    ) {
       moreOpen = false;
       paletteOpen = false;
       shapeOpen = false;
       arrowMenu = null;
+      wireIconOpen = false;
+      wireStateOpen = false;
       sub = null;
     }
   }}
@@ -425,7 +489,11 @@
           class="cbtn"
           aria-label="Colour"
           title="Colour"
-          onclick={() => ((paletteOpen = !paletteOpen), (moreOpen = false))}
+          onclick={() => {
+            const next = !paletteOpen;
+            closeWirePopovers();
+            paletteOpen = next;
+          }}
         >
           <span class="swatch" style:background={wireColour(wire)} style:border-color={wireColour(wire)}
           ></span>
@@ -464,31 +532,310 @@
           </div>
         {/if}
       </div>
+
       {#if wire.kind === "button"}
+        {@const bv = buttonVariant(wire)}
+        {@const bs = wireSizeOf(wire)}
+        <div class="seg group" role="radiogroup" aria-label="Button size">
+          {#each WIRE_SIZES_LIST as [sz, short, full] (sz)}
+            <button
+              class="cbtn sm txt"
+              class:active={bs === sz}
+              role="radio"
+              aria-checked={bs === sz}
+              aria-label={full}
+              title={full}
+              onclick={() => editor.updateSelected("Button size", () => buttonSizePatch(wire, sz))}
+            >
+              {short}
+            </button>
+          {/each}
+        </div>
         <div class="seg group" role="radiogroup" aria-label="Button style">
           <button
             class="cbtn sm"
-            class:active={wire.checked}
+            class:active={bv === "solid"}
             role="radio"
-            aria-checked={wire.checked}
+            aria-checked={bv === "solid"}
             aria-label="Solid"
             title="Solid"
-            onclick={() => editor.updateSelected("Button style", () => ({ checked: true }))}
+            onclick={() =>
+              editor.updateSelected("Button style", () => ({
+                variant: "solid" as WireButtonVariant,
+                checked: true,
+              }))}
           >
             <span class="kind fill"></span>
           </button>
           <button
             class="cbtn sm"
-            class:active={!wire.checked}
+            class:active={bv === "outline"}
             role="radio"
-            aria-checked={!wire.checked}
+            aria-checked={bv === "outline"}
             aria-label="Outline"
             title="Outline"
-            onclick={() => editor.updateSelected("Button style", () => ({ checked: false }))}
+            onclick={() =>
+              editor.updateSelected("Button style", () => ({
+                variant: "outline" as WireButtonVariant,
+                checked: false,
+              }))}
           >
             <span class="kind border"></span>
           </button>
+          <button
+            class="cbtn sm"
+            class:active={bv === "text"}
+            role="radio"
+            aria-checked={bv === "text"}
+            aria-label="Text"
+            title="Text"
+            onclick={() =>
+              editor.updateSelected("Button style", () => ({
+                variant: "text" as WireButtonVariant,
+                checked: false,
+              }))}
+          >
+            <svg viewBox="0 0 16 16" width="15" height="15">
+              <path d="M2 10 Q5 6 8 10 T14 10" />
+            </svg>
+          </button>
         </div>
+        <div class="pal-wrap">
+          <button
+            class="cbtn sm txt wide"
+            class:active={!!wire.icon}
+            aria-label="Button icon"
+            title="Icon"
+            onclick={() => {
+              const next = !wireIconOpen;
+              closeWirePopovers();
+              wireIconOpen = next;
+            }}
+          >
+            {wire.icon ? "Icon ✓" : "Icon"}
+          </button>
+          {#if wireIconOpen}
+            <div class="palette glass wire-icons" role="listbox" aria-label="Button icons">
+              <button
+                class="pcell shape"
+                class:on={!wire.icon}
+                title="No icon"
+                aria-label="No icon"
+                onclick={() => {
+                  editor.updateSelected("Button icon", () => ({ icon: undefined }));
+                  wireIconOpen = false;
+                }}
+              >
+                <X size={14} />
+              </button>
+              {#each WIRE_BUTTON_ICONS as name (name)}
+                <button
+                  class="pcell shape"
+                  class:on={wire.icon === name}
+                  title={name}
+                  aria-label="Icon {name}"
+                  onclick={() => {
+                    editor.updateSelected("Button icon", () => ({
+                      icon: name,
+                      w: Math.max(wire.w, 108),
+                    }));
+                    wireIconOpen = false;
+                  }}
+                >
+                  <svg viewBox="0 0 24 24" width="16" height="16">
+                    {#each ICON_PATHS[name] ?? [] as d (d)}
+                      <path {d} />
+                    {/each}
+                  </svg>
+                </button>
+              {/each}
+              {#if wire.icon}
+                <div class="icon-side-row">
+                  <span>Side</span>
+                  <button
+                    class="cbtn sm txt"
+                    class:active={(wire.iconSide ?? "left") === "left"}
+                    onclick={() => editor.updateSelected("Icon side", () => ({ iconSide: "left" }))}
+                  >
+                    Left
+                  </button>
+                  <button
+                    class="cbtn sm txt"
+                    class:active={wire.iconSide === "right"}
+                    onclick={() => editor.updateSelected("Icon side", () => ({ iconSide: "right" }))}
+                  >
+                    Right
+                  </button>
+                </div>
+              {/if}
+            </div>
+          {/if}
+        </div>
+        <button
+          class="cbtn sm txt wide"
+          class:active={isWireDisabled(wire)}
+          aria-pressed={isWireDisabled(wire)}
+          aria-label="Disabled"
+          title="Disabled state"
+          onclick={() => toggleWireDisabled(wire)}
+        >
+          Disabled
+        </button>
+      {:else if wire.kind === "tabs" || wire.kind === "tabs-mobile" || wire.kind === "tabs-vertical"}
+        {@const names = tabNamesOf(wire)}
+        {@const activeIdx = activeTabOf(wire)}
+        <div class="seg group" role="radiogroup" aria-label="Active tab">
+          {#each names as name, idx (idx)}
+            <button
+              class="cbtn sm txt"
+              class:active={activeIdx === idx}
+              role="radio"
+              aria-checked={activeIdx === idx}
+              aria-label="Active tab {idx + 1}"
+              title={name}
+              onclick={() => editor.updateSelected("Active tab", () => ({ activeTab: idx }))}
+            >
+              {idx + 1}
+            </button>
+          {/each}
+        </div>
+        <div class="seg group" aria-label="Tab count">
+          <button
+            class="cbtn sm txt"
+            disabled={names.length <= 2}
+            aria-label="Remove tab"
+            title="Remove tab"
+            onclick={() => editor.updateSelected("Remove tab", () => removeTabPatch(wire))}
+          >
+            −
+          </button>
+          <button
+            class="cbtn sm txt"
+            disabled={names.length >= 6}
+            aria-label="Add tab"
+            title="Add tab"
+            onclick={() => editor.updateSelected("Add tab", () => addTabPatch(wire))}
+          >
+            +
+          </button>
+        </div>
+        {#if wire.kind === "tabs-mobile"}
+          <button
+            class="cbtn sm txt wide"
+            class:active={wire.showIcons !== false}
+            aria-pressed={wire.showIcons !== false}
+            aria-label="Show icons"
+            title="Toggle tab icons"
+            onclick={() =>
+              editor.updateSelected("Tab icons", () => ({ showIcons: wire.showIcons === false }))}
+          >
+            Icons
+          </button>
+        {/if}
+      {:else if wire.kind === "input" || wire.kind === "textarea"}
+        {@const st = wireStateOf(wire)}
+        <div class="pal-wrap">
+          <button
+            class="cbtn sm txt wide"
+            class:active={st !== "normal"}
+            aria-label="Component state"
+            title="State"
+            onclick={() => {
+              const next = !wireStateOpen;
+              closeWirePopovers();
+              wireStateOpen = next;
+            }}
+          >
+            {WIRE_STATES.find(([k]) => k === st)?.[1] ?? "Normal"} ▾
+          </button>
+          {#if wireStateOpen}
+            <div class="more glass wire-state-menu" role="menu" aria-label="Component state">
+              {#each WIRE_STATES as [k, lbl] (k)}
+                <button
+                  role="menuitemradio"
+                  aria-checked={st === k}
+                  class:on={st === k}
+                  onclick={() => setWireState(k)}
+                >
+                  <span>{lbl}</span>
+                  {#if st === k}<span>✓</span>{/if}
+                </button>
+              {/each}
+            </div>
+          {/if}
+        </div>
+        {#if wire.kind === "input"}
+          <div class="pal-wrap">
+            <button
+              class="cbtn sm txt wide"
+              class:active={!!wire.icon}
+              aria-label="Input icon"
+              title="Leading icon"
+              onclick={() => {
+                const next = !wireIconOpen;
+                closeWirePopovers();
+                wireIconOpen = next;
+              }}
+            >
+              {wire.icon ? "Icon ✓" : "Icon"}
+            </button>
+            {#if wireIconOpen}
+              <div class="palette glass wire-icons" role="listbox" aria-label="Input icons">
+                <button
+                  class="pcell shape"
+                  class:on={!wire.icon}
+                  title="No icon"
+                  aria-label="No icon"
+                  onclick={() => {
+                    editor.updateSelected("Input icon", () => ({ icon: undefined }));
+                    wireIconOpen = false;
+                  }}
+                >
+                  <X size={14} />
+                </button>
+                {#each WIRE_INPUT_ICONS as name (name)}
+                  <button
+                    class="pcell shape"
+                    class:on={wire.icon === name}
+                    title={name}
+                    aria-label="Icon {name}"
+                    onclick={() => {
+                      editor.updateSelected("Input icon", () => ({ icon: name }));
+                      wireIconOpen = false;
+                    }}
+                  >
+                    <svg viewBox="0 0 24 24" width="16" height="16">
+                      {#each ICON_PATHS[name] ?? [] as d (d)}
+                        <path {d} />
+                      {/each}
+                    </svg>
+                  </button>
+                {/each}
+              </div>
+            {/if}
+          </div>
+        {/if}
+      {:else if wire.kind === "dropdown"}
+        <button
+          class="cbtn sm txt wide"
+          class:active={!!wire.open}
+          aria-pressed={!!wire.open}
+          aria-label="Open menu"
+          title="Preview open menu"
+          onclick={() => editor.updateSelected("Dropdown open", () => ({ open: !wire.open }))}
+        >
+          Open
+        </button>
+        <button
+          class="cbtn sm txt wide"
+          class:active={isWireDisabled(wire)}
+          aria-pressed={isWireDisabled(wire)}
+          aria-label="Disabled"
+          title="Disabled state"
+          onclick={() => toggleWireDisabled(wire)}
+        >
+          Disabled
+        </button>
       {:else if TOGGLES[wire.kind]}
         <button
           class="cbtn sm txt wide"
@@ -498,6 +845,176 @@
         >
           {TOGGLES[wire.kind]}
         </button>
+        <button
+          class="cbtn sm txt wide"
+          class:active={isWireDisabled(wire)}
+          aria-pressed={isWireDisabled(wire)}
+          aria-label="Disabled"
+          title="Disabled state"
+          onclick={() => toggleWireDisabled(wire)}
+        >
+          Disabled
+        </button>
+      {:else if wire.kind === "slider" || wire.kind === "progress"}
+        <div class="seg group" aria-label="Value">
+          <button
+            class="cbtn sm txt"
+            disabled={wire.value <= 0}
+            aria-label="Decrease value"
+            title="−10%"
+            onclick={() => stepWireValue(wire, -0.1)}
+          >
+            −
+          </button>
+          <span class="val-readout">{Math.round(wire.value * 100)}%</span>
+          <button
+            class="cbtn sm txt"
+            disabled={wire.value >= 1}
+            aria-label="Increase value"
+            title="+10%"
+            onclick={() => stepWireValue(wire, 0.1)}
+          >
+            +
+          </button>
+        </div>
+        {#if wire.kind === "slider"}
+          <button
+            class="cbtn sm txt wide"
+            class:active={isWireDisabled(wire)}
+            aria-pressed={isWireDisabled(wire)}
+            aria-label="Disabled"
+            title="Disabled state"
+            onclick={() => toggleWireDisabled(wire)}
+          >
+            Disabled
+          </button>
+        {:else}
+          <button
+            class="cbtn sm txt wide"
+            class:active={!!wire.showValue}
+            aria-pressed={!!wire.showValue}
+            aria-label="Show percentage"
+            title="Show percentage label"
+            onclick={() => editor.updateSelected("Progress label", () => ({ showValue: !wire.showValue }))}
+          >
+            %
+          </button>
+        {/if}
+      {:else if wire.kind === "avatar"}
+        {@const shape = avatarShapeOf(wire)}
+        {@const sz = wireSizeOf(wire)}
+        <div class="seg group" role="radiogroup" aria-label="Avatar shape">
+          <button
+            class="cbtn sm txt wide"
+            class:active={shape === "circle"}
+            role="radio"
+            aria-checked={shape === "circle"}
+            aria-label="Circle"
+            onclick={() => editor.updateSelected("Avatar shape", () => ({ avatarShape: "circle" }))}
+          >
+            Circle
+          </button>
+          <button
+            class="cbtn sm txt wide"
+            class:active={shape === "square"}
+            role="radio"
+            aria-checked={shape === "square"}
+            aria-label="Square"
+            onclick={() => editor.updateSelected("Avatar shape", () => ({ avatarShape: "square" }))}
+          >
+            Square
+          </button>
+        </div>
+        <div class="seg group" role="radiogroup" aria-label="Avatar size">
+          {#each WIRE_SIZES_LIST as [k, short, full] (k)}
+            <button
+              class="cbtn sm txt"
+              class:active={sz === k}
+              role="radio"
+              aria-checked={sz === k}
+              aria-label={full}
+              title={full}
+              onclick={() => editor.updateSelected("Avatar size", () => avatarSizePatch(k))}
+            >
+              {short}
+            </button>
+          {/each}
+        </div>
+      {:else if wire.kind === "link"}
+        <button
+          class="cbtn sm txt wide"
+          class:active={isWireDisabled(wire)}
+          aria-pressed={isWireDisabled(wire)}
+          aria-label="Disabled"
+          title="Disabled state"
+          onclick={() => toggleWireDisabled(wire)}
+        >
+          Disabled
+        </button>
+      {:else if wire.kind === "table"}
+        <div class="seg group" aria-label="Columns">
+          <span class="val-readout">Cols</span>
+          <button
+            class="cbtn sm txt"
+            aria-label="Remove column"
+            title="Remove column"
+            onclick={() => editor.updateSelected("Remove column", () => tableColsPatch(wire, -1))}
+          >
+            −
+          </button>
+          <button
+            class="cbtn sm txt"
+            aria-label="Add column"
+            title="Add column"
+            onclick={() => editor.updateSelected("Add column", () => tableColsPatch(wire, 1))}
+          >
+            +
+          </button>
+        </div>
+        <div class="seg group" aria-label="Rows">
+          <span class="val-readout">Rows</span>
+          <button
+            class="cbtn sm txt"
+            aria-label="Remove row"
+            title="Remove row"
+            onclick={() => editor.updateSelected("Remove row", () => tableRowsPatch(wire, -1))}
+          >
+            −
+          </button>
+          <button
+            class="cbtn sm txt"
+            aria-label="Add row"
+            title="Add row"
+            onclick={() => editor.updateSelected("Add row", () => tableRowsPatch(wire, 1))}
+          >
+            +
+          </button>
+        </div>
+      {:else if wire.kind === "line"}
+        <div class="seg group" role="radiogroup" aria-label="Line style">
+          <button
+            class="cbtn sm txt wide"
+            class:active={wire.style.strokeStyle !== "dashed"}
+            role="radio"
+            aria-checked={wire.style.strokeStyle !== "dashed"}
+            aria-label="Solid"
+            onclick={() =>
+              editor.updateSelected("Line style", (e) => ({ style: { ...e.style, strokeStyle: "solid" } }))}
+          >
+            Solid
+          </button>
+          <button
+            class="cbtn sm txt wide"
+            class:active={wire.style.strokeStyle === "dashed"}
+            role="radio"
+            aria-checked={wire.style.strokeStyle === "dashed"}
+            aria-label="Dashed"
+            onclick={() =>
+              editor.updateSelected("Line style", (e) => ({ style: { ...e.style, strokeStyle: "dashed" } }))}
+          >
+            Dashed
+          </button>
+        </div>
       {/if}
       <span class="csep"></span>
     {:else if info.icon}
@@ -1264,5 +1781,41 @@
     top: -6px;
     right: 100%;
     min-width: 200px;
+  }
+  .palette.wire-icons {
+    grid-template-columns: repeat(4, 30px);
+  }
+  .icon-side-row {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin-top: 4px;
+    padding-top: 6px;
+    border-top: 1px solid rgba(41, 56, 69, 0.12);
+    font-size: 11px;
+    font-weight: 600;
+  }
+  .icon-side-row span {
+    margin-right: auto;
+    opacity: 0.7;
+  }
+  .more.wire-state-menu {
+    left: 0;
+    right: auto;
+    min-width: 140px;
+  }
+  .val-readout {
+    display: inline-flex;
+    align-items: center;
+    padding: 0 5px;
+    font-size: 11px;
+    font-weight: 600;
+    opacity: 0.8;
+    user-select: none;
+  }
+  .cbtn:disabled {
+    opacity: 0.35;
+    pointer-events: none;
   }
 </style>

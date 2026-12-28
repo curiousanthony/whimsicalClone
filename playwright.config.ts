@@ -1,5 +1,8 @@
 import { defineConfig, devices } from "@playwright/test";
 
+const port = Number(process.env.PW_PORT ?? 4173);
+const baseURL = `http://localhost:${port}`;
+
 export default defineConfig({
   testDir: "e2e",
   fullyParallel: true,
@@ -7,7 +10,7 @@ export default defineConfig({
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? [["list"], ["html", { open: "never" }]] : "list",
   use: {
-    baseURL: "http://localhost:4173",
+    baseURL,
     viewport: { width: 1280, height: 800 },
     deviceScaleFactor: 1,
     trace: "retain-on-failure",
@@ -16,8 +19,8 @@ export default defineConfig({
     { name: "chromium", use: { ...devices["Desktop Chrome"], viewport: { width: 1280, height: 800 } } },
   ],
   webServer: {
-    command: "pnpm build && pnpm preview --port 4173 --strictPort",
-    url: "http://localhost:4173",
+    command: `pnpm build && pnpm preview --port ${port} --strictPort`,
+    url: baseURL,
     reuseExistingServer: !process.env.CI,
     timeout: 120_000,
   },

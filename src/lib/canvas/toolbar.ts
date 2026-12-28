@@ -137,6 +137,8 @@ export const PANELS: Record<string, PanelDef> = {
       { id: "dropdown", label: "Dropdown", tool: "wire:dropdown" },
       { id: "textarea", label: "Textarea", tool: "wire:textarea" },
       { id: "tabs", label: "Tabs", tool: "wire:tabs" },
+      { id: "tabs-mobile", label: "Tabs, mobile", tool: "wire:tabs-mobile" },
+      { id: "tabs-vertical", label: "Tabs, vertical", tool: "wire:tabs-vertical" },
       { id: "table", label: "Table", tool: "wire:table" },
       { id: "slider", label: "Slider", tool: "wire:slider" },
       { id: "progress", label: "Progress bar", tool: "wire:progress" },

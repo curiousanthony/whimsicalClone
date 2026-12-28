@@ -157,6 +157,8 @@ export const WIRE_KINDS = [
   "cross",
   "dropdown",
   "tabs",
+  "tabs-mobile",
+  "tabs-vertical",
   "textarea",
   "slider",
   "progress",
@@ -164,16 +166,47 @@ export const WIRE_KINDS = [
 ] as const;
 export type WireKind = (typeof WIRE_KINDS)[number];
 
+export type WireButtonVariant = "solid" | "outline" | "text";
+export type WireSize = "s" | "m" | "l";
+export type WireState = "normal" | "disabled" | "focused" | "error";
+export type WireAvatarShape = "circle" | "square";
+
 /** Wireframe component (button, input, checkbox…). Drawn in greyscale, low fidelity on purpose. */
 export interface WireElement extends ElementBase {
   type: "wire";
   kind: WireKind;
   text: string;
   font: TextStyle;
-  /** Checkbox, radio and switch state; primary (filled) button. */
+  /** Checkbox, radio and switch state; primary (filled) button (kept in sync with variant). */
   checked: boolean;
   /** Slider and progress position, 0..1. */
   value: number;
+  /** Disabled state for interactive wireframe components. */
+  disabled?: boolean;
+  /** Visual state (normal, focused, error, disabled) for inputs, textareas, dropdowns, buttons. */
+  state?: WireState;
+  /** Button style variant: solid, outline, or text (ghost/link). */
+  variant?: WireButtonVariant;
+  /** Component size preset (S / M / L) for buttons and avatars. */
+  size?: WireSize;
+  /** Optional Lucide icon name (e.g. button icon or text input leading icon). */
+  icon?: string;
+  /** Icon placement on a button ("left" | "right"). */
+  iconSide?: "left" | "right";
+  /** Active tab index (0-based) for tabs, tabs-mobile, and tabs-vertical. */
+  activeTab?: number;
+  /** Per-tab Lucide icon names for tabs-mobile. */
+  tabIcons?: string[];
+  /** Whether tabs-mobile displays icons above labels (default true). */
+  showIcons?: boolean;
+  /** Dropdown expanded menu preview. */
+  open?: boolean;
+  /** Comma-separated menu items for an expanded dropdown. */
+  options?: string;
+  /** Avatar shape ("circle" | "square"). */
+  avatarShape?: WireAvatarShape;
+  /** Whether progress bar displays its percentage value. */
+  showValue?: boolean;
 }
 
 /** Wireframe frames. "phone" and "desktop" are older boards' names (drawn as iPhone / Window). */
