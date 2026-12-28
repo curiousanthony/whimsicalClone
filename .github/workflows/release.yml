@@ -67,6 +67,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
 
       - name: Build universal app, dmg and signed updater bundle
+        id: build
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
@@ -87,7 +88,7 @@ jobs:
           dmg="$(ls "$bundle"/dmg/*.dmg | head -1)"
           cp "$dmg" "release-assets/Whimsy-$VERSION.dmg"
           (cd "$bundle/macos" && ditto -c -k --keepParent "Whimsy.app" "$GITHUB_WORKSPACE/release-assets/Whimsy-macOS.zip")
-          built="$(defaults read "$bundle/macos/Whimsy.app/Contents/Info" CFBundleShortVersionString)"
+          built="$(plutil -extract CFBundleShortVersionString raw -o - "$bundle/macos/Whimsy.app/Contents/Info.plist")"
           if [ "$built" != "$VERSION" ]; then
             echo "::error::Built app version is $built, expected $VERSION"
             exit 1
@@ -142,3 +143,15 @@ jobs:
               --target "$GITHUB_SHA" --title "Whimsy $VERSION" \
               --notes-file release-assets/notes.txt --latest
           fi
+
+      - name: Preserve built bundles if packaging or publishing fails
+        if: failure() && steps.build.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Whimsy-release-recovery
+          path: |
+            src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
+            src-tauri/target/universal-apple-darwin/release/bundle/macos/Whimsy.app.tar.gz
+            src-tauri/target/universal-apple-darwin/release/bundle/macos/Whimsy.app.tar.gz.sig
+          retention-days: 7
+          if-no-files-found: warn
