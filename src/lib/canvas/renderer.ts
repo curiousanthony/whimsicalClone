@@ -13,6 +13,10 @@ import {
   annotationArrowTip,
   drawFrame,
   drawWire,
+  isWireTabs,
+  MAX_WIRE_TABS,
+  tabItemsOf,
+  tabEndHandlePoint,
   lineEndpointsOf,
   progressHandlePos,
   tabRectAt,
@@ -97,6 +101,7 @@ export interface RenderState {
   /** Element showing its four connection dots. */
   dotsFor?: ElementId | null;
   hoverDot?: Side | null;
+  hoverTabEnd?: boolean;
   /** Sides of `dotsFor` that already carry a connector. */
   usedSides?: ReadonlySet<Side>;
 }
@@ -251,7 +256,15 @@ export function renderScene(ctx: CanvasRenderingContext2D, s: RenderState): Rend
       for (const el of sel) mindOrOutline(ctx, c, el, COLORS.accent, 2, true, hasKids(s, el.id));
     } else if (!onlyConnectors) {
       strokeScreenRect(ctx, b, COLORS.accent, 2);
-      if (s.showHandles !== false && !sel.some((e) => e.locked || e.type === "mindnode")) drawHandles(ctx, b);
+      const editingTabs =
+        sel.length === 1 &&
+        isWireTabs(sel[0]) &&
+        s.editingId === sel[0]!.id &&
+        !!s.editingPart &&
+        typeof s.editingPart === "object" &&
+        "tab" in s.editingPart;
+      if (s.showHandles !== false && !editingTabs && !sel.some((e) => e.locked || e.type === "mindnode"))
+        drawHandles(ctx, b, sel.length === 1 && isWireTabs(sel[0]) ? ["w", "e"] : CORNER_HANDLES);
       if (s.sizeLabel && !onlyConnectors) {
         const label = s.sizeLabel;
         ctx.font = "500 11px " + FONT_FAMILY;
@@ -374,15 +387,34 @@ export function renderScene(ctx: CanvasRenderingContext2D, s: RenderState): Rend
     ) {
       const tr = worldRectToScreen(c, tabRectAt(wel, s.editingPart.tab));
       strokeScreenRect(ctx, tr, COLORS.accent, 2);
-      const wb = worldRectToScreen(c, wel);
-      const px = wel.kind === "tabs-vertical" ? wb.x + wb.w / 2 : wb.x + wb.w + 4;
-      const py = wel.kind === "tabs-vertical" ? wb.y + wb.h + 4 : wb.y + wb.h / 2;
-      ctx.save();
-      ctx.beginPath();
-      ctx.arc(px, py, 5, 0, Math.PI * 2);
-      ctx.fillStyle = COLORS.accent;
-      ctx.fill();
-      ctx.restore();
+      if (tabItemsOf(wel).length < MAX_WIRE_TABS) {
+        const pt = tabEndHandlePoint(wel, worldRectToScreen(c, wel));
+        ctx.save();
+        ctx.fillStyle = COLORS.accent;
+        ctx.beginPath();
+        if (s.hoverTabEnd) {
+          // Hover expands into a 24px circle with a white +.
+          const cx = pt.x;
+          const cy = pt.y;
+          ctx.arc(cx, cy, 12, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = "#ffffff";
+          ctx.lineWidth = 1.6;
+          ctx.lineCap = "round";
+          ctx.beginPath();
+          ctx.moveTo(cx - 4, cy);
+          ctx.lineTo(cx + 4, cy);
+          ctx.moveTo(cx, cy - 4);
+          ctx.lineTo(cx, cy + 4);
+          ctx.stroke();
+        } else {
+          const a = wel.kind === "tabs-vertical" ? Math.PI / 2 : 0;
+          ctx.arc(pt.x, pt.y, 4.5, a - Math.PI / 2, a + Math.PI / 2);
+          ctx.closePath();
+          ctx.fill();
+        }
+        ctx.restore();
+      }
     }
   }
   // a selected section's title tab gets the blue selection outline too (Whimsical 10a-section-selected)
@@ -1115,10 +1147,10 @@ function outline(ctx: CanvasRenderingContext2D, c: Camera, el: BoardElement, col
 /** Corner handles only, as in Whimsical: the middle of each edge carries a quick-add trigger. */
 const CORNER_HANDLES: Handle[] = ["nw", "ne", "se", "sw"];
 
-function drawHandles(ctx: CanvasRenderingContext2D, b: Rect) {
+function drawHandles(ctx: CanvasRenderingContext2D, b: Rect, handles: Handle[] = CORNER_HANDLES) {
   const s = 8;
   ctx.lineWidth = 1;
-  for (const h of CORNER_HANDLES) {
+  for (const h of handles) {
     if (b.w < 24 && (h === "n" || h === "s")) continue;
     if (b.h < 24 && (h === "e" || h === "w")) continue;
     const p = handlePoint(b, h);
@@ -1177,6 +1209,7 @@ function drawDots(
   branched = false,
 ) {
   void used;
+  if (isWireTabs(el)) return;
   const pos = dotPositions(c, el);
   for (const s of SIDES) {
     const p = pos[s];

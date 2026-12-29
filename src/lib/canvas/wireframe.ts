@@ -411,6 +411,36 @@ export function tabRectAt(el: WireElement, idx: number): Rect {
   return { x: el.x + safeIdx * tabW, y: el.y, w: tabW, h: el.h };
 }
 
+/** Tabs, like Whimsical's, carry an add handle at the end while one tab is being edited. */
+export const MAX_WIRE_TABS = 8;
+
+export function isWireTabs(el: BoardElement | null | undefined): el is WireElement {
+  return (
+    !!el &&
+    el.type === "wire" &&
+    (el.kind === "tabs" || el.kind === "tabs-mobile" || el.kind === "tabs-vertical")
+  );
+}
+
+/** Centre of the end handle, attached to the selection outline (screen coordinates). */
+export function tabEndHandlePoint(el: WireElement, b: Rect): Point {
+  return el.kind === "tabs-vertical"
+    ? { x: Math.round(b.x) + Math.round(b.w) / 2 + 0.5, y: Math.round(b.y) + Math.round(b.h) + 0.5 }
+    : { x: Math.round(b.x) + Math.round(b.w) + 0.5, y: Math.round(b.y) + Math.round(b.h) / 2 + 0.5 };
+}
+
+/** Generous screen-space hit area, narrowed near the corner resize handles. */
+export function tabEndHandleHit(el: WireElement, b: Rect, p: Point): boolean {
+  const vertical = el.kind === "tabs-vertical";
+  const h = tabEndHandlePoint(el, b);
+  const along = Math.abs(vertical ? p.x - h.x : p.y - h.y);
+  const outward = vertical ? p.y - h.y : p.x - h.x;
+  if (outward < -12 || outward > 18) return false;
+  const length = vertical ? b.w : b.h;
+  const alongLimit = Math.min(12, Math.max(Math.min(length, 6), length / 2 - 4));
+  return along <= alongLimit;
+}
+
 /** Structured 2D table cells, seamlessly migrating legacy comma-separated header `text`. */
 export function tableRowsOf(el: WireElement): WireTableCell[][] {
   if (Array.isArray(el.tableRows) && el.tableRows.length > 0 && el.tableRows[0]!.length > 0) {
@@ -662,17 +692,11 @@ export function avatarSizePatch(size: WireSize): Partial<WireElement> {
 
 export function addTabPatch(el: WireElement, afterIdx?: number): Partial<WireElement> {
   const items = [...tabItemsOf(el)];
-  if (items.length >= 8) return {};
+  if (items.length >= MAX_WIRE_TABS) return {};
   const insertAt = afterIdx !== undefined ? Math.min(items.length, afterIdx + 1) : items.length;
   const nextItem: WireTabItem = {
-    label: "Tab",
+    label: "",
     state: "normal",
-    ...(el.kind === "tabs-mobile"
-      ? {
-          icon: DEFAULT_MOBILE_TAB_ICONS[items.length % DEFAULT_MOBILE_TAB_ICONS.length]!,
-          iconSide: "top" as const,
-        }
-      : {}),
   };
   items.splice(insertAt, 0, nextItem);
   const patch: Partial<WireElement> = {
@@ -1600,7 +1624,7 @@ export function drawWire(
             ctx.fillRect(x, ty + 3, 3, Math.max(4, rowH - 6));
           }
           if (idx === editTabIdx) return;
-          const txtCol = isDis ? WF.disabledText : isSel ? col : WF.muted;
+          const txtCol = !tab.label ? WF.disabledText : isDis ? WF.disabledText : isSel ? col : WF.muted;
           const font: TextStyle = { ...el.font, bold: isSel || el.font.bold, align: "left" };
           const hasIc = !!tab.icon && hasIcon(tab.icon);
           const icSize = Math.min(18, Math.round(el.font.size * 1.15));
@@ -1609,7 +1633,7 @@ export function drawWire(
             if (side === "right") {
               singleLineLabel(
                 ctx,
-                tab.label,
+                tab.label || "Tab",
                 { x: x + 12, y: ty, w: Math.max(8, w - 36 - icSize), h: rowH },
                 font,
                 txtCol,
@@ -1630,7 +1654,7 @@ export function drawWire(
               );
               singleLineLabel(
                 ctx,
-                tab.label,
+                tab.label || "Tab",
                 { x: x + 18 + icSize, y: ty, w: Math.max(8, w - 26 - icSize), h: rowH },
                 font,
                 txtCol,
@@ -1640,7 +1664,7 @@ export function drawWire(
           } else {
             singleLineLabel(
               ctx,
-              tab.label,
+              tab.label || "Tab",
               { x: x + 12, y: ty, w: Math.max(8, w - 20), h: rowH },
               font,
               txtCol,
@@ -1667,7 +1691,7 @@ export function drawWire(
             ctx.fillRect(tx + 6, y + h - 3, Math.max(8, tabW - 12), 3);
           }
           if (idx === editTabIdx) return;
-          const txtCol = isDis ? WF.disabledText : isSel ? col : WF.muted;
+          const txtCol = !tab.label ? WF.disabledText : isDis ? WF.disabledText : isSel ? col : WF.muted;
           const font: TextStyle = { ...el.font, bold: isSel || el.font.bold, align: "center" };
           const hasIc = !!tab.icon && hasIcon(tab.icon);
           const side: WireIconSide = tab.iconSide ?? (el.kind === "tabs-mobile" ? "top" : "left");
@@ -1682,7 +1706,7 @@ export function drawWire(
             );
             singleLineLabel(
               ctx,
-              tab.label,
+              tab.label || "Tab",
               {
                 x: tx + 4,
                 y: iy + icSize + 2,
@@ -1697,7 +1721,7 @@ export function drawWire(
             const gap = 5;
             const tw = Math.min(
               Math.max(8, tabW - icSize - gap - 12),
-              Math.ceil(textWidth(tab.label || "", font)),
+              Math.ceil(textWidth(tab.label || "Tab", font)),
             );
             const total = tw + icSize + gap;
             const startX = tx + (tabW - total) / 2;
@@ -1705,7 +1729,7 @@ export function drawWire(
             if (side === "right") {
               singleLineLabel(
                 ctx,
-                tab.label,
+                tab.label || "Tab",
                 { x: startX, y, w: tw, h },
                 { ...font, align: "left" },
                 txtCol,
@@ -1716,7 +1740,7 @@ export function drawWire(
               drawWireIcon(ctx, tab.icon!, { x: startX, y: iy, w: icSize, h: icSize }, txtCol);
               singleLineLabel(
                 ctx,
-                tab.label,
+                tab.label || "Tab",
                 { x: startX + icSize + gap, y, w: tw, h },
                 { ...font, align: "left" },
                 txtCol,
@@ -1726,7 +1750,7 @@ export function drawWire(
           } else {
             singleLineLabel(
               ctx,
-              tab.label,
+              tab.label || "Tab",
               { x: tx + 4, y, w: Math.max(8, tabW - 8), h },
               font,
               txtCol,
