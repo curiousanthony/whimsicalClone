@@ -1,8 +1,26 @@
 <script lang="ts">
   import BarIcon from "./contextbar/BarIcon.svelte";
+  import AlignIcon, { type AlignIconName } from "./contextbar/AlignIcon.svelte";
+  import {
+    selectionFilterCount,
+    selectionFilterSections,
+    type FilterEntry,
+  } from "../lib/canvas/selectionFilter";
   import { cssZoomRatio, toCssPx, uiZoomTick } from "../lib/uiZoom";
-  import { BringToFront, SendToBack, Group, Ungroup, Lock, LockOpen, Trash2, X } from "@lucide/svelte";
+  import {
+    BringToFront,
+    SendToBack,
+    Group,
+    Ungroup,
+    Lock,
+    LockOpen,
+    Trash2,
+    X,
+    Funnel,
+    ChevronDown,
+  } from "@lucide/svelte";
   import type { Editor } from "../lib/canvas/editor";
+  import { flatten } from "../lib/canvas/connectors";
   import { isMac } from "../lib/platform";
   import {
     PALETTE,
@@ -17,12 +35,14 @@
   import { reverseConnectors } from "../lib/canvas/menu";
   import {
     align,
+    arrangeUnitCount,
     copyStyle,
     distribute,
     hasCopiedStyle,
     pasteStyle,
     snapToGrid,
     wrapInSection,
+    type AlignKind,
   } from "../lib/canvas/arrange";
   import { deleteKeepingConnections, saveAsDefaultStyle, setBoardThumbnail } from "../lib/canvas/menu";
   import { copyPng, copyText } from "../lib/canvas/exportImage";
@@ -91,6 +111,7 @@
   let paletteOpen = $state(false);
   let shapeOpen = $state(false);
   let moreOpen = $state(false);
+  let filterOpen = $state(false);
   let arrowMenu = $state<"start" | "end" | null>(null);
   let hopMenuOpen = $state(false);
   let shapeIconOpen = $state(false);
@@ -310,11 +331,38 @@
       shapeIconOpen = false;
       connColorOpen = false;
       sub = null;
+      filterOpen = false;
       textMode = false;
       barTooltipState.hideAll();
     }
     lastSelectionKey = key;
   });
+
+  /** Objects align / distribute act on: groups count once, connectors not at all. */
+  const filterInfo = $derived.by(() => {
+    void version;
+    const sel = editor.scene.selected();
+    return { count: selectionFilterCount(sel), sections: selectionFilterSections(sel) };
+  });
+  function applyFilter(entry: FilterEntry) {
+    filterOpen = false;
+    editor.scene.setSelection(entry.ids);
+  }
+
+  const alignUnits = $derived.by(() => {
+    void version;
+    return arrangeUnitCount(editor);
+  });
+  const ALIGN_H: [AlignIconName, AlignKind, string, string][] = [
+    ["left", "left", "Align left", "A"],
+    ["center", "center", "Center horizontally", "H"],
+    ["right", "right", "Align right", "D"],
+  ];
+  const ALIGN_V: [AlignIconName, AlignKind, string, string][] = [
+    ["top", "top", "Align top", "W"],
+    ["middle", "middle", "Center vertically", "V"],
+    ["bottom", "bottom", "Align bottom", "S"],
+  ];
 
   const info = $derived.by(() => {
     void version;
@@ -338,7 +386,7 @@
     const scaled = zrV !== 1 && !!barEl;
     const barH = scaled ? barEl!.offsetHeight * zrV : 42;
     const gap = 28;
-    const top = mindOnly
+    let top = mindOnly
       ? map.y + map.h + gap <= editor.viewport.h - (scaled ? barH + 22 : 64)
         ? map.y + map.h + gap
         : Math.max(56, map.y - (scaled ? barH + 22 : 64))
@@ -348,11 +396,90 @@
     // The 460px-wide assumption holds at 100%; with CSS zoom (browser build) the bar is wider or
     // narrower in viewport pixels, so centre it on its measured width instead.
     const zr = (void $uiZoomTick, cssZoomRatio());
-    const barW = zr !== 1 && barEl ? barEl.offsetWidth * zr : 460;
-    const left =
-      zr !== 1 && barEl
-        ? Math.max(80, Math.min(editor.viewport.w - barW - 60, b.x + b.w / 2 - barW / 2))
-        : Math.max(80, Math.min(editor.viewport.w - 560, b.x + b.w / 2 - 230));
+    // Centre on the measured width: multi-selection bars with align buttons are much wider than 460 px.
+    const measuredW = barEl ? barEl.offsetWidth : 0;
+    const barW = measuredW ? measuredW * zr : 460;
+    let left = measuredW
+      ? Math.max(80, Math.min(editor.viewport.w - barW - 60, b.x + b.w / 2 - barW / 2))
+      : Math.max(80, Math.min(editor.viewport.w - 560, b.x + b.w / 2 - 230));
+    // Keep an upward connection and its arrowhead visible: move the bar when it would hide
+    // the preview or the existing connector above the selected element.
+    if (!mindOnly && sel.length === 1 && first.type !== "connector" && top < b.y) {
+      const activeConnection = editor.activeQuickConnection();
+      const connections: ConnectorElement[] =
+        activeConnection && activeConnection.start.id === first.id ? [activeConnection] : [];
+      for (const id of editor.scene.connectorsOf(first.id)) {
+        const con = editor.scene.get(id);
+        if (con?.type === "connector" && con.start.id !== con.end.id) connections.push(con);
+      }
+      const cam = editor.camera;
+      const height = (barEl?.offsetHeight || 42) * zrV;
+      const covered = (l: number, t: number, con: ConnectorElement) => {
+        const minX = l - 4,
+          maxX = l + barW + 4,
+          minY = t - 4,
+          maxY = t + height + 4;
+        const pts = flatten(con).map((p) => ({ x: p.x * cam.zoom + cam.ox, y: p.y * cam.zoom + cam.oy }));
+        for (let k = 1; k < pts.length; k++) {
+          const p = pts[k - 1]!,
+            q = pts[k]!;
+          if (Math.max(p.x, q.x) < minX || Math.min(p.x, q.x) > maxX) continue;
+          if (Math.max(p.y, q.y) < minY || Math.min(p.y, q.y) > maxY) continue;
+          // Quick-add connectors are elbow routes made of horizontal and vertical segments.
+          // For other routes, require the diagonal to cross the bar as well.
+          if (p.x === q.x || p.y === q.y) return true;
+          const slope = (q.y - p.y) / (q.x - p.x);
+          const x1 = Math.max(minX, Math.min(p.x, q.x));
+          const x2 = Math.min(maxX, Math.max(p.x, q.x));
+          const y1 = p.y + slope * (x1 - p.x);
+          const y2 = p.y + slope * (x2 - p.x);
+          if (Math.max(y1, y2) >= minY && Math.min(y1, y2) <= maxY) return true;
+        }
+        return false;
+      };
+      const upward = connections.filter(
+        (con) => con.start.id === first.id && con.start.side === "top" && con.end.id !== null,
+      );
+      if (upward.some((con) => covered(left, top, con))) {
+        const candidates = [{ left, top: b.y + b.h + gap }];
+        for (const con of upward) {
+          const target = con.end.id ? editor.scene.get(con.end.id) : undefined;
+          if (target)
+            candidates.push({
+              left,
+              top: target.y * cam.zoom + cam.oy - height - gap,
+            });
+        }
+        const middle = b.y + b.h / 2 - height / 2;
+        candidates.push({ left: b.x + b.w + gap, top: middle }, { left: b.x - barW - gap, top: middle });
+        // Side positions must leave room for the whole bar on screen.
+        const visible = candidates.filter(
+          (p) =>
+            p.top >= 56 &&
+            p.top + height <= editor.viewport.h - 22 &&
+            p.left >= 60 &&
+            p.left + barW <= editor.viewport.w - 12,
+        );
+        const score = (p: { left: number; top: number }) =>
+          connections.reduce(
+            (n, con) => n + (covered(p.left, p.top, con) ? (con === activeConnection ? 10 : 1) : 0),
+            0,
+          );
+        let best: { left: number; top: number } | undefined;
+        let bestScore = Infinity;
+        for (const p of visible) {
+          const n = score(p);
+          if (n < bestScore) {
+            best = p;
+            bestScore = n;
+          }
+        }
+        if (best) {
+          top = best.top;
+          left = best.left;
+        }
+      }
+    }
     const types = new Set(sel.map((e) => e.type));
     const only = types.size === 1 ? first.type : null;
     const conn = only === "connector" ? (first as ConnectorElement) : null;
@@ -622,8 +749,142 @@
       if ((e.target as HTMLElement).tagName !== "INPUT") e.preventDefault();
     }}
   >
+    {#snippet filterControl()}
+      {#if info.count > 1}
+        <div class="pal-wrap filter-wrap">
+          <button
+            class="cbtn filter-btn"
+            class:open={filterOpen}
+            aria-label="Filter selection"
+            aria-expanded={filterOpen}
+            use:barTip={"Filter selection"}
+            onclick={() => {
+              filterOpen = !filterOpen;
+              moreOpen = false;
+              closeWirePopovers();
+              paletteOpen = false;
+            }}
+          >
+            <Funnel size={16} strokeWidth={1.8} />
+            <span class="filter-count">{filterInfo.count}</span>
+            <ChevronDown size={10} strokeWidth={2.2} class="filter-caret" />
+          </button>
+          {#if filterOpen}
+            <div class="more filter-menu" role="menu" aria-label="Filter selection" use:keepOnScreen>
+              {#each filterInfo.sections as section (section.title)}
+                <div class="filter-title">{section.title}</div>
+                {#each section.entries as entry (entry.id)}
+                  <button role="menuitem" onclick={() => applyFilter(entry)}>
+                    <span class="filter-row">
+                      {#if entry.swatch}
+                        <span class="filter-dot" style:background={entry.swatch}></span>
+                      {:else if entry.icon === "connector"}
+                        <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" class="filter-ico">
+                          <path d="M2 12c4 0 3-8 7-8h4" /><path d="m11 2 2.5 2L11 6" />
+                        </svg>
+                      {:else if entry.icon === "group"}
+                        <Group size={14} strokeWidth={1.7} />
+                      {:else}
+                        <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" class="filter-ico">
+                          <rect x="2" y="3.5" width="12" height="9" rx="1.5" />
+                        </svg>
+                      {/if}
+                      <span>{entry.label}</span>
+                    </span>
+                    <span class="filter-badge">{entry.count}</span>
+                  </button>
+                {/each}
+              {/each}
+            </div>
+          {/if}
+        </div>
+      {/if}
+    {/snippet}
+    {#snippet arrangeControls()}
+      {#if info.grouped && info.count > 1 && alignUnits < 2}
+        <!-- A selected group is one object: Whimsical shows Ungroup instead of the align buttons -->
+        <span class="csep"></span>
+        <button
+          class="cbtn"
+          aria-label="Ungroup"
+          use:barTip={{ label: "Ungroup", keys: [MOD_KEY, "⇧G"] }}
+          onclick={() => editor.ungroup()}
+        >
+          <Ungroup size={18} strokeWidth={1.67} />
+        </button>
+      {/if}
+      {#if alignUnits >= 2 && !(info.wire && (textMode || info.editingWire)) && !((info.shapes || info.conn) && (textMode || info.editingShape || info.editingConn))}
+        <!-- Whimsical multi-selection bar: Group | align horizontal | align vertical | distribute -->
+        <span class="csep"></span>
+        {#if info.grouped}
+          <button
+            class="cbtn"
+            aria-label="Ungroup"
+            use:barTip={{ label: "Ungroup", keys: [MOD_KEY, "⇧G"] }}
+            onclick={() => editor.ungroup()}
+          >
+            <Ungroup size={18} strokeWidth={1.67} />
+          </button>
+        {:else}
+          <button
+            class="cbtn"
+            aria-label="Group"
+            use:barTip={{ label: "Group", keys: [MOD_KEY, "G"] }}
+            onclick={() => editor.group()}
+          >
+            <Group size={18} strokeWidth={1.67} />
+          </button>
+        {/if}
+
+        <div class="seg group align-seg" role="group" aria-label="Align horizontally">
+          {#each ALIGN_H as [icon, kind, label, key] (kind)}
+            <button
+              class="cbtn sm"
+              aria-label={label}
+              use:barTip={{ label, keys: [ALT_KEY, key] }}
+              onclick={() => align(editor, kind)}
+            >
+              <AlignIcon name={icon} />
+            </button>
+          {/each}
+        </div>
+        <div class="seg group align-seg" role="group" aria-label="Align vertically">
+          {#each ALIGN_V as [icon, kind, label, key] (kind)}
+            <button
+              class="cbtn sm"
+              aria-label={label}
+              use:barTip={{ label, keys: [ALT_KEY, key] }}
+              onclick={() => align(editor, kind)}
+            >
+              <AlignIcon name={icon} />
+            </button>
+          {/each}
+        </div>
+        {#if alignUnits >= 3}
+          <div class="seg group align-seg" role="group" aria-label="Distribute">
+            <button
+              class="cbtn sm"
+              aria-label="Distribute horizontally"
+              use:barTip={"Distribute horizontally"}
+              onclick={() => distribute(editor, "h")}
+            >
+              <AlignIcon name="dist-h" />
+            </button>
+            <button
+              class="cbtn sm"
+              aria-label="Distribute vertically"
+              use:barTip={"Distribute vertically"}
+              onclick={() => distribute(editor, "v")}
+            >
+              <AlignIcon name="dist-v" />
+            </button>
+          </div>
+        {/if}
+      {/if}
+    {/snippet}
     {#if info.shapes && info.shapeEl}
       {@const sh = info.shapeEl}
+      {#if !(info.editingShape || textMode)}{@render filterControl()}{/if}
       {#if info.editingShape || textMode}
         <button
           class="cbtn"
@@ -2547,6 +2808,7 @@
       </button>
       <span class="csep"></span>
     {:else if info.conn}
+      {#if !(info.editingConn || textMode)}{@render filterControl()}{/if}
       {@const conn = info.conn}
       {@const connStyle =
         conn.style.strokeWidth >= 14 ? "fill" : conn.style.strokeStyle === "dashed" ? "dash" : "outline"}
@@ -2959,7 +3221,7 @@
         </button>
       {/if}
     {/if}
-    {#if info.size !== null && !info.shapes && !info.wire && !info.multiWire}
+    {#if info.size !== null && !info.shapes && !info.wire && !info.multiWire && info.count < 2}
       <div class="seg" role="radiogroup" aria-label="Text size">
         {#each TEXT_SIZES as t (t.label)}
           <button
@@ -2977,7 +3239,8 @@
       </div>
       <span class="csep"></span>
     {/if}
-    {#if !(info.wire && (textMode || info.editingWire || (info.wire.kind === "table" && info.tableTarget))) && !((info.shapes || info.conn) && (textMode || info.editingShape || info.editingConn))}
+    {#if info.shapes || info.conn || info.wire}{@render arrangeControls()}{/if}
+    {#if info.count < 2 && !(info.wire && (textMode || info.editingWire || (info.wire.kind === "table" && info.tableTarget))) && !((info.shapes || info.conn) && (textMode || info.editingShape || info.editingConn))}
       <span class="csep"></span>
       <button
         class="cbtn"
@@ -2990,7 +3253,119 @@
     {/if}
     {#if (info.wire && (textMode || info.editingWire) && info.wire.kind !== "table") || ((info.shapes || info.conn) && (textMode || info.editingShape || info.editingConn))}
       <!-- Text editing toolbar has no trailing actions -->
-    {:else if info.shapes || info.conn || info.wire}
+    {:else if info.shapes || info.conn || info.wire || info.count > 1}
+      {#if !(info.shapes || info.conn || info.wire)}
+        {#if info.multiWire && info.multiButtons}
+          {@const lead = info.wires[0]!}
+          {@const leadSize = wireSizeOf(lead)}
+          <SizeStepper
+            value={leadSize}
+            options={BUTTON_SIZE_OPTIONS}
+            open={sizeMenuOpen}
+            ariaLabel="Button size"
+            onToggle={() => {
+              const next = !sizeMenuOpen;
+              closeWirePopovers();
+              sizeMenuOpen = next;
+            }}
+            onSelect={(id) => {
+              editor.updateSelected("Button size", (e) =>
+                e.type === "wire" && e.kind === "button" ? buttonSizePatch(e, id as WireSize) : {},
+              );
+              sizeMenuOpen = false;
+            }}
+          />
+          {@render filterControl()}
+          <div class="seg group" role="radiogroup" aria-label="Button style">
+            {#each [["solid", "Fill"], ["outline", "Outline"], ["text", "Link"]] as [v, name] (v)}
+              <button
+                class="cbtn sm txt"
+                class:active={info.wires.every((w) => buttonVariant(w) === v)}
+                role="radio"
+                aria-checked={info.wires.every((w) => buttonVariant(w) === v)}
+                aria-label={name}
+                title={name}
+                onclick={() =>
+                  editor.updateSelected("Button style", (e) =>
+                    e.type === "wire" && e.kind === "button" ? { variant: v as WireButtonVariant } : {},
+                  )}
+              >
+                {name}
+              </button>
+            {/each}
+          </div>
+          <div class="pal-wrap">
+            <button
+              class="cbtn has-corner"
+              class:open={paletteOpen}
+              aria-label="Colour"
+              use:barTip={"Colour"}
+              onclick={() => {
+                const next = !paletteOpen;
+                closeWirePopovers();
+                paletteOpen = next;
+              }}
+            >
+              <span class="swatch solid" style:background={wireColour(lead)}></span>
+              <span class="btn-corner" aria-hidden="true"></span>
+            </button>
+            {#if paletteOpen}
+              <ColorMenu
+                value={wireColour(lead)}
+                onSelect={(hex) => setWireColour(hex)}
+                onClose={() => (paletteOpen = false)}
+              />
+            {/if}
+          </div>
+          <StateDropdown
+            value={info.wires.every((w) => isWireDisabled(w)) ? "disabled" : "normal"}
+            options={BUTTON_STATE_OPTIONS}
+            open={wireStateOpen}
+            ariaLabel="State"
+            onToggle={() => {
+              const next = !wireStateOpen;
+              closeWirePopovers();
+              wireStateOpen = next;
+            }}
+            onSelect={(id) => {
+              const next = id === "disabled";
+              editor.updateSelected("State", (e) =>
+                e.type === "wire" ? { disabled: next, state: next ? "disabled" : "normal" } : {},
+              );
+              wireStateOpen = false;
+            }}
+          />
+        {:else if info.multiWire}
+          {@const lead = info.wires[0]!}
+          {@render filterControl()}
+          <div class="pal-wrap">
+            <button
+              class="cbtn has-corner"
+              class:open={paletteOpen}
+              aria-label="Colour"
+              use:barTip={"Colour"}
+              onclick={() => {
+                const next = !paletteOpen;
+                closeWirePopovers();
+                paletteOpen = next;
+              }}
+            >
+              <span class="swatch solid" style:background={wireColour(lead)}></span>
+              <span class="btn-corner" aria-hidden="true"></span>
+            </button>
+            {#if paletteOpen}
+              <ColorMenu
+                value={wireColour(lead)}
+                onSelect={(hex) => setWireColour(hex)}
+                onClose={() => (paletteOpen = false)}
+              />
+            {/if}
+          </div>
+        {:else}
+          {@render filterControl()}
+        {/if}
+        {@render arrangeControls()}
+      {/if}
       <span class="csep"></span>
       <div class="pal-wrap">
         <button
@@ -3059,6 +3434,11 @@
             <button role="menuitem" onclick={() => run(() => editor.cut())}>
               <span>Cut</span><kbd>⌘X</kbd>
             </button>
+            {#if info.count > 1}
+              <button role="menuitem" onclick={() => run(() => editor.duplicate())}>
+                <span>Duplicate</span><kbd>⌘D</kbd>
+              </button>
+            {/if}
             <button role="menuitem" onclick={() => run(() => editor.deleteSelection())}>
               <span>Delete</span><kbd>⌫</kbd>
             </button>
@@ -3107,75 +3487,63 @@
                 </div>
               {/if}
             </div>
-            <div class="subwrap">
-              <button
-                role="menuitem"
-                aria-expanded={sub === "align"}
-                onclick={() => (sub = sub === "align" ? null : "align")}
-              >
-                <span>Align</span><span class="arrow">›</span>
-              </button>
-              {#if sub === "align"}
-                <div class="more submenu" role="menu" aria-label="Align">
-                  <button
-                    role="menuitem"
-                    disabled={info.count < 2}
-                    onclick={() => run(() => align(editor, "left"))}
-                  >
-                    <span>Align left</span>
-                  </button>
-                  <button
-                    role="menuitem"
-                    disabled={info.count < 2}
-                    onclick={() => run(() => align(editor, "center"))}
-                  >
-                    <span>Center horizontally</span>
-                  </button>
-                  <button
-                    role="menuitem"
-                    disabled={info.count < 2}
-                    onclick={() => run(() => align(editor, "right"))}
-                  >
-                    <span>Align right</span>
-                  </button>
-                  <button
-                    role="menuitem"
-                    disabled={info.count < 2}
-                    onclick={() => run(() => align(editor, "top"))}
-                  >
-                    <span>Align top</span>
-                  </button>
-                  <button
-                    role="menuitem"
-                    disabled={info.count < 2}
-                    onclick={() => run(() => align(editor, "middle"))}
-                  >
-                    <span>Center vertically</span>
-                  </button>
-                  <button
-                    role="menuitem"
-                    disabled={info.count < 2}
-                    onclick={() => run(() => align(editor, "bottom"))}
-                  >
-                    <span>Align bottom</span>
-                  </button>
-                  <button
-                    role="menuitem"
-                    disabled={info.count < 3}
-                    onclick={() => run(() => distribute(editor, "h"))}
-                  >
-                    <span>Distribute horizontally</span>
-                  </button>
-                  <button
-                    role="menuitem"
-                    disabled={info.count < 3}
-                    onclick={() => run(() => distribute(editor, "v"))}
-                  >
-                    <span>Distribute vertically</span>
-                  </button>
-                </div>
-              {/if}
-            </div>
+            {#if info.count < 2}
+              <div class="subwrap">
+                <button
+                  role="menuitem"
+                  aria-expanded={sub === "align"}
+                  onclick={() => (sub = sub === "align" ? null : "align")}
+                >
+                  <span>Align</span><span class="arrow">›</span>
+                </button>
+                {#if sub === "align"}
+                  <div class="more submenu" role="menu" aria-label="Align">
+                    <button
+                      role="menuitem"
+                      disabled={info.count < 2}
+                      onclick={() => run(() => align(editor, "left"))}
+                    >
+                      <span>Align left</span>
+                    </button>
+                    <button
+                      role="menuitem"
+                      disabled={info.count < 2}
+                      onclick={() => run(() => align(editor, "center"))}
+                    >
+                      <span>Center horizontally</span>
+                    </button>
+                    <button
+                      role="menuitem"
+                      disabled={info.count < 2}
+                      onclick={() => run(() => align(editor, "right"))}
+                    >
+                      <span>Align right</span>
+                    </button>
+                    <button
+                      role="menuitem"
+                      disabled={info.count < 2}
+                      onclick={() => run(() => align(editor, "top"))}
+                    >
+                      <span>Align top</span>
+                    </button>
+                    <button
+                      role="menuitem"
+                      disabled={info.count < 2}
+                      onclick={() => run(() => align(editor, "middle"))}
+                    >
+                      <span>Center vertically</span>
+                    </button>
+                    <button
+                      role="menuitem"
+                      disabled={info.count < 2}
+                      onclick={() => run(() => align(editor, "bottom"))}
+                    >
+                      <span>Align bottom</span>
+                    </button>
+                  </div>
+                {/if}
+              </div>
+            {/if}
             <div class="msep" role="separator"></div>
             <button role="menuitem" onclick={() => run(() => editor.toggleLock())}>
               <span>{info.locked ? "Unlock" : "Lock"}</span><kbd>⌘⇧L</kbd>
@@ -3195,8 +3563,46 @@
         {/if}
       </div>
     {:else}
-      {#if info.multiWire}
+      {#if info.multiWire && info.multiButtons}
         {@const lead = info.wires[0]!}
+        <!-- Whimsical multi-button bar: size | Filter selection | Fill/Outline/Link | Color | State | Group | align… -->
+        {@const leadSize = wireSizeOf(lead)}
+        <SizeStepper
+          value={leadSize}
+          options={BUTTON_SIZE_OPTIONS}
+          open={sizeMenuOpen}
+          ariaLabel="Button size"
+          onToggle={() => {
+            const next = !sizeMenuOpen;
+            closeWirePopovers();
+            sizeMenuOpen = next;
+          }}
+          onSelect={(id) => {
+            editor.updateSelected("Button size", (e) =>
+              e.type === "wire" && e.kind === "button" ? buttonSizePatch(e, id as WireSize) : {},
+            );
+            sizeMenuOpen = false;
+          }}
+        />
+        {@render filterControl()}
+        <div class="seg group" role="radiogroup" aria-label="Button style">
+          {#each [["solid", "Fill"], ["outline", "Outline"], ["text", "Link"]] as [v, name] (v)}
+            <button
+              class="cbtn sm txt"
+              class:active={info.wires.every((w) => buttonVariant(w) === v)}
+              role="radio"
+              aria-checked={info.wires.every((w) => buttonVariant(w) === v)}
+              aria-label={name}
+              title={name}
+              onclick={() =>
+                editor.updateSelected("Button style", (e) =>
+                  e.type === "wire" && e.kind === "button" ? { variant: v as WireButtonVariant } : {},
+                )}
+            >
+              {name}
+            </button>
+          {/each}
+        </div>
         <div class="pal-wrap">
           <button
             class="cbtn has-corner"
@@ -3220,127 +3626,119 @@
             />
           {/if}
         </div>
-        {#if info.multiButtons}
-          {@const leadSize = wireSizeOf(lead)}
-          <SizeStepper
-            value={leadSize}
-            options={BUTTON_SIZE_OPTIONS}
-            open={sizeMenuOpen}
-            ariaLabel="Button size"
-            onToggle={() => {
-              const next = !sizeMenuOpen;
+        <StateDropdown
+          value={info.wires.every((w) => isWireDisabled(w)) ? "disabled" : "normal"}
+          options={BUTTON_STATE_OPTIONS}
+          open={wireStateOpen}
+          ariaLabel="State"
+          onToggle={() => {
+            const next = !wireStateOpen;
+            closeWirePopovers();
+            wireStateOpen = next;
+          }}
+          onSelect={(id) => {
+            const next = id === "disabled";
+            editor.updateSelected("State", (e) =>
+              e.type === "wire" ? { disabled: next, state: next ? "disabled" : "normal" } : {},
+            );
+            wireStateOpen = false;
+          }}
+        />
+      {:else if info.multiWire}
+        {@const lead = info.wires[0]!}
+        {@render filterControl()}
+        <div class="pal-wrap">
+          <button
+            class="cbtn has-corner"
+            class:open={paletteOpen}
+            aria-label="Colour"
+            use:barTip={"Colour"}
+            onclick={() => {
+              const next = !paletteOpen;
               closeWirePopovers();
-              sizeMenuOpen = next;
+              paletteOpen = next;
             }}
-            onSelect={(id) => {
-              editor.updateSelected("Button size", (e) =>
-                e.type === "wire" && e.kind === "button" ? buttonSizePatch(e, id as WireSize) : {},
-              );
-              sizeMenuOpen = false;
-            }}
-          />
-          <div class="seg group" role="radiogroup" aria-label="Button style">
-            {#each [["solid", "Fill"], ["outline", "Outline"], ["text", "Link"]] as [v, name] (v)}
-              <button
-                class="cbtn sm txt"
-                class:active={info.wires.every((w) => buttonVariant(w) === v)}
-                role="radio"
-                aria-checked={info.wires.every((w) => buttonVariant(w) === v)}
-                aria-label={name}
-                title={name}
-                onclick={() =>
-                  editor.updateSelected("Button style", (e) =>
-                    e.type === "wire" && e.kind === "button" ? { variant: v as WireButtonVariant } : {},
-                  )}
-              >
-                {name}
-              </button>
-            {/each}
-          </div>
-          <StateDropdown
-            value={info.wires.every((w) => isWireDisabled(w)) ? "disabled" : "normal"}
-            options={BUTTON_STATE_OPTIONS}
-            open={wireStateOpen}
-            ariaLabel="State"
-            onToggle={() => {
-              const next = !wireStateOpen;
-              closeWirePopovers();
-              wireStateOpen = next;
-            }}
-            onSelect={(id) => {
-              const next = id === "disabled";
-              editor.updateSelected("State", (e) =>
-                e.type === "wire" ? { disabled: next, state: next ? "disabled" : "normal" } : {},
-              );
-              wireStateOpen = false;
-            }}
-          />
+          >
+            <span class="swatch solid" style:background={wireColour(lead)}></span>
+            <span class="btn-corner" aria-hidden="true"></span>
+          </button>
+          {#if paletteOpen}
+            <ColorMenu
+              value={wireColour(lead)}
+              onSelect={(hex) => setWireColour(hex)}
+              onClose={() => (paletteOpen = false)}
+            />
+          {/if}
+        </div>
+      {/if}
+      {@render arrangeControls()}
+      {#if info.count < 2}
+        <button
+          class="cbtn"
+          aria-label="Bring to front"
+          use:barTip={{ label: "Bring to front", keys: ["]"] }}
+          onclick={() => editor.reorder("front")}
+        >
+          <BringToFront size={18} strokeWidth={1.67} />
+        </button>
+        <button
+          class="cbtn"
+          aria-label="Send to back"
+          use:barTip={{ label: "Send to back", keys: ["["] }}
+          onclick={() => editor.reorder("back")}
+        >
+          <SendToBack size={18} strokeWidth={1.67} />
+        </button>
+        {#if alignUnits >= 2}
+          <!-- Group / Ungroup already shown before the align buttons -->
+        {:else if info.grouped}
+          <button
+            class="cbtn"
+            aria-label="Ungroup"
+            use:barTip={{ label: "Ungroup", keys: [MOD_KEY, "⇧G"] }}
+            onclick={() => editor.ungroup()}
+          >
+            <Ungroup size={18} strokeWidth={1.67} />
+          </button>
+        {:else if info.count > 1}
+          <button
+            class="cbtn"
+            aria-label="Group"
+            use:barTip={{ label: "Group", keys: [MOD_KEY, "G"] }}
+            onclick={() => editor.group()}
+          >
+            <Group size={18} strokeWidth={1.67} />
+          </button>
         {/if}
+        <button
+          class="cbtn"
+          aria-label={info.locked ? "Unlock" : "Lock"}
+          use:barTip={{ label: info.locked ? "Unlock" : "Lock", keys: [MOD_KEY, "⇧L"] }}
+          onclick={() => editor.toggleLock()}
+        >
+          {#if info.locked}<Lock size={18} strokeWidth={1.67} />{:else}<LockOpen
+              size={18}
+              strokeWidth={1.67}
+            />{/if}
+        </button>
+        <button
+          class="cbtn"
+          aria-label="Delete"
+          use:barTip={{ label: "Delete", keys: ["⌫"] }}
+          onclick={() => editor.deleteSelection()}
+        >
+          <Trash2 size={18} strokeWidth={1.67} />
+        </button>
         <span class="csep"></span>
-      {/if}
-      <button
-        class="cbtn"
-        aria-label="Bring to front"
-        use:barTip={{ label: "Bring to front", keys: ["]"] }}
-        onclick={() => editor.reorder("front")}
-      >
-        <BringToFront size={18} strokeWidth={1.67} />
-      </button>
-      <button
-        class="cbtn"
-        aria-label="Send to back"
-        use:barTip={{ label: "Send to back", keys: ["["] }}
-        onclick={() => editor.reorder("back")}
-      >
-        <SendToBack size={18} strokeWidth={1.67} />
-      </button>
-      {#if info.grouped}
         <button
           class="cbtn"
-          aria-label="Ungroup"
-          use:barTip={{ label: "Ungroup", keys: [MOD_KEY, "⇧G"] }}
-          onclick={() => editor.ungroup()}
+          aria-label="Deselect"
+          use:barTip={{ label: "Deselect", keys: ["Esc"] }}
+          onclick={() => editor.scene.setSelection([])}
         >
-          <Ungroup size={18} strokeWidth={1.67} />
-        </button>
-      {:else if info.count > 1}
-        <button
-          class="cbtn"
-          aria-label="Group"
-          use:barTip={{ label: "Group", keys: [MOD_KEY, "G"] }}
-          onclick={() => editor.group()}
-        >
-          <Group size={18} strokeWidth={1.67} />
+          <X size={20} strokeWidth={1.5} />
         </button>
       {/if}
-      <button
-        class="cbtn"
-        aria-label={info.locked ? "Unlock" : "Lock"}
-        use:barTip={{ label: info.locked ? "Unlock" : "Lock", keys: [MOD_KEY, "⇧L"] }}
-        onclick={() => editor.toggleLock()}
-      >
-        {#if info.locked}<Lock size={18} strokeWidth={1.67} />{:else}<LockOpen
-            size={18}
-            strokeWidth={1.67}
-          />{/if}
-      </button>
-      <button
-        class="cbtn"
-        aria-label="Delete"
-        use:barTip={{ label: "Delete", keys: ["⌫"] }}
-        onclick={() => editor.deleteSelection()}
-      >
-        <Trash2 size={18} strokeWidth={1.67} />
-      </button>
-      <span class="csep"></span>
-      <button
-        class="cbtn"
-        aria-label="Deselect"
-        use:barTip={{ label: "Deselect", keys: ["Esc"] }}
-        onclick={() => editor.scene.setSelection([])}
-      >
-        <X size={20} strokeWidth={1.5} />
-      </button>
     {/if}
   </div>
 {/if}
@@ -3520,6 +3918,17 @@
   }
   .seg.group .cbtn {
     border-radius: 0;
+  }
+  /* Align / distribute segments sit closer together, as in Whimsical's multi-selection bar. */
+  .seg.group.align-seg {
+    margin: 0 2px;
+  }
+  .seg.group.align-seg + .seg.group.align-seg {
+    margin-left: 3px;
+  }
+  .cbtn :global(svg.align-icon) {
+    fill: currentColor;
+    stroke: none;
   }
   .palette.shapes {
     grid-template-columns: repeat(4, 34px);
@@ -3830,5 +4239,71 @@
     padding: 0;
     margin-left: -5px;
     margin-right: -5px;
+  }
+
+  .filter-btn {
+    width: auto;
+    padding: 0 5px 0 7px;
+    gap: 3px;
+    display: inline-flex;
+    align-items: center;
+  }
+  .filter-count {
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1;
+    min-width: 8px;
+    text-align: center;
+  }
+  .filter-btn :global(.filter-caret) {
+    opacity: 0.7;
+    margin-left: -1px;
+  }
+  .filter-wrap {
+    margin-right: 2px;
+  }
+  .filter-menu {
+    left: -6px;
+    right: auto;
+    min-width: 190px;
+  }
+  .filter-title {
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: rgba(255, 255, 255, 0.5);
+    padding: 7px 10px 3px;
+  }
+  .filter-row {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .filter-ico {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.4;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .filter-dot {
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    display: inline-block;
+  }
+  .filter-badge {
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    border-radius: 9px;
+    background: rgba(255, 255, 255, 0.12);
+    font-size: 11px;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: rgba(255, 255, 255, 0.85);
   }
 </style>
