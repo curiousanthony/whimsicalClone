@@ -36,7 +36,7 @@ test("⌘K opens the command menu; typing filters; Enter runs the command", asyn
   expect(a!.y).toBe(b!.y);
 });
 
-test("right-click a shape opens the context menu; Align ▸ Align left works", async ({ page }) => {
+test("right-click a shape opens the context menu; the selection bar Align left works", async ({ page }) => {
   await newBoard(page);
   await addShape(page, 400, 300);
   await addShape(page, 700, 420);
@@ -44,11 +44,10 @@ test("right-click a shape opens the context menu; Align ▸ Align left works", a
   await page.mouse.click(700, 420, { button: "right" });
   const menu = page.getByRole("menu").first();
   await expect(menu).toBeVisible();
-  await page
-    .getByRole("menuitem", { name: /^Align/ })
-    .first()
-    .hover();
-  await page.getByRole("menuitem", { name: /Align left/ }).click();
+  // Multi-selections align from the selection bar, as in Whimsical (no Align submenu here).
+  await expect(page.getByRole("menuitem", { name: /^Align/ })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await page.getByRole("toolbar", { name: "Selection" }).getByRole("button", { name: "Align left" }).click();
   const [a, b] = await shapes(page);
   expect(a!.x).toBe(b!.x);
   // empty canvas: board actions

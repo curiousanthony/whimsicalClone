@@ -6,10 +6,8 @@
     AlignCenterVertical,
     AlignEndHorizontal,
     AlignEndVertical,
-    AlignHorizontalDistributeCenter,
     AlignStartHorizontal,
     AlignStartVertical,
-    AlignVerticalDistributeCenter,
     ArrowDownToLine,
     ArrowLeftRight,
     ArrowUpToLine,
@@ -58,7 +56,6 @@
   import {
     align,
     copyStyle,
-    distribute,
     hasCopiedStyle,
     pasteStyle,
     snapToGrid,
@@ -322,10 +319,12 @@
         },
       ],
     },
-    {
+    // Whimsical: a single element shows Align › with its six items disabled; a multi-selection has
+    // no Align submenu (align and distribute are buttons in the selection bar).
+    !many && {
       label: "Align",
       icon: AlignStartVertical,
-      disabled: !many,
+      disabled: true,
       sub: [
         {
           label: "Align left",
@@ -334,7 +333,7 @@
           run: () => align(editor, "left"),
         },
         {
-          label: "Align centre",
+          label: "Center horizontally",
           icon: AlignCenterVertical,
           keys: keysOf("align-center"),
           run: () => align(editor, "center"),
@@ -352,7 +351,7 @@
           run: () => align(editor, "top"),
         },
         {
-          label: "Align middle",
+          label: "Center vertically",
           icon: AlignCenterHorizontal,
           keys: keysOf("align-middle"),
           run: () => align(editor, "middle"),
@@ -362,20 +361,6 @@
           icon: AlignEndHorizontal,
           keys: keysOf("align-bottom"),
           run: () => align(editor, "bottom"),
-        },
-        {
-          label: "Distribute horizontally",
-          icon: AlignHorizontalDistributeCenter,
-          keys: keysOf("dist-h"),
-          run: () => distribute(editor, "h"),
-          disabled: sel.length < 3,
-        },
-        {
-          label: "Distribute vertically",
-          icon: AlignVerticalDistributeCenter,
-          keys: keysOf("dist-v"),
-          run: () => distribute(editor, "v"),
-          disabled: sel.length < 3,
         },
       ],
     },

@@ -36,6 +36,7 @@ import {
   projectOntoPolyline,
 } from "./connectors";
 import { snapSpacing, snapToObjects, type Guide } from "./snapping";
+import { directionalRect, findQuickAddTarget, OPPOSITE_SIDE, quickAddConnector } from "./quickAdd";
 import {
   DEVICE_LABELS,
   DEVICE_SIZES,
@@ -70,6 +71,8 @@ import {
   MIND_PAD,
   mindIconSpace,
   mindToggle,
+  inMindToggle,
+  inMindTogglePath,
   nodeSize,
   subtree,
 } from "./mindmap";
@@ -244,6 +247,8 @@ type Interaction =
       from: { id: ElementId | null; side: Side | null; x: number; y: number };
       /** Started on a connection dot: a click without drag quick-adds a shape on that side. */
       dot: Side | null;
+      /** Existing element the quick-add handle pointed to when the gesture began. */
+      suggested?: ElementId | null;
     }
   | { kind: "endpoint"; tx: Transaction; id: ElementId; which: "start" | "end" }
   | {
@@ -407,6 +412,7 @@ export class Editor {
   /** Drawing-mode toolbar state (strokes arrive in Phase 7). */
   draw: DrawSettings = { tool: "marker", thick: false, colour: "#2f80ed", detectShapes: false };
   hoverId: ElementId | null = null;
+  private lastPressMindToggle = false;
   /** Element whose text is being edited in the overlay, and the open edit transaction. */
   editingId: ElementId | null = null;
   editPart: WireEditPart | null = null;
@@ -422,6 +428,8 @@ export class Editor {
   /** Element showing connection dots, and the dot under the pointer. */
   dotsFor: ElementId | null = null;
   hoverDot: Side | null = null;
+  /** After connecting to an existing element, keep the result visible until the pointer leaves. */
+  private dismissedQuickPreview: { id: ElementId; side: Side; revision: number } | null = null;
   /** Drop target while dragging a connector end. */
   targetId: ElementId | null = null;
   hoverHandle: Handle | null = null;
@@ -562,6 +570,13 @@ export class Editor {
     if (this.spaceHeld || this.tool === "hand") return "grab";
     if (this.zHeld) return "zoom-in";
     if (i.kind === "resize") return handleCursor(i.handle);
+    if (
+      i.kind === "idle" &&
+      this.tool === "select" &&
+      this.pointerScreen &&
+      this.mindToggleAt(this.toWorld(this.pointerScreen))
+    )
+      return "pointer";
     if (this.editingTabsEndAvailable() && this.hoverTabEnd) return "pointer";
     if (this.hoverHandle) return handleCursor(this.hoverHandle);
     if (
@@ -870,12 +885,36 @@ export class Editor {
    * Hovering a quick-add trigger (Whimsical): a gray preview arrow plus a ghost of the shape a click
    * would add, straight ahead or in the next free tree-branch slot.
    */
-  quickAddPreview(): { connector: ConnectorElement; ghost: BoardElement | null; branched: boolean } | null {
+  quickAddPreview(): {
+    connector: ConnectorElement;
+    ghost: BoardElement | null;
+    branched: boolean;
+    target?: BoardElement;
+  } | null {
     if (this.interaction.kind !== "idle" || !this.hoverDot || this.tool !== "select") return null;
     const host = this.triggerHost;
     const src = host ? this.scene.get(host) : undefined;
     if (!src || !isConnectable(src)) return null;
     const side = this.hoverDot;
+    const dismissed = this.dismissedQuickPreview;
+    if (
+      dismissed &&
+      dismissed.id === src.id &&
+      dismissed.side === side &&
+      dismissed.revision === this.scene.revision
+    )
+      return null;
+    const target = findQuickAddTarget(src, side, this.scene.ordered());
+    if (target) {
+      const base = withDefaultStyle(quickAddConnector(src, target, side));
+      const connector = {
+        ...base,
+        id: "__quick_preview",
+        style: { ...base.style, stroke: "#a9b6c2" },
+        ...connectorLayout(base, this.scene.data.elements),
+      } as ConnectorElement;
+      return { connector, ghost: null, branched: false, target };
+    }
     const plan = this.quickAddPlan(src, side);
     const copy = cloneElements([src], 0, 0)[0]!;
     const ghost = {
@@ -898,6 +937,18 @@ export class Editor {
       ...connectorLayout(base, els),
     } as ConnectorElement;
     return { connector, ghost, branched: plan.branched };
+  }
+
+  /** Connection previewed or dragged toward an existing element by a quick-add handle. */
+  activeQuickConnection(): ConnectorElement | null {
+    const i = this.interaction;
+    const c =
+      i.kind === "connect" && i.dot && i.id && i.suggested
+        ? this.scene.get(i.id)
+        : this.quickAddPreview()?.connector;
+    if (!c || c.type !== "connector") return null;
+    if (c.end.id === "__quick_ghost") return null;
+    return c;
   }
 
   /** Element whose quick-add triggers are drawn: the single selected shape, else the hovered one. */
@@ -1045,6 +1096,7 @@ export class Editor {
   // ---------------------------------------------------------------- pointer
   pointerDown(p: PointerInput) {
     if (this.interaction.kind !== "idle") return;
+    this.lastPressMindToggle = false;
     const screen = { x: p.x, y: p.y };
     const world = screenToWorld(this.camera, screen);
     if (p.button === 1 || this.spaceHeld || this.tool === "hand") {
@@ -1118,6 +1170,9 @@ export class Editor {
     // the circle after a mind map label: a count on a folded branch, a ring on an open one (hover)
     const toggle = this.mindToggleAt(world);
     if (toggle) {
+      this.lastPressMindToggle = true;
+      this.hoverId = toggle;
+      this.pointerScreen = screen;
       this.mindToggleCollapse(toggle);
       return this.notify();
     }
@@ -1232,6 +1287,7 @@ export class Editor {
         id: null,
         from: { id: el.id, side: dot, x: world.x, y: world.y },
         dot,
+        suggested: findQuickAddTarget(el, dot, this.scene.ordered())?.id ?? null,
       };
       return this.notify();
     }
@@ -1310,6 +1366,11 @@ export class Editor {
   doubleClick(p: PointerInput) {
     if (this.tool !== "select" || this.scene.inTransaction) return;
     const world = screenToWorld(this.camera, { x: p.x, y: p.y });
+    // Each press on a fold circle already toggles it; don't also create text or start editing.
+    if (this.lastPressMindToggle) {
+      this.lastPressMindToggle = false;
+      return;
+    }
     const hit = this.hitTest(world);
     if (hit && hit.type === "wire" && !hit.locked) {
       if (hit.showLabel) {
@@ -1371,10 +1432,28 @@ export class Editor {
         const dotsFor = handle || inkTool ? null : this.dotsTarget(screen, world);
         if (dotsFor !== this.dotsFor) this.dotsFor = dotsFor;
         const hoverDot = dotsFor ? this.dotAt(screen) : null;
+        // Fold circles take pointer presses before quick-add triggers and selection handles.
+        let onMindToggle: ElementId | null = null;
+        if (this.tool === "select" && !inkTool && (handle || hoverDot)) {
+          onMindToggle = this.mindToggleAt(world);
+          const previous = this.hoverId ? this.scene.get(this.hoverId) : undefined;
+          if (
+            !onMindToggle &&
+            isMind(previous) &&
+            !previous.hidden &&
+            inMindTogglePath(previous, world, this.camera.zoom) &&
+            childrenOf(this.scene.data.elements, this.scene.data.order, previous.id).length > 0
+          )
+            onMindToggle = previous.id;
+        }
+        if (
+          this.dismissedQuickPreview &&
+          (hoverDot !== this.dismissedQuickPreview.side || dotsFor !== this.dismissedQuickPreview.id)
+        )
+          this.dismissedQuickPreview = null;
         const hover =
-          this.tool === "select" && !inkTool && !handle && !hoverDot
-            ? (this.hitTest(world)?.id ?? this.mindToggleAt(world))
-            : null;
+          onMindToggle ??
+          (this.tool === "select" && !inkTool && !handle && !hoverDot ? this.hoverAt(world) : null);
         if (
           hover !== this.hoverId ||
           handle !== this.hoverHandle ||
@@ -1675,18 +1754,24 @@ export class Editor {
         if (!i.tx) {
           // click on a quick-add trigger: add a connected copy on that side and type into it
           if (i.dot && i.from.id) {
+            const before = this.scene.get(i.from.id);
+            const existing = before ? findQuickAddTarget(before, i.dot, this.scene.ordered()) : null;
             const added = this.quickAdd(i.from.id, i.dot);
-            if (added && hasText(added) && added.type !== "sticky") editAfter = added.id;
+            if (added && !existing && hasText(added) && added.type !== "sticky") editAfter = added.id;
           }
           break;
         }
         const world = screenToWorld(this.camera, { x: p.x, y: p.y });
         const c = this.scene.get(i.id!) as ConnectorElement | undefined;
-        const tooShort = c && Math.hypot(c.end.x - c.start.x, c.end.y - c.start.y) < 8;
+        // A drag that ends on the quick-add target makes the same connection as a click on the handle:
+        // nearby targets give a short arrow, which the loose-connector minimum length must not cancel,
+        // and the source stays selected.
+        const viaSuggested = !!i.dot && !!i.suggested && c?.end.id === i.suggested;
+        const tooShort = !viaSuggested && c && Math.hypot(c.end.x - c.start.x, c.end.y - c.start.y) < 8;
         if (tooShort) i.tx.cancel();
         else {
           void world;
-          i.tx.commit(i.id ? [i.id] : []);
+          i.tx.commit(viaSuggested && i.from.id ? [i.from.id] : i.id ? [i.id] : []);
           // dragged from a trigger onto empty canvas: the loose connector opens its label
           const c2 = i.id ? (this.scene.get(i.id) as ConnectorElement | undefined) : undefined;
           if (i.dot && c2 && !c2.end.id) editAfter = c2.id;
@@ -2088,6 +2173,23 @@ export class Editor {
     // skip the connector being drawn: its own end sits under the pointer
     const target = this.dropTarget(world, i.id);
     const valid = target && target.id !== i.from.id ? target : null;
+    const src = i.from.id ? this.scene.get(i.from.id) : undefined;
+    const suggested = i.suggested ? this.scene.get(i.suggested) : undefined;
+    if (src && suggested && i.dot) {
+      const p = directionalRect(src, { ...world, w: 0, h: 0 }, i.dot);
+      const t = directionalRect(src, suggested, i.dot);
+      const span = i.dot === "top" || i.dot === "bottom" ? src.w : src.h;
+      const inGap = p.x >= 0 && p.x <= t.x + 1 && p.y >= Math.min(0, t.y) && p.y <= Math.max(span, t.y + t.h);
+      // Dragging toward the previewed target keeps that preview until release.
+      // Dropping on another element still connects to the element the user chose.
+      if (valid?.id === suggested.id || (!valid && (!target || target.id === src.id) && inGap)) {
+        this.targetId = suggested.id;
+        i.tx.update(i.id!, {
+          end: { id: suggested.id, side: OPPOSITE_SIDE[i.dot], x: suggested.x, y: suggested.y },
+        });
+        return;
+      }
+    }
     this.targetId = valid?.id ?? null;
     i.tx.update(i.id!, {
       end: valid
@@ -2228,6 +2330,14 @@ export class Editor {
     const src = this.scene.get(id);
     if (!src || !isConnectable(src)) return null;
     const sticky = src.type === "sticky";
+    const target = findQuickAddTarget(src, side, this.scene.ordered());
+    if (target) {
+      const connector = withDefaultStyle(quickAddConnector(src, target, side));
+      // Keep the source selected and leave the existing target's text untouched.
+      this.scene.transact("Add connector", (tx) => tx.add(connector), [src.id]);
+      this.dismissedQuickPreview = { id: src.id, side, revision: this.scene.revision };
+      return target;
+    }
     const plan = this.quickAddPlan(src, side);
     const x = plan.x;
     const y = plan.y;
@@ -2264,20 +2374,73 @@ export class Editor {
   /**
    * Mind map node whose fold circle is under `world`: the count circle of a collapsed node, or the
    * ring an open node with children shows while hovered or selected (Whimsical, 06b reference).
+   * `reveal` also finds an open ring when the pointer moves straight to where it appears.
    */
-  mindToggleAt(world: Point): ElementId | null {
+  mindToggleAt(world: Point, reveal = false): ElementId | null {
     const d = this.scene.data;
-    const tol = 3 / this.camera.zoom;
-    for (let i = d.order.length - 1; i >= 0; i--) {
-      const el = d.elements[d.order[i]!]!;
-      if (el.type !== "mindnode" || el.hidden) continue;
+    const matches = (el: BoardElement | undefined): el is MindNodeElement => {
+      if (!isMind(el) || el.hidden) return false;
+      if (!inMindToggle(el, world, this.camera.zoom)) return false;
+      // The extra margin around a circle must not take clicks meant for a neighbouring label.
       const t = mindToggle(el);
-      if (Math.hypot(world.x - t.x, world.y - t.y) > t.r + tol) continue;
-      if (el.collapsed) return el.id;
-      const active = this.hoverId === el.id || this.scene.selection.has(el.id);
-      if (active && childrenOf(d.elements, d.order, el.id).length > 0) return el.id;
+      if (Math.hypot(world.x - t.x, world.y - t.y) > t.r) {
+        const label = this.mindLabelAt(world);
+        if (label && label !== el.id) return false;
+      }
+      if (el.collapsed) return true;
+      const active = reveal || this.hoverId === el.id || this.scene.selection.has(el.id);
+      return active && childrenOf(d.elements, d.order, el.id).length > 0;
+    };
+    // When zoomed out, neighbouring targets can touch: keep the one the user is already on.
+    const current = this.hoverId ? d.elements[this.hoverId] : undefined;
+    if (matches(current)) return current.id;
+    for (let i = d.order.length - 1; i >= 0; i--) {
+      const el = d.elements[d.order[i]!];
+      if (matches(el)) return el.id;
     }
     return null;
+  }
+
+  /** Mind map label whose actual bounds contain the pointer, ignoring the surrounding hit margin. */
+  private mindLabelAt(world: Point): ElementId | null {
+    const d = this.scene.data;
+    for (let i = d.order.length - 1; i >= 0; i--) {
+      const el = d.elements[d.order[i]!];
+      if (isMind(el) && !el.hidden && rectContainsPoint(el, world)) return el.id;
+    }
+    return null;
+  }
+
+  /** Hover follows a mind map node across the gap to its fold circle. */
+  private hoverAt(world: Point): ElementId | null {
+    let hit = this.hitTest(world);
+    // At low zoom, neighbouring labels' hit margins overlap; the label actually under the pointer wins.
+    if (isMind(hit) && !rectContainsPoint(hit, world)) {
+      const label = this.mindLabelAt(world);
+      if (label) hit = this.scene.get(label) ?? hit;
+    }
+    const under = hit;
+    const blocked = (id: ElementId): boolean =>
+      !!under && under.id !== id && (!isMind(under) || rectContainsPoint(under, world));
+    const activeToggle = this.mindToggleAt(world);
+    if (activeToggle && !blocked(activeToggle)) return activeToggle;
+
+    const previous = this.hoverId ? this.scene.get(this.hoverId) : undefined;
+    if (
+      isMind(previous) &&
+      !previous.hidden &&
+      !blocked(previous.id) &&
+      !rectContainsPoint(previous, world) &&
+      inMindTogglePath(previous, world, this.camera.zoom) &&
+      (previous.collapsed ||
+        childrenOf(this.scene.data.elements, this.scene.data.order, previous.id).length > 0)
+    ) {
+      return previous.id;
+    }
+
+    const direct = this.mindToggleAt(world, true);
+    if (direct && !blocked(direct)) return direct;
+    return hit?.id ?? activeToggle ?? null;
   }
 
   private selectedMind(): MindNodeElement | null {
