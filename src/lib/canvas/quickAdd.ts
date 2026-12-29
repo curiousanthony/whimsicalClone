@@ -1,5 +1,14 @@
+import { END_GAP, routeConnector } from "./connectors";
 import { isConnectable, makeConnector } from "./elements";
-import { isContainer, type BoardElement, type ConnectorElement, type Rect, type Side } from "./types";
+import {
+  isContainer,
+  type BoardElement,
+  type ConnectorElement,
+  type ElementId,
+  type Point,
+  type Rect,
+  type Side,
+} from "./types";
 
 /** Farthest edge-to-edge gap (board pixels) at which quick add connects to an existing element. */
 export const QUICK_ADD_CONNECT_DISTANCE = 480;
@@ -34,6 +43,8 @@ export function directionalRect(src: Rect, r: Rect, side: Side): Rect {
  *   target and other elements do not matter.
  * - A shape already connected from this source blocks a farther shape behind it, so the connector
  *   never runs through it; with nothing else available, quick add creates a branch as before.
+ * - A target closer than the two 3 px end gaps (6 px) is skipped: the arrow would be reversed,
+ *   zero-length or loop back on itself.
  * - The nearest element wins. Ties prefer the one crossing the handle's centre line, then the one
  *   whose centre is closest to it, then the topmost one.
  */
@@ -52,7 +63,7 @@ export function findQuickAddTarget(
   elements.forEach((el, order) => {
     if (el.id === src.id || !isConnectable(el) || isContainer(el) || el.type === "mindnode") return;
     const r = directionalRect(src, el, side);
-    if (r.x < 0 || r.x > QUICK_ADD_CONNECT_DISTANCE) return;
+    if (r.x <= 2 * END_GAP || r.x > QUICK_ADD_CONNECT_DISTANCE) return;
     if (Math.min(span, r.y + r.h) - Math.max(0, r.y) <= 0) return;
     candidates.push({
       el,
@@ -67,6 +78,8 @@ export function findQuickAddTarget(
       a.r.x - b.r.x || Number(b.centred) - Number(a.centred) || a.offset - b.offset || b.order - a.order,
   );
   const blockers = candidates.filter((c) => connected.has(c.el.id));
+  const byId: Record<ElementId, BoardElement> = {};
+  for (const el of elements) byId[el.id] = el;
   for (const c of candidates) {
     if (connected.has(c.el.id)) continue;
     const blocked = blockers.some((b) => {
@@ -75,9 +88,32 @@ export function findQuickAddTarget(
       const hi = Math.min(span, b.r.y + b.r.h, c.r.y + c.r.h);
       return hi - lo > 0;
     });
-    if (!blocked) return c.el;
+    if (blocked) continue;
+    // The routed arrow can also cross a connected shape whose band does not overlap the target's.
+    const route = routeConnector(quickAddConnector(src, c.el, side), byId);
+    if (blockers.some((b) => b.el.id !== c.el.id && routeCrosses(route, b.el))) continue;
+    return c.el;
   }
   return null;
+}
+
+/** Whether an orthogonal route passes through the interior of `r` (running along its edge does not count). */
+function routeCrosses(points: readonly Point[], r: Rect): boolean {
+  const eps = 0.5;
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1]!;
+    const b = points[i]!;
+    if (a.x === b.x) {
+      if (a.x <= r.x + eps || a.x >= r.x + r.w - eps) continue;
+      if (Math.min(Math.max(a.y, b.y), r.y + r.h - eps) - Math.max(Math.min(a.y, b.y), r.y + eps) > 0)
+        return true;
+    } else if (a.y === b.y) {
+      if (a.y <= r.y + eps || a.y >= r.y + r.h - eps) continue;
+      if (Math.min(Math.max(a.x, b.x), r.x + r.w - eps) - Math.max(Math.min(a.x, b.x), r.x + eps) > 0)
+        return true;
+    }
+  }
+  return false;
 }
 
 /** Normal elbow connector from the chosen handle to the facing side of an existing element. */

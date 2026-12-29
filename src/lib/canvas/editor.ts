@@ -1723,11 +1723,15 @@ export class Editor {
         }
         const world = screenToWorld(this.camera, { x: p.x, y: p.y });
         const c = this.scene.get(i.id!) as ConnectorElement | undefined;
-        const tooShort = c && Math.hypot(c.end.x - c.start.x, c.end.y - c.start.y) < 8;
+        // A drag that ends on the quick-add target makes the same connection as a click on the handle:
+        // nearby targets give a short arrow, which the loose-connector minimum length must not cancel,
+        // and the source stays selected.
+        const viaSuggested = !!i.dot && !!i.suggested && c?.end.id === i.suggested;
+        const tooShort = !viaSuggested && c && Math.hypot(c.end.x - c.start.x, c.end.y - c.start.y) < 8;
         if (tooShort) i.tx.cancel();
         else {
           void world;
-          i.tx.commit(i.id ? [i.id] : []);
+          i.tx.commit(viaSuggested && i.from.id ? [i.from.id] : i.id ? [i.id] : []);
           // dragged from a trigger onto empty canvas: the loose connector opens its label
           const c2 = i.id ? (this.scene.get(i.id) as ConnectorElement | undefined) : undefined;
           if (i.dot && c2 && !c2.end.id) editAfter = c2.id;

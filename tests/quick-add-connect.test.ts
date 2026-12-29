@@ -246,3 +246,74 @@ describe("quick add target selection", () => {
     expect(connectors(e)).toHaveLength(0);
   });
 });
+
+describe("quick add review fixes", () => {
+  function drag(e: Editor, from: { x: number; y: number }, to: { x: number; y: number }) {
+    e.pointerDown(P(from.x, from.y));
+    e.pointerMove(P(to.x, to.y));
+    e.pointerUp(P(to.x, to.y));
+  }
+
+  it("keeps the source selected when a drag ends on the suggested target, like a click", () => {
+    const { e, src } = fixture();
+    const t = beside(src, "top");
+    add(e, t);
+    const p = hover(e, src, "top");
+    drag(e, p, { x: p.x, y: p.y - 30 });
+    expect(connectors(e)).toHaveLength(1);
+    expect(connectors(e)[0]!.end.id).toBe(t.id);
+    expect([...e.scene.selection]).toEqual([src.id]);
+  });
+
+  it("still selects the connector when a drag drops on a different element", () => {
+    const { e, src } = fixture();
+    const t = beside(src, "top");
+    const other = makeShape("rect", { x: 1000, y: 420, w: 120, h: 80 });
+    add(e, t, other);
+    const p = hover(e, src, "top");
+    drag(e, p, { x: other.x + other.w / 2, y: other.y + other.h / 2 });
+    const c = connectors(e);
+    expect(c).toHaveLength(1);
+    expect(c[0]!.end.id).toBe(other.id);
+    expect([...e.scene.selection]).toEqual([c[0]!.id]);
+  });
+
+  it("connects a short drag onto a nearby suggested target", () => {
+    const { e, src } = fixture();
+    const t = makeShape("rect", { x: 804, y: 400, w: 192, h: 96 });
+    add(e, t);
+    const p = hover(e, src, "right");
+    drag(e, p, { x: p.x + 3, y: p.y });
+    expect(connectors(e)).toHaveLength(1);
+    expect(connectors(e)[0]!.end.id).toBe(t.id);
+    expect([...e.scene.selection]).toEqual([src.id]);
+  });
+
+  it("does not route through a connected shape whose band misses the target", () => {
+    const { e, src } = fixture();
+    const a = makeShape("rect", { x: 600, y: 280, w: 110, h: 110 });
+    const b = makeShape("rect", { x: 722, y: 260, w: 70, h: 60 });
+    add(e, a, b);
+    add(e, link(src, a));
+    expect(target(e, src, "top")).toBeNull();
+  });
+
+  it.each([0, 2, 6])("skips a target only %s px away, where the arrow would reverse or loop", (gap) => {
+    const { e, src } = fixture();
+    add(e, beside(src, "top", gap));
+    expect(target(e, src, "top")).toBeNull();
+    const { e: e2, src: s2 } = fixture();
+    add(e2, beside(s2, "bottom", gap, 80));
+    expect(target(e2, s2, "bottom")).toBeNull();
+  });
+
+  it("still connects a target 7 px away with a forward arrow", () => {
+    const { e, src } = fixture();
+    const t = beside(src, "top", 7);
+    add(e, t);
+    expect(target(e, src, "top")?.id).toBe(t.id);
+    hover(e, src, "top");
+    const pts = e.quickAddPreview()!.connector.points;
+    expect(pts[pts.length - 1]!.y).toBeLessThan(pts[0]!.y);
+  });
+});
