@@ -1,6 +1,7 @@
 <script lang="ts">
   import { X } from "@lucide/svelte";
   import type { PanelDef } from "../../lib/canvas/toolbar";
+  import ComponentIcon from "./ComponentIcon.svelte";
   import FrameIcon from "./FrameIcon.svelte";
   import Keys from "./Keys.svelte";
   import Tip from "./Tip.svelte";
@@ -93,7 +94,7 @@
     {#each items as it, i (it.id)}
       <li>
         <button
-          class:with-icon={panel.id === "devices"}
+          class:with-icon={panel.id === "devices" || panel.id === "components"}
           class:soon={!it.tool}
           class:hi={i === hi && !!q.trim()}
           class:armed={!!it.tool && it.tool === armed}
@@ -105,6 +106,8 @@
         >
           {#if panel.id === "devices"}
             <FrameIcon kind={it.id} />
+          {:else if panel.id === "components"}
+            <ComponentIcon kind={it.id} />
           {/if}
           <span class="label">
             {it.label}{#if it.phase}<em>Phase {it.phase}</em>{/if}

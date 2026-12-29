@@ -19,15 +19,30 @@ export const TEXT_SIZES_ALL = [
   { id: "xxl", label: "XXL", size: 48 },
 ] as const;
 
-export function fontCss(f: Pick<TextStyle, "size" | "bold">): string {
-  return `${f.bold ? 600 : 400} ${f.size}px ${FONT_FAMILY}`;
+export const LOREM_TEXT_SIZES = [
+  { id: "xs", label: "XS", size: 10 },
+  { id: "s", label: "S", size: 12 },
+  { id: "m", label: "M", size: 14 },
+  { id: "l", label: "L", size: 18 },
+  { id: "xl", label: "XL", size: 24 },
+  { id: "xxl", label: "XXL", size: 32 },
+  { id: "3xl", label: "3XL", size: 40 },
+  { id: "4xl", label: "4XL", size: 48 },
+  { id: "5xl", label: "5XL", size: 56 },
+  { id: "6xl", label: "6XL", size: 64 },
+  { id: "7xl", label: "7XL", size: 72 },
+  { id: "8xl", label: "8XL", size: 84 },
+] as const;
+
+export function fontCss(f: Pick<TextStyle, "size" | "bold" | "italic">): string {
+  return `${f.italic ? "italic " : ""}${f.bold ? 600 : 400} ${f.size}px ${FONT_FAMILY}`;
 }
 
 type Measure = (s: string) => number;
 let measureCtx: CanvasRenderingContext2D | null | undefined;
 
 /** Text width in world pixels; falls back to an estimate where there is no canvas (unit tests). */
-export function measurer(f: Pick<TextStyle, "size" | "bold">): Measure {
+export function measurer(f: Pick<TextStyle, "size" | "bold" | "italic">): Measure {
   if (measureCtx === undefined) {
     try {
       measureCtx = typeof document !== "undefined" ? document.createElement("canvas").getContext("2d") : null;
@@ -47,8 +62,12 @@ export function measurer(f: Pick<TextStyle, "size" | "bold">): Measure {
 const cache = new Map<string, string[]>();
 
 /** Word-wraps `text` to `maxWidth`; long words are broken by character. Cached. */
-export function wrapText(text: string, maxWidth: number, f: Pick<TextStyle, "size" | "bold">): string[] {
-  const key = `${f.size}|${f.bold ? 1 : 0}|${Math.round(maxWidth)}|${text}`;
+export function wrapText(
+  text: string,
+  maxWidth: number,
+  f: Pick<TextStyle, "size" | "bold" | "italic">,
+): string[] {
+  const key = `${f.size}|${f.bold ? 1 : 0}|${f.italic ? 1 : 0}|${Math.round(maxWidth)}|${text}`;
   const hit = cache.get(key);
   if (hit) return hit;
   const m = measurer(f);

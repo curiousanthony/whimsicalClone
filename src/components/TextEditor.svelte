@@ -107,7 +107,7 @@
     style:left="{layout.box.x}px"
     style:top="{layout.box.y}px"
     style:width="{Math.max(layout.box.w, 160)}px"
-    style:font="{layout.font.bold ? 600 : 400}
+    style:font="{layout.font.italic ? 'italic ' : ''}{layout.font.bold ? 600 : 400}
     {layout.font.size}px/{LINE_HEIGHT}
     {FONT_FAMILY}"
     onfocusout={onDdBlur}
@@ -198,7 +198,7 @@
       ),
       $uiZoomTick,
     )}px"
-    style:font="{layout.font.bold ? 600 : 400} {toCssPx(
+    style:font="{layout.font.italic ? 'italic ' : ''}{layout.font.bold ? 600 : 400} {toCssPx(
       layout.font.size,
       $uiZoomTick,
     )}px/{LINE_HEIGHT} {FONT_FAMILY}"

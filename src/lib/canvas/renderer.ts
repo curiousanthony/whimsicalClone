@@ -24,6 +24,9 @@ import {
   tableAddRowPos,
   tableCellRect,
   tableRowsOf,
+  starsHandlePos,
+  tooltipArrowHandlePos,
+  wireHasNoCornerHandles,
   wireVisualRect,
 } from "./wireframe";
 import type {
@@ -273,7 +276,13 @@ export function renderScene(ctx: CanvasRenderingContext2D, s: RenderState): Rend
         !!s.editingPart &&
         typeof s.editingPart === "object" &&
         "tab" in s.editingPart;
-      if (s.showHandles !== false && !editingTabs && !sel.some((e) => e.locked || e.type === "mindnode"))
+      const noCornerHandles = sel.length === 1 && sel[0]!.type === "wire" && wireHasNoCornerHandles(sel[0]!);
+      if (
+        s.showHandles !== false &&
+        !editingTabs &&
+        !noCornerHandles &&
+        !sel.some((e) => e.locked || e.type === "mindnode")
+      )
         drawHandles(ctx, b, sel.length === 1 && isWireTabs(sel[0]) ? ["w", "e"] : CORNER_HANDLES);
       if (s.sizeLabel && !onlyConnectors) {
         const label = s.sizeLabel;
@@ -296,8 +305,15 @@ export function renderScene(ctx: CanvasRenderingContext2D, s: RenderState): Rend
   }
   if (sel.length === 1 && sel[0]!.type === "wire" && !sel[0]!.locked) {
     const wel = sel[0]!;
-    if (wel.kind === "progress") {
-      const hp = worldToScreen(c, progressHandlePos(wel));
+    if (wel.kind === "progress" || wel.kind === "stars" || wel.kind === "tooltip") {
+      const hp = worldToScreen(
+        c,
+        wel.kind === "progress"
+          ? progressHandlePos(wel)
+          : wel.kind === "stars"
+            ? starsHandlePos(wel)
+            : tooltipArrowHandlePos(wel),
+      );
       ctx.save();
       ctx.beginPath();
       ctx.arc(hp.x, hp.y, 4.5, 0, Math.PI * 2);

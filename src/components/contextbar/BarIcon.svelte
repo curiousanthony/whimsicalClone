@@ -24,7 +24,14 @@
     | "label"
     | "author"
     | "tabs-horizontal"
-    | "tabs-vertical";
+    | "tabs-vertical"
+    | "italic"
+    | "align-left"
+    | "align-center"
+    | "align-right"
+    | "lorem"
+    | "blocks"
+    | "convert-text";
 
   let { name, size }: { name: BarIconName; size?: number } = $props();
   const uid = $props.id();
@@ -152,6 +159,24 @@
         <rect x="3.5" y="14.5" width="6" height="6" rx="1.2" />
         <path d="M13 17.5h7" />
       </g>
+    {:else if name === "italic"}
+      <path d="M10.5 5h6M7.5 19h6M13.5 5l-3 14" />
+    {:else if name === "align-left"}
+      <path d="M4 6h16M4 10h11M4 14h16M4 18h10" />
+    {:else if name === "align-center"}
+      <path d="M4 6h16M6.5 10h11M4 14h16M7 18h10" />
+    {:else if name === "align-right"}
+      <path d="M4 6h16M9 10h11M4 14h16M10 18h10" />
+    {:else if name === "lorem"}
+      <path
+        d="M7.5 18c2.2 0 4.2-2.8 5.6-6.5 1-2.6 1.2-5.2-.1-5.8-1.4-.6-2.7 1.3-3.1 4.2-.5 3.6.5 8.1 3.8 8.1 1.4 0 2.5-.6 3.3-1.4"
+      />
+      <path d="M7 16.5c-1 .9-1.8 1.5-2.5 1.5" />
+    {:else if name === "blocks"}
+      <path d="M3.5 7h4.5M11.5 7h9M3.5 12h8.5M15.5 12h5M3.5 17h6.5M13.5 17h5" stroke-width="2.1" />
+    {:else if name === "convert-text"}
+      <path d="M3.5 12h6M7.5 9.5 10 12l-2.5 2.5" />
+      <path d="M13 6.5h7.5M16.75 6.5v11.5" />
     {/if}
   </svg>
 {/if}
