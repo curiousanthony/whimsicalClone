@@ -1,5 +1,6 @@
 <script lang="ts">
   import BarIcon from "./contextbar/BarIcon.svelte";
+  import AlignIcon, { type AlignIconName } from "./contextbar/AlignIcon.svelte";
   import { cssZoomRatio, toCssPx, uiZoomTick } from "../lib/uiZoom";
   import { BringToFront, SendToBack, Group, Ungroup, Lock, LockOpen, Trash2, X } from "@lucide/svelte";
   import type { Editor } from "../lib/canvas/editor";
@@ -17,12 +18,14 @@
   import { reverseConnectors } from "../lib/canvas/menu";
   import {
     align,
+    arrangeUnitCount,
     copyStyle,
     distribute,
     hasCopiedStyle,
     pasteStyle,
     snapToGrid,
     wrapInSection,
+    type AlignKind,
   } from "../lib/canvas/arrange";
   import { deleteKeepingConnections, saveAsDefaultStyle, setBoardThumbnail } from "../lib/canvas/menu";
   import { copyPng, copyText } from "../lib/canvas/exportImage";
@@ -316,6 +319,22 @@
     lastSelectionKey = key;
   });
 
+  /** Objects align / distribute act on: groups count once, connectors not at all. */
+  const alignUnits = $derived.by(() => {
+    void version;
+    return arrangeUnitCount(editor);
+  });
+  const ALIGN_H: [AlignIconName, AlignKind, string, string][] = [
+    ["left", "left", "Align left", "A"],
+    ["center", "center", "Center horizontally", "H"],
+    ["right", "right", "Align right", "D"],
+  ];
+  const ALIGN_V: [AlignIconName, AlignKind, string, string][] = [
+    ["top", "top", "Align top", "W"],
+    ["middle", "middle", "Center vertically", "V"],
+    ["bottom", "bottom", "Align bottom", "S"],
+  ];
+
   const info = $derived.by(() => {
     void version;
     const sel = editor.scene.selected();
@@ -348,11 +367,12 @@
     // The 460px-wide assumption holds at 100%; with CSS zoom (browser build) the bar is wider or
     // narrower in viewport pixels, so centre it on its measured width instead.
     const zr = (void $uiZoomTick, cssZoomRatio());
-    const barW = zr !== 1 && barEl ? barEl.offsetWidth * zr : 460;
-    const left =
-      zr !== 1 && barEl
-        ? Math.max(80, Math.min(editor.viewport.w - barW - 60, b.x + b.w / 2 - barW / 2))
-        : Math.max(80, Math.min(editor.viewport.w - 560, b.x + b.w / 2 - 230));
+    // Centre on the measured width: multi-selection bars with align buttons are much wider than 460 px.
+    const measuredW = barEl ? barEl.offsetWidth : 0;
+    const barW = measuredW ? measuredW * zr : 460;
+    const left = measuredW
+      ? Math.max(80, Math.min(editor.viewport.w - barW - 60, b.x + b.w / 2 - barW / 2))
+      : Math.max(80, Math.min(editor.viewport.w - 560, b.x + b.w / 2 - 230));
     const types = new Set(sel.map((e) => e.type));
     const only = types.size === 1 ? first.type : null;
     const conn = only === "connector" ? (first as ConnectorElement) : null;
@@ -622,6 +642,76 @@
       if ((e.target as HTMLElement).tagName !== "INPUT") e.preventDefault();
     }}
   >
+    {#snippet arrangeControls()}
+      {#if alignUnits >= 2 && !(info.wire && (textMode || info.editingWire)) && !((info.shapes || info.conn) && (textMode || info.editingShape || info.editingConn))}
+        <!-- Whimsical multi-selection bar: Group | align horizontal | align vertical | distribute -->
+        <span class="csep"></span>
+        {#if info.grouped}
+          <button
+            class="cbtn"
+            aria-label="Ungroup"
+            use:barTip={{ label: "Ungroup", keys: [MOD_KEY, "⇧G"] }}
+            onclick={() => editor.ungroup()}
+          >
+            <Ungroup size={18} strokeWidth={1.67} />
+          </button>
+        {:else}
+          <button
+            class="cbtn"
+            aria-label="Group"
+            use:barTip={{ label: "Group", keys: [MOD_KEY, "G"] }}
+            onclick={() => editor.group()}
+          >
+            <Group size={18} strokeWidth={1.67} />
+          </button>
+        {/if}
+
+        <div class="seg group align-seg" role="group" aria-label="Align horizontally">
+          {#each ALIGN_H as [icon, kind, label, key] (kind)}
+            <button
+              class="cbtn sm"
+              aria-label={label}
+              use:barTip={{ label, keys: [ALT_KEY, key] }}
+              onclick={() => align(editor, kind)}
+            >
+              <AlignIcon name={icon} />
+            </button>
+          {/each}
+        </div>
+        <div class="seg group align-seg" role="group" aria-label="Align vertically">
+          {#each ALIGN_V as [icon, kind, label, key] (kind)}
+            <button
+              class="cbtn sm"
+              aria-label={label}
+              use:barTip={{ label, keys: [ALT_KEY, key] }}
+              onclick={() => align(editor, kind)}
+            >
+              <AlignIcon name={icon} />
+            </button>
+          {/each}
+        </div>
+        {#if alignUnits >= 3}
+          <div class="seg group align-seg" role="group" aria-label="Distribute">
+            <button
+              class="cbtn sm"
+              aria-label="Distribute horizontally"
+              use:barTip={"Distribute horizontally"}
+              onclick={() => distribute(editor, "h")}
+            >
+              <AlignIcon name="dist-h" />
+            </button>
+            <button
+              class="cbtn sm"
+              aria-label="Distribute vertically"
+              use:barTip={"Distribute vertically"}
+              onclick={() => distribute(editor, "v")}
+            >
+              <AlignIcon name="dist-v" />
+            </button>
+          </div>
+        {/if}
+      {/if}
+    {/snippet}
     {#if info.shapes && info.shapeEl}
       {@const sh = info.shapeEl}
       {#if info.editingShape || textMode}
@@ -2977,6 +3067,7 @@
       </div>
       <span class="csep"></span>
     {/if}
+    {#if info.shapes || info.conn || info.wire}{@render arrangeControls()}{/if}
     {#if !(info.wire && (textMode || info.editingWire || (info.wire.kind === "table" && info.tableTarget))) && !((info.shapes || info.conn) && (textMode || info.editingShape || info.editingConn))}
       <span class="csep"></span>
       <button
@@ -3107,75 +3198,63 @@
                 </div>
               {/if}
             </div>
-            <div class="subwrap">
-              <button
-                role="menuitem"
-                aria-expanded={sub === "align"}
-                onclick={() => (sub = sub === "align" ? null : "align")}
-              >
-                <span>Align</span><span class="arrow">›</span>
-              </button>
-              {#if sub === "align"}
-                <div class="more submenu" role="menu" aria-label="Align">
-                  <button
-                    role="menuitem"
-                    disabled={info.count < 2}
-                    onclick={() => run(() => align(editor, "left"))}
-                  >
-                    <span>Align left</span>
-                  </button>
-                  <button
-                    role="menuitem"
-                    disabled={info.count < 2}
-                    onclick={() => run(() => align(editor, "center"))}
-                  >
-                    <span>Center horizontally</span>
-                  </button>
-                  <button
-                    role="menuitem"
-                    disabled={info.count < 2}
-                    onclick={() => run(() => align(editor, "right"))}
-                  >
-                    <span>Align right</span>
-                  </button>
-                  <button
-                    role="menuitem"
-                    disabled={info.count < 2}
-                    onclick={() => run(() => align(editor, "top"))}
-                  >
-                    <span>Align top</span>
-                  </button>
-                  <button
-                    role="menuitem"
-                    disabled={info.count < 2}
-                    onclick={() => run(() => align(editor, "middle"))}
-                  >
-                    <span>Center vertically</span>
-                  </button>
-                  <button
-                    role="menuitem"
-                    disabled={info.count < 2}
-                    onclick={() => run(() => align(editor, "bottom"))}
-                  >
-                    <span>Align bottom</span>
-                  </button>
-                  <button
-                    role="menuitem"
-                    disabled={info.count < 3}
-                    onclick={() => run(() => distribute(editor, "h"))}
-                  >
-                    <span>Distribute horizontally</span>
-                  </button>
-                  <button
-                    role="menuitem"
-                    disabled={info.count < 3}
-                    onclick={() => run(() => distribute(editor, "v"))}
-                  >
-                    <span>Distribute vertically</span>
-                  </button>
-                </div>
-              {/if}
-            </div>
+            {#if info.count < 2}
+              <div class="subwrap">
+                <button
+                  role="menuitem"
+                  aria-expanded={sub === "align"}
+                  onclick={() => (sub = sub === "align" ? null : "align")}
+                >
+                  <span>Align</span><span class="arrow">›</span>
+                </button>
+                {#if sub === "align"}
+                  <div class="more submenu" role="menu" aria-label="Align">
+                    <button
+                      role="menuitem"
+                      disabled={info.count < 2}
+                      onclick={() => run(() => align(editor, "left"))}
+                    >
+                      <span>Align left</span>
+                    </button>
+                    <button
+                      role="menuitem"
+                      disabled={info.count < 2}
+                      onclick={() => run(() => align(editor, "center"))}
+                    >
+                      <span>Center horizontally</span>
+                    </button>
+                    <button
+                      role="menuitem"
+                      disabled={info.count < 2}
+                      onclick={() => run(() => align(editor, "right"))}
+                    >
+                      <span>Align right</span>
+                    </button>
+                    <button
+                      role="menuitem"
+                      disabled={info.count < 2}
+                      onclick={() => run(() => align(editor, "top"))}
+                    >
+                      <span>Align top</span>
+                    </button>
+                    <button
+                      role="menuitem"
+                      disabled={info.count < 2}
+                      onclick={() => run(() => align(editor, "middle"))}
+                    >
+                      <span>Center vertically</span>
+                    </button>
+                    <button
+                      role="menuitem"
+                      disabled={info.count < 2}
+                      onclick={() => run(() => align(editor, "bottom"))}
+                    >
+                      <span>Align bottom</span>
+                    </button>
+                  </div>
+                {/if}
+              </div>
+            {/if}
             <div class="msep" role="separator"></div>
             <button role="menuitem" onclick={() => run(() => editor.toggleLock())}>
               <span>{info.locked ? "Unlock" : "Lock"}</span><kbd>⌘⇧L</kbd>
@@ -3278,6 +3357,7 @@
         {/if}
         <span class="csep"></span>
       {/if}
+      {@render arrangeControls()}
       <button
         class="cbtn"
         aria-label="Bring to front"
@@ -3294,7 +3374,9 @@
       >
         <SendToBack size={18} strokeWidth={1.67} />
       </button>
-      {#if info.grouped}
+      {#if alignUnits >= 2}
+        <!-- Group / Ungroup already shown before the align buttons -->
+      {:else if info.grouped}
         <button
           class="cbtn"
           aria-label="Ungroup"
@@ -3520,6 +3602,17 @@
   }
   .seg.group .cbtn {
     border-radius: 0;
+  }
+  /* Align / distribute segments sit closer together, as in Whimsical's multi-selection bar. */
+  .seg.group.align-seg {
+    margin: 0 2px;
+  }
+  .seg.group.align-seg + .seg.group.align-seg {
+    margin-left: 3px;
+  }
+  .cbtn :global(svg.align-icon) {
+    fill: currentColor;
+    stroke: none;
   }
   .palette.shapes {
     grid-template-columns: repeat(4, 34px);
