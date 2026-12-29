@@ -1,4 +1,6 @@
 import { fitRect } from "../canvas/camera";
+import { unionRects } from "../canvas/geometry";
+import { wireVisualRect } from "../canvas/wireframe";
 import { renderScene } from "../canvas/renderer";
 import type { Scene } from "../canvas/scene";
 
@@ -17,7 +19,8 @@ export async function renderThumbnail(scene: Scene): Promise<string> {
     .ordered()
     .filter((e) => e.thumb)
     .map((e) => e.id);
-  const b = marked.length ? scene.bounds(new Set(marked)) : scene.bounds();
+  const ids = marked.length ? marked : scene.data.order;
+  const b = unionRects(ids.map((id) => wireVisualRect(scene.data.elements[id]!)));
   const camera = b ? fitRect(b, THUMB_W, THUMB_H, 24, 1) : { ox: 0, oy: 0, zoom: 1 };
   renderScene(ctx, {
     elements: scene.data.elements,

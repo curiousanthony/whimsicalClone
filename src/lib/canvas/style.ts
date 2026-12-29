@@ -46,3 +46,22 @@ export function applyStyleKind(colour: { fill: string; stroke: string }, kind: S
     opacity: 1,
   };
 }
+
+/** Exact 15 named wireframe/button swatches captured from Whimsical (4x4 grid with '+' custom slot). */
+export const WHIMSICAL_COLORS: readonly { name: string; hex: string }[] = [
+  { name: "White", hex: "#FFFFFF" },
+  { name: "Smoke", hex: "#C4CFDA" },
+  { name: "Gray", hex: "#798897" },
+  { name: "Slate", hex: "#4D5D6C" },
+  { name: "Blue", hex: "#2987D7" },
+  { name: "Indigo", hex: "#655BF3" },
+  { name: "Purple", hex: "#730FC3" },
+  { name: "Pink", hex: "#BE36D3" },
+  { name: "Mint", hex: "#26AFA0" },
+  { name: "Green", hex: "#007A6F" },
+  { name: "Brown", hex: "#897A5F" },
+  { name: "Crimson", hex: "#A46767" },
+  { name: "Red", hex: "#D5475B" },
+  { name: "Orange", hex: "#E8843C" },
+  { name: "Yellow", hex: "#F0C54F" },
+] as const;

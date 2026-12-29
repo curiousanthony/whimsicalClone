@@ -10,6 +10,15 @@ export const TEXT_SIZES = [
   { label: "XL", size: 32 },
 ] as const;
 
+export const TEXT_SIZES_ALL = [
+  { id: "xs", label: "XS", size: 10 },
+  { id: "s", label: "S", size: 12 },
+  { id: "m", label: "M", size: 14 },
+  { id: "l", label: "L", size: 20 },
+  { id: "xl", label: "XL", size: 32 },
+  { id: "xxl", label: "XXL", size: 48 },
+] as const;
+
 export function fontCss(f: Pick<TextStyle, "size" | "bold">): string {
   return `${f.bold ? 600 : 400} ${f.size}px ${FONT_FAMILY}`;
 }

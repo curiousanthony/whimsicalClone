@@ -1,3 +1,4 @@
+import { ICON_TAGS, LUCIDE_CATEGORIES } from "./icon-categories";
 import { ICON_PATHS } from "./icon-data";
 import type { IconVariant, Rect } from "./types";
 
@@ -73,21 +74,347 @@ export const ICON_CATEGORIES: IconCategory[] = [
 
 export const ALL_ICON_NAMES: string[] = Object.keys(ICON_PATHS);
 
+/** Default 6 recent icons matching Whimsical's initial icon picker (5 on row 1, 1 on row 2). */
+export const DEFAULT_RECENT_ICONS: readonly string[] = [
+  "search",
+  "square-play",
+  "shopping-cart",
+  "trash",
+  "chevron-right",
+  "download",
+];
+
+const lucideCatMap = new Map<string, string[]>(
+  LUCIDE_CATEGORIES.map((c) => [c.id, c.icons.split(/\s+/).filter((n) => n in ICON_PATHS)]),
+);
+
+function mapWhimsicalCategory(
+  id: string,
+  label: string,
+  lucideIds: string[],
+  keywords: string[] = [],
+): IconCategory {
+  const set = new Set<string>();
+  for (const cid of lucideIds) {
+    for (const n of lucideCatMap.get(cid) ?? []) set.add(n);
+  }
+  if (keywords.length) {
+    const kws = keywords.map((k) => k.toLowerCase());
+    for (const name of ALL_ICON_NAMES) {
+      const parts = name.split("-");
+      const tags = ICON_TAGS[name] ?? [];
+      if (
+        kws.some(
+          (kw) =>
+            parts.includes(kw) ||
+            name.includes(kw) ||
+            tags.some((t) => {
+              const tl = t.toLowerCase();
+              return tl === kw || tl.split(/\s+/).includes(kw);
+            }),
+        )
+      ) {
+        set.add(name);
+      }
+    }
+  }
+  return { id, label, icons: [...set].sort() };
+}
+
+/** Whimsical's 37 alphabetical icon categories mapped onto all bundled Lucide icons. */
+export const WHIMSICAL_ICON_CATEGORIES: IconCategory[] = [
+  mapWhimsicalCategory("accessibility", "Accessibility", ["accessibility"]),
+  mapWhimsicalCategory("animals-nature", "Animals/Nature", ["animals", "nature"]),
+  mapWhimsicalCategory("arrows", "Arrows", ["arrows"]),
+  mapWhimsicalCategory(
+    "beauty",
+    "Beauty",
+    [],
+    [
+      "sparkles",
+      "brush",
+      "scissors",
+      "gem",
+      "crown",
+      "flower",
+      "rose",
+      "feather",
+      "wand",
+      "droplet",
+      "palette",
+      "spray-can",
+      "bath",
+      "bubbles",
+      "cosmetic",
+      "makeup",
+      "salon",
+    ],
+  ),
+  mapWhimsicalCategory("business-finance", "Business/Finance", ["finance", "charts"]),
+  mapWhimsicalCategory(
+    "clothes-accessories",
+    "Clothes/Accessories",
+    [],
+    [
+      "shirt",
+      "glasses",
+      "watch",
+      "crown",
+      "backpack",
+      "briefcase",
+      "handbag",
+      "shopping-bag",
+      "gem",
+      "ribbon",
+      "hat",
+      "umbrella",
+      "clothing",
+      "fashion",
+      "wear",
+    ],
+  ),
+  mapWhimsicalCategory("design-development", "Design/Development", ["design", "development"]),
+  mapWhimsicalCategory("emoticons", "Emoticons", ["emoji"]),
+  mapWhimsicalCategory(
+    "energy-environment",
+    "Energy/Environment",
+    ["sustainability"],
+    [
+      "zap",
+      "battery",
+      "plug",
+      "flame",
+      "wind",
+      "leaf",
+      "recycle",
+      "sprout",
+      "fuel",
+      "lightbulb",
+      "power",
+      "solar",
+      "energy",
+    ],
+  ),
+  mapWhimsicalCategory(
+    "entertainment",
+    "Entertainment",
+    ["multimedia"],
+    ["ticket", "popcorn", "drama", "clapperboard", "party-popper", "guitar", "drum"],
+  ),
+  mapWhimsicalCategory(
+    "family-kids",
+    "Family/Kids",
+    [],
+    [
+      "baby",
+      "toy",
+      "balloon",
+      "cake",
+      "gift",
+      "house-heart",
+      "heart-handshake",
+      "puzzle",
+      "lollipop",
+      "candy",
+      "ice-cream",
+      "footprints",
+      "family",
+      "child",
+      "kid",
+    ],
+  ),
+  mapWhimsicalCategory(
+    "farming-gardening",
+    "Farming/Gardening",
+    [],
+    [
+      "sprout",
+      "flower",
+      "tree",
+      "leaf",
+      "wheat",
+      "tractor",
+      "shovel",
+      "fence",
+      "clover",
+      "carrot",
+      "apple",
+      "cherry",
+      "grape",
+      "citrus",
+      "farm",
+      "garden",
+      "plant",
+    ],
+  ),
+  mapWhimsicalCategory("files-folders", "Files/Folders", ["files"]),
+  mapWhimsicalCategory("food", "Food", ["food-beverage"]),
+  mapWhimsicalCategory("gaming", "Gaming", ["gaming"]),
+  mapWhimsicalCategory("healthcare-medical", "Healthcare/Medical", ["medical"]),
+  mapWhimsicalCategory(
+    "holidays",
+    "Holidays",
+    [],
+    [
+      "gift",
+      "cake",
+      "party-popper",
+      "tree-pine",
+      "snowflake",
+      "candy-cane",
+      "ghost",
+      "skull",
+      "wine",
+      "balloon",
+      "ribbon",
+      "holiday",
+      "christmas",
+      "halloween",
+      "celebration",
+    ],
+  ),
+  mapWhimsicalCategory("home-buildings", "Home/Buildings", ["home", "buildings"]),
+  mapWhimsicalCategory(
+    "loaders",
+    "Loaders",
+    [],
+    [
+      "loader",
+      "refresh",
+      "rotate",
+      "hourglass",
+      "timer",
+      "circle-dashed",
+      "ellipsis",
+      "orbit",
+      "infinity",
+      "loading",
+      "spinner",
+      "progress",
+    ],
+  ),
+  mapWhimsicalCategory("maps-location", "Maps/Location", ["navigation"]),
+  mapWhimsicalCategory(
+    "military-war",
+    "Military/War",
+    [],
+    [
+      "shield",
+      "sword",
+      "swords",
+      "axe",
+      "bomb",
+      "crosshair",
+      "target",
+      "radar",
+      "flag",
+      "medal",
+      "award",
+      "tent",
+      "binoculars",
+      "anchor",
+      "weapon",
+      "military",
+    ],
+  ),
+  mapWhimsicalCategory("multimedia", "Multimedia", ["multimedia", "photography"]),
+  mapWhimsicalCategory(
+    "real-estate",
+    "Real Estate",
+    ["buildings"],
+    [
+      "house",
+      "home",
+      "key",
+      "door",
+      "bed",
+      "bath",
+      "sofa",
+      "lamp",
+      "fence",
+      "land-plot",
+      "signpost",
+      "warehouse",
+      "store",
+    ],
+  ),
+  mapWhimsicalCategory(
+    "romance",
+    "Romance",
+    [],
+    [
+      "heart",
+      "rose",
+      "flower",
+      "gift",
+      "gem",
+      "wine",
+      "sparkles",
+      "love",
+      "romance",
+      "valentine",
+      "kiss",
+      "wedding",
+    ],
+  ),
+  mapWhimsicalCategory("school-education", "School/Education", ["education", "science"]),
+  mapWhimsicalCategory("shopping", "Shopping", ["shopping", "logistics"]),
+  mapWhimsicalCategory("signs-symbols", "Signs/Symbols", ["shapes", "math", "letters-digits"]),
+  mapWhimsicalCategory("social-media", "Social Media", ["social", "communication", "mail"]),
+  mapWhimsicalCategory("sport", "Sport", ["sports"]),
+  mapWhimsicalCategory("technology", "Technology", ["devices", "connectivity", "ai", "security"]),
+  mapWhimsicalCategory("text-editing", "Text Editing", ["text"]),
+  mapWhimsicalCategory(
+    "touch-gestures",
+    "Touch Gestures",
+    ["cursors"],
+    ["hand", "pointer", "fingerprint", "touch", "swipe", "grab", "gesture", "click"],
+  ),
+  mapWhimsicalCategory("transportation", "Transportation", ["transportation"]),
+  mapWhimsicalCategory("travel", "Travel", ["travel"]),
+  mapWhimsicalCategory("user-interface", "User Interface", [
+    "layout",
+    "notifications",
+    "account",
+    "time",
+    "tools",
+  ]),
+  mapWhimsicalCategory("users", "Users", ["people", "account"]),
+  mapWhimsicalCategory("weather", "Weather", ["weather"]),
+].filter((c) => c.icons.length > 0);
+
 export function hasIcon(name: string): boolean {
   return name in ICON_PATHS;
 }
 
-/** Search all bundled icons by name; names starting with the query come first. */
+/** Search all bundled icons by name and Lucide tags/aliases; exact/prefix name matches come first. */
 export function searchIcons(query: string, limit = 300): string[] {
-  const q = query.trim().toLowerCase().replace(/\s+/g, "-");
-  if (!q) return [];
-  const words = q.split("-").filter(Boolean);
-  // exact name first, then names starting with the query, then the rest; shorter names first
-  const rank = (name: string) =>
-    name === q ? 0 : name.startsWith(q) ? 1 : name.split("-").includes(words[0]!) ? 2 : 3;
-  return ALL_ICON_NAMES.filter((name) => words.every((w) => name.includes(w)))
-    .sort((a, b) => rank(a) - rank(b) || a.length - b.length || a.localeCompare(b))
-    .slice(0, limit);
+  const raw = query.trim().toLowerCase();
+  if (!raw) return [];
+  const q = raw.replace(/\s+/g, "-");
+  const words = raw.split(/[\s-]+/).filter(Boolean);
+  const scored: { name: string; rank: number }[] = [];
+  for (const name of ALL_ICON_NAMES) {
+    const parts = name.split("-");
+    const nameHit = words.every((w) => name.includes(w));
+    if (nameHit) {
+      const rank = name === q ? 0 : name.startsWith(q) ? 1 : parts.includes(words[0]!) ? 2 : 3;
+      scored.push({ name, rank });
+      continue;
+    }
+    const tags = ICON_TAGS[name];
+    if (tags && tags.length) {
+      const tagHit = words.every((w) => name.includes(w) || tags.some((t) => t.toLowerCase().includes(w)));
+      if (tagHit) {
+        const exactTag = tags.some((t) => t.toLowerCase() === raw || t.toLowerCase().startsWith(raw));
+        scored.push({ name, rank: exactTag ? 4 : 5 });
+      }
+    }
+  }
+  return scored
+    .sort((a, b) => a.rank - b.rank || a.name.length - b.name.length || a.name.localeCompare(b.name))
+    .slice(0, limit)
+    .map((s) => s.name);
 }
 
 /** A sub-path is closed (fillable) when it ends with Z; circles and rects are generated closed. */
