@@ -196,3 +196,62 @@ test("hover tooltips appear on selection-bar controls with key caps, hide on pop
   await page.waitForTimeout(600);
   await expect(tip).toBeHidden();
 });
+
+test("selection bar icons are consistent, centred, and share the left toolbar text icon", async ({
+  page,
+}) => {
+  await newBoard(page);
+  await page.keyboard.press("r");
+  await page.mouse.click(500, 360);
+  await page.keyboard.press("Escape");
+
+  const bar = page.getByRole("toolbar", { name: "Selection" });
+  const paths = (locator: ReturnType<Page["locator"]>) =>
+    locator.locator("path").evaluateAll((els) => els.map((el) => el.getAttribute("d")));
+
+  const leftText = page.getByRole("button", { name: "Text", exact: true }).locator("svg");
+  const barText = bar.getByRole("button", { name: "Add text" }).locator("svg");
+  await expect(barText).toBeVisible();
+  expect(await paths(barText)).toEqual(await paths(leftText));
+
+  const shapeIcon = bar.getByRole("button", { name: "Change shape" }).locator("svg");
+  const addIcon = bar.getByRole("button", { name: "Add icon" }).locator("svg");
+  expect(await shapeIcon.innerHTML()).not.toEqual(await addIcon.innerHTML());
+
+  for (const name of ["Add text", "Change shape", "Color", "Add icon", "Rotate", "Duplicate", "More"]) {
+    const button = bar.getByRole("button", { name, exact: true });
+    const geometry = await button.evaluate((el) => {
+      const b = el.getBoundingClientRect();
+      const content = el.querySelector("svg:not(.btn-corner), .swatch")!;
+      const c = content.getBoundingClientRect();
+      const corner = el.querySelector(".btn-corner")?.getBoundingClientRect();
+      return {
+        w: b.width,
+        h: b.height,
+        dx: c.x + c.width / 2 - (b.x + b.width / 2),
+        dy: c.y + c.height / 2 - (b.y + b.height / 2),
+        corner: corner
+          ? {
+              right: b.right - corner.right,
+              bottom: b.bottom - corner.bottom,
+            }
+          : null,
+      };
+    });
+    expect(geometry.w, name).toBe(32);
+    expect(geometry.h, name).toBe(32);
+    expect(Math.abs(geometry.dx), name).toBeLessThanOrEqual(0.5);
+    expect(Math.abs(geometry.dy), name).toBeLessThanOrEqual(0.5);
+    if (["Change shape", "Color", "Add icon"].includes(name)) {
+      expect(geometry.corner, name).toEqual({ right: 2, bottom: 2 });
+    }
+  }
+
+  for (const name of ["Add text", "Change shape", "Add icon", "Rotate", "Duplicate"]) {
+    const svg = bar.getByRole("button", { name, exact: true }).locator("svg");
+    const width = await svg.evaluate((el) =>
+      parseFloat(getComputedStyle(el.querySelector("path, rect")!).strokeWidth),
+    );
+    expect(width, name).toBeCloseTo(1.5, 1);
+  }
+});

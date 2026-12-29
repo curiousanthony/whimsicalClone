@@ -137,13 +137,14 @@
   }
   .cb-corner {
     position: absolute;
-    right: 3px;
-    bottom: 4px;
+    right: 2px;
+    bottom: 2px;
     width: 0;
     height: 0;
     border-style: solid;
-    border-width: 0 0 5px 5px;
-    border-color: transparent transparent rgba(255, 255, 255, 0.55) transparent;
+    border-width: 0 0 4px 4px;
+    border-color: transparent transparent #79b3e8 transparent;
+    pointer-events: none;
   }
   .cb-state-menu {
     position: absolute;

@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { Copy, BringToFront, SendToBack, Group, Ungroup, Lock, LockOpen, Trash2, X } from "@lucide/svelte";
+  import BarIcon from "./contextbar/BarIcon.svelte";
+  import { BringToFront, SendToBack, Group, Ungroup, Lock, LockOpen, Trash2, X } from "@lucide/svelte";
   import type { Editor } from "../lib/canvas/editor";
   import { isMac } from "../lib/platform";
   import {
@@ -603,7 +604,7 @@
             textMode = false;
           }}
         >
-          <X size={16} />
+          <X size={24} strokeWidth={1.5} />
         </button>
         <span class="csep"></span>
         <div class="seg" role="group" aria-label="Text size">
@@ -613,7 +614,7 @@
             use:barTip={{ label: "Decrease text size", keys: [MOD_KEY, ALT_KEY, "-"] }}
             onclick={() => stepGenericTextSize(sh.font.size, -1)}
           >
-            −
+            <BarIcon name="minus" />
           </button>
           <div class="pal-wrap">
             <button
@@ -628,6 +629,7 @@
               }}
             >
               {textSizeLabelOf(sh.font.size)}
+              <span class="btn-corner" aria-hidden="true"></span>
             </button>
             {#if textSizeOpen}
               <div class="size-pop" role="listbox" aria-label="Text sizes" use:keepOnScreen>
@@ -654,7 +656,7 @@
             use:barTip={{ label: "Increase text size", keys: [MOD_KEY, ALT_KEY, "="] }}
             onclick={() => stepGenericTextSize(sh.font.size, 1)}
           >
-            +
+            <BarIcon name="plus" />
           </button>
         </div>
         <span class="csep"></span>
@@ -666,7 +668,7 @@
           use:barTip={{ label: "Bold", keys: [MOD_KEY, "B"] }}
           onclick={() => editor.setFont({ bold: !sh.font.bold })}
         >
-          <strong>B</strong>
+          <BarIcon name="bold" />
         </button>
         <span class="csep"></span>
         <div class="seg group" role="radiogroup" aria-label="Horizontal alignment">
@@ -680,10 +682,10 @@
               use:barTip={lbl}
               onclick={() => editor.setFont({ align: al as TextAlign })}
             >
-              <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
-                {#if al === "left"}<path d="M2 4h12M2 8h8M2 12h10" />
-                {:else if al === "center"}<path d="M2 4h12M4 8h8M3 12h10" />
-                {:else}<path d="M2 4h12M6 8h8M4 12h10" />{/if}
+              <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
+                {#if al === "left"}<path d="M4 6h16M4 12h11M4 18h16" />
+                {:else if al === "center"}<path d="M4 6h16M6.5 12h11M4 18h16" />
+                {:else}<path d="M4 6h16M9 12h11M4 18h16" />{/if}
               </svg>
             </button>
           {/each}
@@ -701,12 +703,12 @@
               use:barTip={lbl}
               onclick={() => editor.setFont({ valign: va as "top" | "middle" | "bottom" })}
             >
-              <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
-                {#if va === "top"}<path d="M2 3h12M8 5.5v8M5.5 8 8 5.5 10.5 8" />
+              <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
+                {#if va === "top"}<path d="M5 4h14M12 8v12M8.5 11.5 12 8l3.5 3.5" />
                 {:else if va === "middle"}<path
-                    d="M2 8h12M8 2v4M5.5 4.2 8 6.4 10.5 4.2M8 14v-4M5.5 11.8 8 9.6 10.5 11.8"
+                    d="M5 12h14M12 3v5M8.5 4.5 12 8l3.5-3.5M12 21v-5M8.5 19.5 12 16l3.5 3.5"
                   />
-                {:else}<path d="M2 13h12M8 2.5v8M5.5 8 8 10.5 10.5 8" />{/if}
+                {:else}<path d="M5 20h14M12 4v12M8.5 12.5 12 16l3.5-3.5" />{/if}
               </svg>
             </button>
           {/each}
@@ -718,7 +720,7 @@
           use:barTip={{ label: sh.text ? "Edit text" : "Add text", keys: ["Enter"] }}
           onclick={() => editor.startEditing(sh.id)}
         >
-          T
+          <BarIcon name="text" />
         </button>
         <span class="csep"></span>
         <div class="pal-wrap">
@@ -734,11 +736,7 @@
               shapeOpen = next;
             }}
           >
-            <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
-              <path d="M6.5 3.5 9.5 6.5 6.5 9.5 3.5 6.5Z" />
-              <rect x="11" y="5" width="5.5" height="5.5" rx="0.8" />
-              <circle cx="7" cy="14" r="2.8" />
-            </svg>
+            <BarIcon name="shapes" />
             <span class="btn-corner" aria-hidden="true"></span>
           </button>
           {#if shapeOpen}
@@ -831,19 +829,7 @@
               use:barTip={label}
               onclick={() => setShapeMode(k as ShapeStyleMode)}
             >
-              <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
-                {#if k === "fill"}<rect
-                    x="2.5"
-                    y="2.5"
-                    width="11"
-                    height="11"
-                    rx="2"
-                    fill="currentColor"
-                    stroke="none"
-                  />
-                {:else if k === "outline"}<rect x="2.5" y="2.5" width="11" height="11" rx="2" />
-                {:else}<rect x="2.5" y="2.5" width="11" height="11" rx="2" stroke-dasharray="3 2" />{/if}
-              </svg>
+              <BarIcon name={k === "fill" ? "fill" : k === "outline" ? "outline" : "dash"} />
             </button>
           {/each}
         </div>
@@ -855,14 +841,7 @@
           use:barTip={"Transparent"}
           onclick={toggleShapeTransparent}
         >
-          <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
-            <rect x="2" y="2" width="4" height="4" fill="currentColor" stroke="none" />
-            <rect x="10" y="2" width="4" height="4" fill="currentColor" stroke="none" />
-            <rect x="6" y="6" width="4" height="4" fill="currentColor" stroke="none" />
-            <rect x="2" y="10" width="4" height="4" fill="currentColor" stroke="none" />
-            <rect x="10" y="10" width="4" height="4" fill="currentColor" stroke="none" />
-            <rect x="2" y="2" width="12" height="12" rx="1.5" opacity="0.45" />
-          </svg>
+          <BarIcon name="transparent" />
         </button>
         <span class="csep"></span>
         <div class="pal-wrap">
@@ -880,13 +859,7 @@
               shapeIconOpen = next;
             }}
           >
-            <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
-              <path d="M5.5 6.8a1.8 1.8 0 0 1 3-1.3 1.8 1.8 0 0 1 3 1.3c0 1.8-3 3.7-3 3.7s-3-1.9-3-3.7Z" />
-              <path d="M13 11V5.5l4-1v5.5" />
-              <circle cx="11.8" cy="11.2" r="1.4" />
-              <circle cx="15.8" cy="10.2" r="1.4" />
-              <path d="M6.5 13.5a2.5 2.5 0 1 0 3.2 2.4 2 2 0 0 1-3.2-2.4Z" />
-            </svg>
+            <BarIcon name="icons" />
             <span class="btn-corner" aria-hidden="true"></span>
           </button>
           {#if shapeIconOpen}
@@ -909,9 +882,7 @@
           use:barTip={"Rotate"}
           onclick={() => editor.rotateSelection()}
         >
-          <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true">
-            <path d="M15.5 10a5.5 5.5 0 1 1-1.6-3.9M14 3.5v3h-3" />
-          </svg>
+          <BarIcon name="rotate" />
         </button>
       {/if}
     {:else if info.sticky}
@@ -967,9 +938,7 @@
             textSizeOpen = false;
           }}
         >
-          <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
-            <path d="M10 3.5 5.5 8 10 12.5" />
-          </svg>
+          <BarIcon name="back" />
         </button>
         <span class="csep"></span>
         <SizeStepper
@@ -998,7 +967,7 @@
             use:barTip={"Bold"}
             onclick={() => editor.setFont({ bold: !wire.font.bold })}
           >
-            B
+            <BarIcon name="bold" />
           </button>
         </div>
         <span class="csep"></span>
@@ -1023,9 +992,7 @@
             textMode = true;
           }}
         >
-          <svg viewBox="0 0 18 18" width="16" height="16" aria-hidden="true">
-            <path d="M4 4h10M9 4v10M6.5 14h5M4 4v2M14 4v2" />
-          </svg>
+          <BarIcon name="text" />
         </button>
         <span class="csep"></span>
         <SizeStepper
@@ -1054,7 +1021,7 @@
                 variant: "solid" as WireButtonVariant,
               }))}
           >
-            <span class="kind fill"></span>
+            <BarIcon name="fill" />
           </button>
           <button
             class="cbtn sm"
@@ -1068,7 +1035,7 @@
                 variant: "outline" as WireButtonVariant,
               }))}
           >
-            <span class="kind border"></span>
+            <BarIcon name="outline" />
           </button>
           <button
             class="cbtn sm"
@@ -1082,10 +1049,7 @@
                 variant: "text" as WireButtonVariant,
               }))}
           >
-            <svg viewBox="0 0 18 18" width="16" height="16" aria-hidden="true">
-              <path d="M3 8.5c1-1.3 2-1.3 3 0s2 1.3 3 0 2-1.3 3 0 2 1.3 3 0" />
-              <path d="M3 13h12" opacity="0.6" />
-            </svg>
+            <BarIcon name="link" />
           </button>
         </div>
         <span class="csep"></span>
@@ -1132,21 +1096,13 @@
             }}
           >
             {#if wire.icon}
-              <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true">
                 {#each ICON_PATHS[wire.icon] ?? [] as d (d)}
                   <path {d} />
                 {/each}
               </svg>
             {:else}
-              <svg viewBox="0 0 22 22" width="18" height="18" aria-hidden="true">
-                <path
-                  d="M7 9.8C4.8 8.3 3.5 7 3.5 5.4a2 2 0 0 1 3.5-1.3A2 2 0 0 1 10.5 5.4c0 1.6-1.3 2.9-3.5 4.4Z"
-                />
-                <path d="M14 11.5V5.5l4-1v6" />
-                <circle cx="12.7" cy="11.5" r="1.3" />
-                <circle cx="16.7" cy="10.5" r="1.3" />
-                <path d="M8.5 14.5a3 3 0 1 0 3.2 3.6 2.3 2.3 0 0 1-3.2-3.6Z" />
-              </svg>
+              <BarIcon name="icons" />
             {/if}
             <span class="btn-corner" aria-hidden="true"></span>
           </button>
@@ -1217,9 +1173,7 @@
               closeWirePopovers();
             }}
           >
-            <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
-              <path d="M10.5 3.5L6 8l4.5 4.5" />
-            </svg>
+            <BarIcon name="back" />
           </button>
           <SizeStepper
             value={textSizeIdOf(wire.font.size)}
@@ -1246,7 +1200,7 @@
               use:barTip={"Bold"}
               onclick={() => editor.setFont({ bold: !wire.font.bold })}
             >
-              B
+              <BarIcon name="bold" />
             </button>
           {/if}
         {:else}
@@ -1256,7 +1210,7 @@
             use:barTip={{ label: "Add text", keys: ["Enter"] }}
             onclick={() => editor.startEditing(wire.id, "text")}
           >
-            T
+            <BarIcon name="text" />
           </button>
           <SizeStepper
             value={ws}
@@ -1279,10 +1233,7 @@
             title={wire.showLabel ? "Remove label" : "Add label"}
             onclick={() => toggleAddLabel(wire)}
           >
-            <svg viewBox="0 0 20 20" width="17" height="17" aria-hidden="true">
-              <path d="M4 5.5h6" stroke-width="2" />
-              <rect x="3.5" y="9" width="13" height="6.5" rx="2" />
-            </svg>
+            <BarIcon name="label" />
           </button>
           <div class="pal-wrap">
             <button
@@ -1298,21 +1249,13 @@
               }}
             >
               {#if wire.icon}
-                <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true">
                   {#each ICON_PATHS[wire.icon] ?? [] as d (d)}
                     <path {d} />
                   {/each}
                 </svg>
               {:else}
-                <svg viewBox="0 0 22 22" width="18" height="18" aria-hidden="true">
-                  <path
-                    d="M7 9.8C4.8 8.3 3.5 7 3.5 5.4a2 2 0 0 1 3.5-1.3A2 2 0 0 1 10.5 5.4c0 1.6-1.3 2.9-3.5 4.4Z"
-                  />
-                  <path d="M14 11.5V5.5l4-1v6" />
-                  <circle cx="12.7" cy="11.5" r="1.3" />
-                  <circle cx="16.7" cy="10.5" r="1.3" />
-                  <path d="M8.5 14.5a3 3 0 1 0 3.2 3.6 2.3 2.3 0 0 1-3.2-3.6Z" />
-                </svg>
+                <BarIcon name="icons" />
               {/if}
               <span class="btn-corner" aria-hidden="true"></span>
             </button>
@@ -1358,9 +1301,7 @@
               closeWirePopovers();
             }}
           >
-            <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
-              <path d="M10.5 3.5L6 8l4.5 4.5" />
-            </svg>
+            <BarIcon name="back" />
           </button>
           <SizeStepper
             value={textSizeIdOf(wire.font.size)}
@@ -1386,7 +1327,7 @@
             use:barTip={"Bold"}
             onclick={() => editor.setFont({ bold: !wire.font.bold })}
           >
-            B
+            <BarIcon name="bold" />
           </button>
         {:else}
           <button
@@ -1395,7 +1336,7 @@
             use:barTip={{ label: "Edit options", keys: ["Enter"] }}
             onclick={() => editor.startEditing(wire.id, { dropdown: true })}
           >
-            T
+            <BarIcon name="text" />
           </button>
           <SizeStepper
             value={ws}
@@ -1418,10 +1359,7 @@
             title={wire.showLabel ? "Remove label" : "Add label"}
             onclick={() => toggleAddLabel(wire)}
           >
-            <svg viewBox="0 0 20 20" width="17" height="17" aria-hidden="true">
-              <path d="M4 5.5h6" stroke-width="2" />
-              <rect x="3.5" y="9" width="13" height="6.5" rx="2" />
-            </svg>
+            <BarIcon name="label" />
           </button>
           <span class="csep"></span>
           <StateDropdown
@@ -1450,9 +1388,7 @@
               closeWirePopovers();
             }}
           >
-            <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
-              <path d="M10.5 3.5L6 8l4.5 4.5" />
-            </svg>
+            <BarIcon name="back" />
           </button>
           <SizeStepper
             value={textSizeIdOf(wire.font.size)}
@@ -1478,7 +1414,7 @@
             use:barTip={"Bold"}
             onclick={() => editor.setFont({ bold: !wire.font.bold })}
           >
-            B
+            <BarIcon name="bold" />
           </button>
           <span class="csep"></span>
           <StateDropdown
@@ -1504,7 +1440,7 @@
               editor.startEditing(wire.id, "text");
             }}
           >
-            T
+            <BarIcon name="text" />
           </button>
           <SizeStepper
             value={ws}
@@ -1554,10 +1490,7 @@
             title={wire.showLabel ? "Remove label" : "Add label"}
             onclick={() => toggleAddLabel(wire)}
           >
-            <svg viewBox="0 0 20 20" width="17" height="17" aria-hidden="true">
-              <path d="M4 5.5h6" stroke-width="2" />
-              <rect x="3.5" y="9" width="13" height="6.5" rx="2" />
-            </svg>
+            <BarIcon name="label" />
           </button>
         {/if}
       {:else if wire.kind === "switch"}
@@ -1623,7 +1556,7 @@
             use:barTip={{ label: "Edit label", keys: ["Enter"] }}
             onclick={() => editor.startEditing(wire.id, "label")}
           >
-            T
+            <BarIcon name="text" />
           </button>
         {/if}
         <SizeStepper
@@ -1674,10 +1607,7 @@
           title={wire.showLabel ? "Remove label" : "Add label"}
           onclick={() => toggleAddLabel(wire)}
         >
-          <svg viewBox="0 0 20 20" width="17" height="17" aria-hidden="true">
-            <path d="M4 5.5h6" stroke-width="2" />
-            <rect x="3.5" y="9" width="13" height="6.5" rx="2" />
-          </svg>
+          <BarIcon name="label" />
         </button>
       {:else if wire.kind === "tabs" || wire.kind === "tabs-mobile" || wire.kind === "tabs-vertical"}
         {#if isEditingTab}
@@ -1693,9 +1623,7 @@
               closeWirePopovers();
             }}
           >
-            <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
-              <path d="M10.5 3.5L6 8l4.5 4.5" />
-            </svg>
+            <BarIcon name="back" />
           </button>
           <SizeStepper
             value={textSizeIdOf(wire.font.size)}
@@ -1721,7 +1649,7 @@
             use:barTip={"Bold"}
             onclick={() => editor.setFont({ bold: !wire.font.bold })}
           >
-            B
+            <BarIcon name="bold" />
           </button>
           <span class="csep"></span>
           <div class="pal-wrap">
@@ -1738,21 +1666,13 @@
               }}
             >
               {#if curTab.icon}
-                <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true">
                   {#each ICON_PATHS[curTab.icon] ?? [] as d (d)}
                     <path {d} />
                   {/each}
                 </svg>
               {:else}
-                <svg viewBox="0 0 22 22" width="18" height="18" aria-hidden="true">
-                  <path
-                    d="M7 9.8C4.8 8.3 3.5 7 3.5 5.4a2 2 0 0 1 3.5-1.3A2 2 0 0 1 10.5 5.4c0 1.6-1.3 2.9-3.5 4.4Z"
-                  />
-                  <path d="M14 11.5V5.5l4-1v6" />
-                  <circle cx="12.7" cy="11.5" r="1.3" />
-                  <circle cx="16.7" cy="10.5" r="1.3" />
-                  <path d="M8.5 14.5a3 3 0 1 0 3.2 3.6 2.3 2.3 0 0 1-3.2-3.6Z" />
-                </svg>
+                <BarIcon name="icons" />
               {/if}
               <span class="btn-corner" aria-hidden="true"></span>
             </button>
@@ -1798,7 +1718,7 @@
               }
             }}
           >
-            +
+            <BarIcon name="plus" />
           </button>
           {#if items.length > 1}
             <button
@@ -1816,7 +1736,7 @@
                 }
               }}
             >
-              <Trash2 size={14} />
+              <Trash2 size={22} strokeWidth={1.64} />
             </button>
           {/if}
         {:else}
@@ -1826,7 +1746,7 @@
             use:barTip={{ label: "Edit tab", keys: ["Enter"] }}
             onclick={() => editor.startEditing(wire.id, { tab: activeTabOf(wire) })}
           >
-            T
+            <BarIcon name="text" />
           </button>
           <SizeStepper
             value={ws}
@@ -1860,11 +1780,7 @@
                 }
               }}
             >
-              <svg viewBox="0 0 18 18" width="16" height="16" aria-hidden="true">
-                <rect x="2" y="6" width="4" height="6" rx="1" />
-                <rect x="7" y="6" width="4" height="6" rx="1" />
-                <rect x="12" y="6" width="4" height="6" rx="1" />
-              </svg>
+              <BarIcon name="tabs-horizontal" />
             </button>
             <button
               class="cbtn sm"
@@ -1884,12 +1800,7 @@
                 }
               }}
             >
-              <svg viewBox="0 0 18 18" width="16" height="16" aria-hidden="true">
-                <rect x="3" y="4" width="4" height="4" rx="1" />
-                <path d="M9.5 6h5.5" />
-                <rect x="3" y="10" width="4" height="4" rx="1" />
-                <path d="M9.5 12h5.5" />
-              </svg>
+              <BarIcon name="tabs-vertical" />
             </button>
           </div>
           <span class="csep"></span>
@@ -1934,9 +1845,8 @@
               editor.clearTableTarget();
             }}
           >
-            <svg viewBox="0 0 18 18" width="16" height="16" aria-hidden="true">
-              <rect x="2.5" y="3.5" width="13" height="11" rx="1.5" />
-              <path d="M2.5 8.5h13M9 3.5v11" />
+            <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
+              <rect x="4" y="4" width="16" height="16" rx="1.8" /><path d="M4 12h16M12 4v16" />
             </svg>
           </button>
           <span class="csep"></span>
@@ -1948,7 +1858,7 @@
             use:barTip={"Bold"}
             onclick={() => updateTableCell(wire, tableCell.row, tableCell.col, { bold: !curCell.bold })}
           >
-            B
+            <BarIcon name="bold" />
           </button>
           <div class="seg" role="radiogroup" aria-label="Cell alignment">
             {#each [["left", "Align to left"], ["center", "Center horizontally"], ["right", "Align to right"]] as [al, lbl] (al)}
@@ -1962,14 +1872,10 @@
                 onclick={() =>
                   updateTableCell(wire, tableCell.row, tableCell.col, { align: al as TextAlign })}
               >
-                <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-                  {#if al === "left"}
-                    <path d="M2.5 4h11M2.5 8h7.5M2.5 12h9.5" />
-                  {:else if al === "center"}
-                    <path d="M2.5 4h11M4.2 8h7.6M3.2 12h9.6" />
-                  {:else}
-                    <path d="M2.5 4h11M6 8h7.5M4 12h9.5" />
-                  {/if}
+                <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
+                  {#if al === "left"}<path d="M4 6h16M4 12h11M4 18h16" />
+                  {:else if al === "center"}<path d="M4 6h16M6.5 12h11M4 18h16" />
+                  {:else}<path d="M4 6h16M9 12h11M4 18h16" />{/if}
                 </svg>
               </button>
             {/each}
@@ -2014,9 +1920,7 @@
               use:barTip={"Fill"}
               onclick={() => updateTableCell(wire, tableCell.row, tableCell.col, { fillStyle: "fill" })}
             >
-              <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-                <rect x="3" y="3" width="10" height="10" rx="2" fill="currentColor" stroke="none" />
-              </svg>
+              <BarIcon name="fill" />
             </button>
             <button
               class="cbtn sm"
@@ -2027,18 +1931,7 @@
               use:barTip={"Outline"}
               onclick={() => updateTableCell(wire, tableCell.row, tableCell.col, { fillStyle: "outline" })}
             >
-              <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-                <rect
-                  x="3"
-                  y="3"
-                  width="10"
-                  height="10"
-                  rx="2"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="1.8"
-                />
-              </svg>
+              <BarIcon name="outline" />
             </button>
           </div>
           <div class="pal-wrap">
@@ -2055,21 +1948,13 @@
               }}
             >
               {#if curCell.icon}
-                <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true">
                   {#each ICON_PATHS[curCell.icon] ?? [] as d (d)}
                     <path {d} />
                   {/each}
                 </svg>
               {:else}
-                <svg viewBox="0 0 22 22" width="18" height="18" aria-hidden="true">
-                  <path
-                    d="M7 9.8C4.8 8.3 3.5 7 3.5 5.4a2 2 0 0 1 3.5-1.3A2 2 0 0 1 10.5 5.4c0 1.6-1.3 2.9-3.5 4.4Z"
-                  />
-                  <path d="M14 11.5V5.5l4-1v6" />
-                  <circle cx="12.7" cy="11.5" r="1.3" />
-                  <circle cx="16.7" cy="10.5" r="1.3" />
-                  <path d="M8.5 14.5a3 3 0 1 0 3.2 3.6 2.3 2.3 0 0 1-3.2-3.6Z" />
-                </svg>
+                <BarIcon name="icons" />
               {/if}
               <span class="btn-corner" aria-hidden="true"></span>
             </button>
@@ -2092,9 +1977,8 @@
               editor.clearTableTarget();
             }}
           >
-            <svg viewBox="0 0 18 18" width="16" height="16" aria-hidden="true">
-              <rect x="2.5" y="3.5" width="13" height="11" rx="1.5" />
-              <path d="M2.5 8.5h13M9 3.5v11" />
+            <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
+              <rect x="4" y="4" width="16" height="16" rx="1.8" /><path d="M4 12h16M12 4v16" />
             </svg>
           </button>
           <span class="csep"></span>
@@ -2129,7 +2013,7 @@
                 editor.clearTableTarget();
               }}
             >
-              <Trash2 size={14} />
+              <Trash2 size={22} strokeWidth={1.64} />
             </button>
           {:else}
             <button
@@ -2162,7 +2046,7 @@
                 editor.clearTableTarget();
               }}
             >
-              <Trash2 size={14} />
+              <Trash2 size={22} strokeWidth={1.64} />
             </button>
           {/if}
         {:else}
@@ -2218,21 +2102,22 @@
                 title={opt.label}
                 onclick={() => editor.updateSelected("Table style", () => ({ tableStyle: opt.id }))}
               >
-                <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
                   {#if opt.id === "plain-header"}
-                    <rect x="2.5" y="3" width="11" height="10" rx="1.5" />
-                    <path d="M2.5 6.5h11" />
+                    <rect x="5" y="5" width="14" height="14" rx="1.8" />
+                    <path d="M5 9h14" />
                   {:else if opt.id === "contrasting-header"}
-                    <rect x="2.5" y="3" width="11" height="10" rx="1.5" />
-                    <rect x="2.5" y="3" width="11" height="3.5" rx="1" fill="currentColor" stroke="none" />
+                    <rect x="5" y="5" width="14" height="14" rx="1.8" />
+                    <path d="M5.5 9V6.5q0-1 1-1h11q1 0 1 1V9Z" fill="currentColor" stroke="none" />
+                    <path d="M5 9h14" />
                   {:else if opt.id === "alternating-rows"}
-                    <rect x="2.5" y="3" width="11" height="10" rx="1.5" />
-                    <rect x="2.5" y="3" width="11" height="3" fill="currentColor" stroke="none" />
-                    <path d="M2.5 9.5h11" />
+                    <rect x="5" y="5" width="14" height="14" rx="1.8" />
+                    <path d="M5.5 9V6.5q0-1 1-1h11q1 0 1 1V9Z" fill="currentColor" stroke="none" />
+                    <path d="M5 13.5h14" />
                   {:else if opt.id === "without-header"}
-                    <rect x="2.5" y="3" width="11" height="10" rx="1.5" />
+                    <rect x="5" y="5" width="14" height="14" rx="1.8" />
                   {:else}
-                    <rect x="2.5" y="3" width="11" height="10" rx="1.5" fill="currentColor" stroke="none" />
+                    <rect x="5" y="5" width="14" height="14" rx="1.8" fill="currentColor" stroke="none" />
                   {/if}
                 </svg>
               </button>
@@ -2255,11 +2140,7 @@
               wireShapeOpen = next;
             }}
           >
-            <svg viewBox="0 0 18 18" width="16" height="16" aria-hidden="true">
-              <path d="M4.5 3.5l2.5 2.5-2.5 2.5-2.5-2.5Z" />
-              <rect x="9.5" y="3.5" width="5.5" height="5.5" rx="1" />
-              <circle cx="6.5" cy="13" r="2.7" />
-            </svg>
+            <BarIcon name="shapes" />
             <span class="btn-corner" aria-hidden="true"></span>
           </button>
           {#if wireShapeOpen}
@@ -2332,39 +2213,15 @@
               title={lbl}
               onclick={() => editor.updateSelected("Fill style", () => ({ fillStyle: id as WireFillStyle }))}
             >
-              <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-                {#if id === "fill"}
-                  <rect x="3" y="3" width="10" height="10" rx="2" fill="currentColor" stroke="none" />
-                {:else if id === "outline"}
-                  <rect
-                    x="3"
-                    y="3"
-                    width="10"
-                    height="10"
-                    rx="2"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="1.8"
-                  />
-                {:else if id === "dash"}
-                  <rect
-                    x="3"
-                    y="3"
-                    width="10"
-                    height="10"
-                    rx="2"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="1.6"
-                    stroke-dasharray="2.5 2"
-                  />
-                {:else}
-                  <rect x="3" y="3" width="4" height="4" fill="currentColor" stroke="none" opacity="0.85" />
-                  <rect x="9" y="3" width="4" height="4" fill="currentColor" stroke="none" opacity="0.3" />
-                  <rect x="3" y="9" width="4" height="4" fill="currentColor" stroke="none" opacity="0.3" />
-                  <rect x="9" y="9" width="4" height="4" fill="currentColor" stroke="none" opacity="0.85" />
-                {/if}
-              </svg>
+              <BarIcon
+                name={id === "fill"
+                  ? "fill"
+                  : id === "outline"
+                    ? "outline"
+                    : id === "dash"
+                      ? "dash"
+                      : "transparent"}
+              />
             </button>
           {/each}
         </div>
@@ -2382,21 +2239,13 @@
             }}
           >
             {#if wire.icon}
-              <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true">
                 {#each ICON_PATHS[wire.icon] ?? [] as d (d)}
                   <path {d} />
                 {/each}
               </svg>
             {:else}
-              <svg viewBox="0 0 22 22" width="18" height="18" aria-hidden="true">
-                <path
-                  d="M7 9.8C4.8 8.3 3.5 7 3.5 5.4a2 2 0 0 1 3.5-1.3A2 2 0 0 1 10.5 5.4c0 1.6-1.3 2.9-3.5 4.4Z"
-                />
-                <path d="M14 11.5V5.5l4-1v6" />
-                <circle cx="12.7" cy="11.5" r="1.3" />
-                <circle cx="16.7" cy="10.5" r="1.3" />
-                <path d="M8.5 14.5a3 3 0 1 0 3.2 3.6 2.3 2.3 0 0 1-3.2-3.6Z" />
-              </svg>
+              <BarIcon name="icons" />
             {/if}
             <span class="btn-corner" aria-hidden="true"></span>
           </button>
@@ -2422,9 +2271,7 @@
             onclick={() =>
               editor.updateSelected("Line style", (e) => ({ style: { ...e.style, strokeStyle: "solid" } }))}
           >
-            <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
-              <path d="M3 13L13 3" stroke-width="1.8" />
-            </svg>
+            <BarIcon name="line" />
           </button>
           <button
             class="cbtn sm"
@@ -2436,9 +2283,7 @@
             onclick={() =>
               editor.updateSelected("Line style", (e) => ({ style: { ...e.style, strokeStyle: "dashed" } }))}
           >
-            <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
-              <path d="M3 13L13 3" stroke-width="1.8" stroke-dasharray="3 2.5" />
-            </svg>
+            <BarIcon name="line-dash" />
           </button>
         </div>
         <div class="pal-wrap">
@@ -2481,9 +2326,7 @@
               closeWirePopovers();
             }}
           >
-            <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
-              <path d="M10.5 3.5L6 8l4.5 4.5" />
-            </svg>
+            <BarIcon name="back" />
           </button>
           <SizeStepper
             value={textSizeIdOf(wire.font.size)}
@@ -2509,7 +2352,7 @@
             use:barTip={"Bold"}
             onclick={() => editor.setFont({ bold: !wire.font.bold })}
           >
-            B
+            <BarIcon name="bold" />
           </button>
         {:else}
           <button
@@ -2518,7 +2361,7 @@
             use:barTip={{ label: "Add text", keys: ["Enter"] }}
             onclick={() => editor.startEditing(wire.id, "text")}
           >
-            T
+            <BarIcon name="text" />
           </button>
           <SizeStepper
             value={ws}
@@ -2542,7 +2385,7 @@
             onclick={() =>
               editor.updateSelected("Annotation number", () => ({ showNumber: !wire.showNumber }))}
           >
-            #
+            <BarIcon name="hash" />
           </button>
           <button
             class="cbtn"
@@ -2553,11 +2396,7 @@
             onclick={() =>
               editor.updateSelected("Toggle author", () => ({ showAuthor: wire.showAuthor === false }))}
           >
-            <svg viewBox="0 0 18 18" width="16" height="16" aria-hidden="true">
-              <circle cx="7.5" cy="6" r="2.5" />
-              <path d="M3 14.5c0-2.5 2-4 4.5-4s4.5 1.5 4.5 4" />
-              <path d="M13 11.5l2.5-2.5 1 1-2.5 2.5-1.5.5Z" />
-            </svg>
+            <BarIcon name="author" />
           </button>
           <div class="pal-wrap">
             <button
@@ -2573,21 +2412,13 @@
               }}
             >
               {#if wire.icon}
-                <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true">
                   {#each ICON_PATHS[wire.icon] ?? [] as d (d)}
                     <path {d} />
                   {/each}
                 </svg>
               {:else}
-                <svg viewBox="0 0 22 22" width="18" height="18" aria-hidden="true">
-                  <path
-                    d="M7 9.8C4.8 8.3 3.5 7 3.5 5.4a2 2 0 0 1 3.5-1.3A2 2 0 0 1 10.5 5.4c0 1.6-1.3 2.9-3.5 4.4Z"
-                  />
-                  <path d="M14 11.5V5.5l4-1v6" />
-                  <circle cx="12.7" cy="11.5" r="1.3" />
-                  <circle cx="16.7" cy="10.5" r="1.3" />
-                  <path d="M8.5 14.5a3 3 0 1 0 3.2 3.6 2.3 2.3 0 0 1-3.2-3.6Z" />
-                </svg>
+                <BarIcon name="icons" />
               {/if}
               <span class="btn-corner" aria-hidden="true"></span>
             </button>
@@ -2638,9 +2469,7 @@
               use:barTip={"Fill"}
               onclick={() => editor.updateSelected("Fill style", () => ({ fillStyle: "fill" }))}
             >
-              <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-                <rect x="3" y="3" width="10" height="10" rx="2" fill="currentColor" stroke="none" />
-              </svg>
+              <BarIcon name="fill" />
             </button>
             <button
               class="cbtn sm"
@@ -2651,18 +2480,7 @@
               use:barTip={"Outline"}
               onclick={() => editor.updateSelected("Fill style", () => ({ fillStyle: "outline" }))}
             >
-              <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-                <rect
-                  x="3"
-                  y="3"
-                  width="10"
-                  height="10"
-                  rx="2"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="1.8"
-                />
-              </svg>
+              <BarIcon name="outline" />
             </button>
           </div>
         {/if}
@@ -2728,14 +2546,7 @@
             title={label}
             onclick={() => editor.updateSelected("Icon style", () => ({ variant: v }))}
           >
-            <svg
-              viewBox="0 0 16 16"
-              width="16"
-              height="16"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.6"
-            >
+            <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor">
               <rect
                 x="3"
                 y="3"
@@ -2771,7 +2582,7 @@
             textMode = false;
           }}
         >
-          <X size={16} />
+          <X size={24} strokeWidth={1.5} />
         </button>
         <span class="csep"></span>
         <div class="seg" role="group" aria-label="Text size">
@@ -2781,7 +2592,7 @@
             use:barTip={{ label: "Decrease text size", keys: [MOD_KEY, ALT_KEY, "-"] }}
             onclick={() => stepGenericTextSize(connFont.size, -1)}
           >
-            −
+            <BarIcon name="minus" />
           </button>
           <div class="pal-wrap">
             <button
@@ -2796,6 +2607,7 @@
               }}
             >
               {textSizeLabelOf(connFont.size)}
+              <span class="btn-corner" aria-hidden="true"></span>
             </button>
             {#if textSizeOpen}
               <div class="size-pop" role="listbox" aria-label="Text sizes" use:keepOnScreen>
@@ -2822,7 +2634,7 @@
             use:barTip={{ label: "Increase text size", keys: [MOD_KEY, ALT_KEY, "="] }}
             onclick={() => stepGenericTextSize(connFont.size, 1)}
           >
-            +
+            <BarIcon name="plus" />
           </button>
         </div>
         <span class="csep"></span>
@@ -2834,7 +2646,7 @@
           use:barTip={{ label: "Bold", keys: [MOD_KEY, "B"] }}
           onclick={() => editor.setFont({ bold: !connFont.bold })}
         >
-          <strong>B</strong>
+          <BarIcon name="bold" />
         </button>
         <span class="csep"></span>
         <div class="pal-wrap">
@@ -2876,13 +2688,7 @@
             use:barTip={"No background"}
             onclick={() => editor.setConnector({ labelBg: "none" })}
           >
-            <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
-              <rect x="2" y="2" width="4" height="4" fill="currentColor" stroke="none" />
-              <rect x="10" y="2" width="4" height="4" fill="currentColor" stroke="none" />
-              <rect x="6" y="6" width="4" height="4" fill="currentColor" stroke="none" />
-              <rect x="2" y="10" width="4" height="4" fill="currentColor" stroke="none" />
-              <rect x="10" y="10" width="4" height="4" fill="currentColor" stroke="none" />
-            </svg>
+            <BarIcon name="transparent" />
           </button>
           <button
             class="cbtn sm"
@@ -2893,9 +2699,7 @@
             use:barTip={"Solid background"}
             onclick={() => editor.setConnector({ labelBg: "solid" })}
           >
-            <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
-              <rect x="2.5" y="2.5" width="11" height="11" rx="2" fill="currentColor" stroke="none" />
-            </svg>
+            <BarIcon name="fill" />
           </button>
         </div>
       {:else}
@@ -2905,7 +2709,7 @@
           use:barTip={{ label: conn.text ? "Edit text" : "Add text", keys: ["Enter"] }}
           onclick={() => editor.startEditing(conn.id)}
         >
-          T
+          <BarIcon name="text" />
         </button>
         <span class="csep"></span>
         <div class="pal-wrap">
@@ -2947,9 +2751,7 @@
             use:barTip={"Outline"}
             onclick={() => setConnLineStyle("outline")}
           >
-            <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
-              <path d="M3 13 13 3" stroke-width="1.8" />
-            </svg>
+            <BarIcon name="line" />
           </button>
           <button
             class="cbtn sm"
@@ -2960,9 +2762,7 @@
             use:barTip={"Dash"}
             onclick={() => setConnLineStyle("dash")}
           >
-            <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
-              <path d="M3 13 13 3" stroke-width="1.8" stroke-dasharray="3.2 2.4" />
-            </svg>
+            <BarIcon name="line-dash" />
           </button>
           <button
             class="cbtn sm"
@@ -2973,9 +2773,7 @@
             use:barTip={"Fill"}
             onclick={() => setConnLineStyle("fill")}
           >
-            <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
-              <path d="M3.5 12.5 12.5 3.5" stroke-width="4" />
-            </svg>
+            <BarIcon name="line-fill" />
           </button>
         </div>
         <span class="csep"></span>
@@ -2993,7 +2791,7 @@
               <ArrowheadGlyph
                 kind={conn.arrowStart !== "none" ? conn.arrowStart : (conn.arrowStartLast ?? "arrow")}
                 direction="left"
-                size={18}
+                size={21}
               />
             </button>
             <button
@@ -3030,7 +2828,7 @@
           use:barTip={"Swap endpoints"}
           onclick={() => reverseConnectors(editor)}
         >
-          <svg viewBox="0 0 14 14" width="13" height="13" aria-hidden="true">
+          <svg viewBox="0 0 14 14" width="18" height="18" aria-hidden="true">
             <path d="M5.5 3.5 2 7l3.5 3.5Z" fill="currentColor" stroke="none" />
             <path d="M8.5 3.5 12 7l-3.5 3.5Z" fill="currentColor" stroke="none" />
           </svg>
@@ -3049,7 +2847,7 @@
               <ArrowheadGlyph
                 kind={conn.arrowEnd !== "none" ? conn.arrowEnd : (conn.arrowEndLast ?? "arrow")}
                 direction="right"
-                size={18}
+                size={21}
               />
             </button>
             <button
@@ -3096,11 +2894,11 @@
               use:barTip={"Line hops"}
               onclick={() => editor.setConnector({ jump: !conn.jump })}
             >
-              <svg viewBox="0 0 18 16" width="17" height="15" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
                 {#if conn.hopStyle === "arc"}
-                  <path d="M2 8h4.2a2.8 2.8 0 0 1 5.6 0H16M9 2v2M9 12v2" />
+                  <path d="M4 12h5a3 3 0 0 1 6 0h5M12 4v3M12 17v3" />
                 {:else}
-                  <path d="M2 8h14M9 2v3.2M9 10.8V14" />
+                  <path d="M4 12h16M12 4v5M12 15v5" />
                 {/if}
               </svg>
             </button>
@@ -3140,8 +2938,8 @@
                   hopMenuOpen = false;
                 }}
               >
-                <svg viewBox="0 0 18 16" width="18" height="16" aria-hidden="true">
-                  <path d="M2 8h4.2a2.8 2.8 0 0 1 5.6 0H16M9 2v2M9 12v2" />
+                <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+                  <path d="M4 12h5a3 3 0 0 1 6 0h5M12 4v3M12 17v3" />
                 </svg>
               </button>
               <button
@@ -3157,8 +2955,8 @@
                   hopMenuOpen = false;
                 }}
               >
-                <svg viewBox="0 0 18 16" width="18" height="16" aria-hidden="true">
-                  <path d="M2 8h14M9 2v3.2M9 10.8V14" />
+                <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+                  <path d="M4 12h16M12 4v5M12 15v5" />
                 </svg>
               </button>
             </div>
@@ -3173,10 +2971,14 @@
           use:barTip={"Elbow"}
           onclick={() => setRouting(conn.routing === "elbow" ? "straight" : "elbow")}
         >
-          <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
-            <path d="M3.5 12.5V9.5a1.5 1.5 0 0 1 1.5-1.5h6a1.5 1.5 0 0 0 1.5-1.5v-3" />
-            <circle cx="3.5" cy="12.5" r="1.4" fill="currentColor" stroke="none" />
-            <circle cx="12.5" cy="3.5" r="1.4" fill="currentColor" stroke="none" />
+          <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
+            <path d="M6 18v-3.5A2.5 2.5 0 0 1 8.5 12h7a2.5 2.5 0 0 0 2.5-2.5V6" /><circle
+              cx="6"
+              cy="19"
+              r="1.6"
+              fill="currentColor"
+              stroke="none"
+            /><circle cx="18" cy="5" r="1.6" fill="currentColor" stroke="none" />
           </svg>
         </button>
       {/if}
@@ -3207,7 +3009,7 @@
         use:barTip={info.conn ? { label: "Add like this" } : { label: "Duplicate", keys: [MOD_KEY, "D"] }}
         onclick={() => editor.duplicate()}
       >
-        <Copy size={16} />
+        <BarIcon name="copy" />
       </button>
     {/if}
     {#if (info.wire && (textMode || info.editingWire) && info.wire.kind !== "table") || ((info.shapes || info.conn) && (textMode || info.editingShape || info.editingConn))}
@@ -3510,7 +3312,7 @@
         use:barTip={{ label: "Bring to front", keys: ["]"] }}
         onclick={() => editor.reorder("front")}
       >
-        <BringToFront size={17} />
+        <BringToFront size={22} strokeWidth={1.64} />
       </button>
       <button
         class="cbtn"
@@ -3518,7 +3320,7 @@
         use:barTip={{ label: "Send to back", keys: ["["] }}
         onclick={() => editor.reorder("back")}
       >
-        <SendToBack size={17} />
+        <SendToBack size={22} strokeWidth={1.64} />
       </button>
       {#if info.grouped}
         <button
@@ -3527,7 +3329,7 @@
           use:barTip={{ label: "Ungroup", keys: [MOD_KEY, "⇧G"] }}
           onclick={() => editor.ungroup()}
         >
-          <Ungroup size={17} />
+          <Ungroup size={22} strokeWidth={1.64} />
         </button>
       {:else if info.count > 1}
         <button
@@ -3536,7 +3338,7 @@
           use:barTip={{ label: "Group", keys: [MOD_KEY, "G"] }}
           onclick={() => editor.group()}
         >
-          <Group size={17} />
+          <Group size={22} strokeWidth={1.64} />
         </button>
       {/if}
       <button
@@ -3545,7 +3347,10 @@
         use:barTip={{ label: "Lock", keys: [MOD_KEY, "⇧L"] }}
         onclick={() => editor.toggleLock()}
       >
-        {#if info.locked}<Lock size={17} />{:else}<LockOpen size={17} />{/if}
+        {#if info.locked}<Lock size={22} strokeWidth={1.64} />{:else}<LockOpen
+            size={22}
+            strokeWidth={1.64}
+          />{/if}
       </button>
       <button
         class="cbtn"
@@ -3553,7 +3358,7 @@
         use:barTip={{ label: "Delete", keys: ["⌫"] }}
         onclick={() => editor.deleteSelection()}
       >
-        <Trash2 size={17} />
+        <Trash2 size={22} strokeWidth={1.64} />
       </button>
       <span class="csep"></span>
       <button
@@ -3562,7 +3367,7 @@
         use:barTip={{ label: "Deselect", keys: ["Esc"] }}
         onclick={() => editor.scene.setSelection([])}
       >
-        <X size={17} />
+        <X size={24} strokeWidth={1.5} />
       </button>
     {/if}
   </div>
@@ -3594,7 +3399,7 @@
   .cbtn {
     position: relative;
     min-width: 32px;
-    height: 30px;
+    height: 32px;
     padding: 0 7px;
     border: 0;
     border-radius: 6px;
@@ -3608,21 +3413,22 @@
       color 0.1s ease;
   }
   .cbtn.sm {
-    min-width: 28px;
-    padding: 0 6px;
+    min-width: 32px;
+    padding: 0 4px;
   }
+  .cbtn:has(> :global(svg:not(.ah-glyph))),
   .cbtn.has-corner {
-    padding-right: 9px;
+    padding: 0 4px;
   }
   .btn-corner {
     position: absolute;
-    right: 3px;
-    bottom: 3px;
+    right: 2px;
+    bottom: 2px;
     width: 0;
     height: 0;
     border-style: solid;
-    border-width: 0 0 5px 5px;
-    border-color: transparent transparent rgba(255, 255, 255, 0.55) transparent;
+    border-width: 0 0 4px 4px;
+    border-color: transparent transparent #79b3e8 transparent;
     pointer-events: none;
   }
   .cbtn:hover:not(:disabled),
@@ -3661,16 +3467,6 @@
     display: flex;
     align-items: center;
     gap: 2px;
-  }
-  .kind {
-    width: 14px;
-    height: 14px;
-    border-radius: 3px;
-    border: 1.5px solid currentColor;
-    box-sizing: border-box;
-  }
-  .kind.fill {
-    background: currentColor;
   }
   .pal-wrap {
     position: relative;
@@ -3717,16 +3513,20 @@
     outline-offset: 2px;
   }
   .cbtn svg {
+    flex-shrink: 0;
     fill: none;
     stroke: currentColor;
-    stroke-width: 1.65;
+    stroke-width: 1.5;
     stroke-linecap: round;
     stroke-linejoin: round;
   }
   .cbtn.txt {
     font-size: 12px;
-    font-weight: 600;
-    min-width: 26px;
+    font-weight: 500;
+    min-width: 32px;
+  }
+  .cbtn.txt:has(> :global(svg)) {
+    padding: 0 4px;
   }
   .cbtn.wide {
     padding: 0 9px;
@@ -3912,7 +3712,7 @@
   .cb-split {
     display: inline-flex;
     align-items: center;
-    height: 30px;
+    height: 32px;
     border-radius: 6px;
     background: rgba(255, 255, 255, 0.08);
     overflow: hidden;
@@ -3922,7 +3722,7 @@
   }
   .cb-split-main,
   .cb-split-more {
-    height: 30px;
+    height: 32px;
     border: 0;
     background: transparent;
     color: #ffffff;
@@ -3932,11 +3732,11 @@
     transition: background 0.1s ease;
   }
   .cb-split-main {
-    min-width: 30px;
-    padding: 0 6px;
+    min-width: 32px;
+    padding: 0 5px;
   }
   .cb-split-more {
-    width: 16px;
+    width: 18px;
     padding: 0;
     border-left: 1px solid rgba(255, 255, 255, 0.12);
   }
@@ -4013,5 +3813,26 @@
   }
   .cb-hop-opt.on {
     background: var(--cb-active);
+  }
+
+  .cbtn :global(svg path:not([stroke-dasharray])),
+  .cbtn :global(svg rect:not([stroke-dasharray])),
+  .cbtn :global(svg circle),
+  .cbtn :global(svg ellipse),
+  .cbtn :global(svg line),
+  .cbtn :global(svg polyline),
+  .cbtn :global(svg polygon),
+  .cb-split-main :global(svg :is(path, circle)),
+  .cb-hop-opt :global(svg :is(path, circle)),
+  .pcell.shape :global(svg :is(path, rect, circle, ellipse)) {
+    stroke-width: 1.5px;
+    vector-effect: non-scaling-stroke;
+  }
+  .cbtn :global(svg :is(.thick, path[stroke-width="4"])) {
+    stroke-width: 4.5px;
+  }
+  .cbtn :global(svg [stroke-dasharray]) {
+    stroke-width: 1.5px;
+    vector-effect: non-scaling-stroke;
   }
 </style>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import BarIcon from "./BarIcon.svelte";
   import { barTip } from "./tooltip.svelte";
   export interface SizeOption {
     id: string;
@@ -51,9 +52,7 @@
     use:barTip={"Decrease size"}
     onclick={() => canDecrease && onSelect(options[index - 1]!.id)}
   >
-    <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
-      <path d="M3.5 8h9" />
-    </svg>
+    <BarIcon name="minus" />
   </button>
   <div class="cb-step-mid-wrap">
     <button
@@ -95,9 +94,7 @@
     use:barTip={"Increase size"}
     onclick={() => canIncrease && onSelect(options[index + 1]!.id)}
   >
-    <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
-      <path d="M3.5 8h9M8 3.5v9" />
-    </svg>
+    <BarIcon name="plus" />
   </button>
 </div>
 
@@ -108,7 +105,7 @@
     background: rgba(255, 255, 255, 0.08);
     border-radius: 6px;
     padding: 0;
-    height: 30px;
+    height: 32px;
   }
   .cb-step-mid-wrap {
     position: relative;
@@ -117,9 +114,9 @@
   }
   .cb-step-btn {
     position: relative;
-    height: 30px;
-    min-width: 28px;
-    padding: 0 7px;
+    height: 32px;
+    min-width: 32px;
+    padding: 0 4px;
     border: 0;
     border-radius: 6px;
     background: transparent;
@@ -146,12 +143,6 @@
     opacity: 0.45;
     cursor: default;
   }
-  .cb-step-btn svg {
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 1.8;
-    stroke-linecap: round;
-  }
   .cb-step-mid {
     min-width: 34px;
     border-left: 1px solid rgba(255, 255, 255, 0.08);
@@ -160,13 +151,14 @@
   }
   .cb-corner {
     position: absolute;
-    right: 3px;
-    bottom: 3px;
+    right: 2px;
+    bottom: 2px;
     width: 0;
     height: 0;
     border-style: solid;
-    border-width: 0 0 5px 5px;
-    border-color: transparent transparent rgba(255, 255, 255, 0.55) transparent;
+    border-width: 0 0 4px 4px;
+    border-color: transparent transparent #79b3e8 transparent;
+    pointer-events: none;
   }
   .cb-size-menu {
     position: absolute;

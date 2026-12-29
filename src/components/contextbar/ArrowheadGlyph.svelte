@@ -51,7 +51,7 @@
   .ah-glyph {
     fill: none;
     stroke: currentColor;
-    stroke-width: 1.7;
+    stroke-width: 1.65;
     stroke-linecap: round;
     stroke-linejoin: round;
     display: block;
