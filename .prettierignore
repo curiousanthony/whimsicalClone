@@ -3,7 +3,7 @@ node_modules
 src-tauri/target
 src-tauri/gen
 prototypes
-pnpm-lock.yaml
+bun.lock
 playwright-report
 test-results
 src-tauri/icons

@@ -26,15 +26,15 @@ brew install --cask ./Casks/whimsy.rb
 
 - macOS 13+ (for native Tauri builds; Linux/macOS work for the web build and tests)
 - Node 22
-- pnpm 10
-- Rust stable (`rustup`) + Xcode Command Line Tools (for `pnpm tauri`)
+- Bun 1.4+
+- Rust stable (`rustup`) + Xcode Command Line Tools (for `bun run tauri`)
 
 ### Dev Loop
 
 ```sh
-pnpm install
-pnpm tauri dev      # opens the native macOS window with hot reload
-pnpm dev            # runs the UI in a browser at http://localhost:1420 (in-browser file store)
+bun install
+bun run tauri dev      # opens the native macOS window with hot reload
+bun run dev            # runs the UI in a browser at http://localhost:1420 (in-browser file store)
 ```
 
 ### Checks & Tests
@@ -42,17 +42,17 @@ pnpm dev            # runs the UI in a browser at http://localhost:1420 (in-brow
 These same checks run in CI on every pull request:
 
 ```sh
-pnpm check          # svelte-check + TypeScript (strict)
-pnpm lint           # ESLint + Prettier
-pnpm test           # Vitest unit tests
-pnpm test:e2e       # Playwright end-to-end tests (builds and serves the web build)
+bun run check          # svelte-check + TypeScript (strict)
+bun run lint           # ESLint + bun fmt --check
+bun run test           # Vitest unit tests
+bun run test:e2e       # Playwright end-to-end tests (builds and serves the web build)
 cargo test --manifest-path src-tauri/Cargo.toml
 ```
 
 ### Build a `.app` Locally
 
 ```sh
-pnpm tauri build --bundles app
+bun run tauri build --bundles app
 open "src-tauri/target/release/bundle/macos/Whimsy.app"
 ```
 
