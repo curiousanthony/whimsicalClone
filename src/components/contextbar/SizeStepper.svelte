@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { barTip } from "./tooltip.svelte";
   export interface SizeOption {
     id: string;
     label: string;
@@ -47,7 +48,7 @@
     type="button"
     disabled={!canDecrease}
     aria-label="Decrease size"
-    title="Decrease size"
+    use:barTip={"Decrease size"}
     onclick={() => canDecrease && onSelect(options[index - 1]!.id)}
   >
     <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
@@ -60,7 +61,7 @@
       class:open
       type="button"
       aria-label="Select size"
-      title="Select size"
+      use:barTip={"Select size"}
       aria-haspopup="listbox"
       aria-expanded={open}
       onclick={onToggle}
@@ -91,7 +92,7 @@
     type="button"
     disabled={!canIncrease}
     aria-label="Increase size"
-    title="Increase size"
+    use:barTip={"Increase size"}
     onclick={() => canIncrease && onSelect(options[index + 1]!.id)}
   >
     <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">

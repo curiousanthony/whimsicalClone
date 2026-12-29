@@ -65,3 +65,67 @@ export const WHIMSICAL_COLORS: readonly { name: string; hex: string }[] = [
   { name: "Orange", hex: "#E8843C" },
   { name: "Yellow", hex: "#F0C54F" },
 ] as const;
+
+export type ShapeStyleMode = "fill" | "outline" | "dash";
+
+/** Border colour for a chosen Whimsical hex (White uses light blue-gray #C4CFDA so it stays visible). */
+export function shapeBorderFor(hex: string): string {
+  return hex.toUpperCase() === "#FFFFFF" ? "#C4CFDA" : hex;
+}
+
+/** Pale tinted interior for Outline / Dash mode (White stays #FFFFFF; other colours mix 18% with white). */
+export function shapeTintFor(hex: string): string {
+  const clean = hex.trim().replace(/^#/, "");
+  if (clean.toUpperCase() === "FFFFFF" || clean.length !== 6) return "#FFFFFF";
+  const n = parseInt(clean, 16);
+  if (Number.isNaN(n)) return "#FFFFFF";
+  const r = Math.round(((n >> 16) & 255) * 0.18 + 255 * 0.82);
+  const g = Math.round(((n >> 8) & 255) * 0.18 + 255 * 0.82);
+  const b = Math.round((n & 255) * 0.18 + 255 * 0.82);
+  return "#" + [r, g, b].map((v) => v.toString(16).padStart(2, "0")).join("");
+}
+
+/** Current mutually-exclusive shape mode: Fill, Outline, or Dash. */
+export function shapeStyleModeOf(st: ElementStyle): ShapeStyleMode {
+  if (st.strokeStyle === "none") return "fill";
+  if (st.strokeStyle === "dashed") return "dash";
+  return "outline";
+}
+
+/** Whether the shape's independent Transparent toggle is active. */
+export function isShapeTransparent(st: ElementStyle): boolean {
+  return st.fill === "transparent";
+}
+
+/** Canonical base colour hex of a shape (maps #C4CFDA border with white fill back to #FFFFFF). */
+export function shapeColorHexOf(st: ElementStyle): string {
+  if (st.strokeStyle === "none") return st.fill;
+  if (
+    st.stroke.toUpperCase() === "#C4CFDA" &&
+    (st.fill.toUpperCase() === "#FFFFFF" || st.fill === "transparent")
+  ) {
+    return "#FFFFFF";
+  }
+  return st.stroke;
+}
+
+export function applyShapeStyle(hex: string, mode: ShapeStyleMode, transparent: boolean): ElementStyle {
+  const border = shapeBorderFor(hex);
+  const tint = shapeTintFor(hex);
+  if (mode === "fill") {
+    return {
+      fill: hex.toUpperCase() === "#FFFFFF" ? "#FFFFFF" : hex,
+      stroke: border,
+      strokeStyle: "none",
+      strokeWidth: DIAGRAM_STROKE_WIDTH,
+      opacity: 1,
+    };
+  }
+  return {
+    fill: transparent ? "transparent" : tint,
+    stroke: border,
+    strokeStyle: mode === "dash" ? "dashed" : "solid",
+    strokeWidth: DIAGRAM_STROKE_WIDTH,
+    opacity: 1,
+  };
+}

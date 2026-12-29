@@ -152,7 +152,7 @@ export function pasteStyle(editor: Editor) {
         ? { ...e.style, stroke: s.style.stroke, strokeStyle: s.style.strokeStyle }
         : { ...s.style };
     const patch: Record<string, unknown> = { style };
-    if (s.font && "font" in e) patch.font = { ...(s.font as object), align: e.font.align };
+    if (s.font && "font" in e && e.font) patch.font = { ...(s.font as object), align: e.font.align };
     return patch as Partial<BoardElement>;
   });
 }

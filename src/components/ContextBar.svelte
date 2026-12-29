@@ -1,7 +1,17 @@
 <script lang="ts">
   import { Copy, BringToFront, SendToBack, Group, Ungroup, Lock, LockOpen, Trash2, X } from "@lucide/svelte";
   import type { Editor } from "../lib/canvas/editor";
-  import { PALETTE, applyStyleKind, styleKindOf, type ShapeStyleKind } from "../lib/canvas/style";
+  import { isMac } from "../lib/platform";
+  import {
+    PALETTE,
+    applyShapeStyle,
+    isShapeTransparent,
+    shapeColorHexOf,
+    shapeStyleModeOf,
+    styleKindOf,
+    type ShapeStyleKind,
+    type ShapeStyleMode,
+  } from "../lib/canvas/style";
   import { reverseConnectors } from "../lib/canvas/menu";
   import {
     align,
@@ -22,9 +32,15 @@
   import MoreDotsIcon from "./contextbar/MoreDotsIcon.svelte";
   import SizeStepper from "./contextbar/SizeStepper.svelte";
   import StateDropdown from "./contextbar/StateDropdown.svelte";
+  import ArrowheadGlyph from "./contextbar/ArrowheadGlyph.svelte";
+  import ArrowheadMenu from "./contextbar/ArrowheadMenu.svelte";
+  import BarTooltip from "./contextbar/BarTooltip.svelte";
+  import { barTip, barTooltipState } from "./contextbar/tooltip.svelte";
   import type {
-    Arrowhead,
+    ConnectorArrowheadKind,
     ConnectorElement,
+    ConnectorHopStyle,
+    ShapeElement,
     DeviceKind,
     FrameElement,
     IconElement,
@@ -41,7 +57,6 @@
     WireState,
     WireTabState,
     WireTableStyle,
-    ShapeKind,
   } from "../lib/canvas/types";
   import { SHAPE_KINDS } from "../lib/canvas/types";
   import { ICON_PATHS } from "../lib/canvas/icon-data";
@@ -73,7 +88,13 @@
   let shapeOpen = $state(false);
   let moreOpen = $state(false);
   let arrowMenu = $state<"start" | "end" | null>(null);
+  let hopMenuOpen = $state(false);
+  let shapeIconOpen = $state(false);
+  let shapeIconVariant = $state<IconVariant>("outline");
+  let connColorOpen = $state(false);
   let wireIconOpen = $state(false);
+  const MOD_KEY = isMac ? "⌘" : "Ctrl";
+  const ALT_KEY = isMac ? "⌥" : "Alt";
   let wireStateOpen = $state(false);
   let wireShapeOpen = $state(false);
   let sizeMenuOpen = $state(false);
@@ -229,13 +250,6 @@
     }
   }
   let sub = $state<"copyas" | "arrange" | "align" | null>(null);
-  const ARROWS: [Arrowhead, string][] = [
-    ["none", "None"],
-    ["arrow", "Arrow"],
-    ["triangle", "Triangle"],
-    ["circle", "Circle"],
-  ];
-  const hexOf = (c: string) => (/^#[0-9a-f]{6}$/i.test(c) ? c : "#ffffff");
   function parseHex(v: string): string | null {
     const t = v.trim().replace(/^#/, "");
     if (/^[0-9a-f]{6}$/i.test(t)) return "#" + t.toLowerCase();
@@ -248,18 +262,6 @@
           .toLowerCase()
       );
     return null;
-  }
-  /** Custom colour: keeps the current style kind, derives a light fill from the chosen colour. */
-  function setCustom(v: string) {
-    const hex = parseHex(v);
-    if (!hex) return;
-    const kind = info?.kind ?? "border";
-    const n = parseInt(hex.slice(1), 16);
-    const mix = (c: number) => Math.round(c + (255 - c) * 0.78);
-    const fill =
-      "#" +
-      [mix(n >> 16), mix((n >> 8) & 255), mix(n & 255)].map((c) => c.toString(16).padStart(2, "0")).join("");
-    editor.updateSelected("Colour", () => ({ style: styleFor({ name: "Custom", fill, stroke: hex }, kind) }));
   }
   function run(fn: () => unknown) {
     moreOpen = false;
@@ -276,15 +278,6 @@
     editor.updateSelected("Colour", (e) => ({ style: { ...e.style, stroke: hex, fill: hex } }));
     paletteOpen = false;
   }
-  function setLineStyle(k: string) {
-    editor.updateSelected("Line style", (e) => ({
-      style: {
-        ...e.style,
-        strokeStyle: k === "dashed" ? "dashed" : "solid",
-        strokeWidth: k === "thick" ? 7 : 4,
-      },
-    }));
-  }
 
   const selectionKey = $derived.by(() => {
     void version;
@@ -297,8 +290,12 @@
       closeWirePopovers();
       shapeOpen = false;
       arrowMenu = null;
+      hopMenuOpen = false;
+      shapeIconOpen = false;
+      connColorOpen = false;
       sub = null;
       textMode = false;
+      barTooltipState.hideAll();
     }
     lastSelectionKey = key;
   });
@@ -347,8 +344,16 @@
     const frame = only === "frame" ? (first as FrameElement) : null;
     const icon = only === "icon" ? (first as IconElement) : null;
     const mindIcon = only === "mindnode" && sel.some((e) => e.type === "mindnode" && !!e.icon);
-    const editingWire = editor.editingId && wire && editor.editingId === wire.id;
-    if (editor.editingId && !editingWire) return null;
+    const shapeEl = only === "shape" ? (first as ShapeElement) : null;
+    const editingWire = !!(editor.editingId && wire && editor.editingId === wire.id);
+    const editingShape = !!(
+      editor.editingId &&
+      shapeEl &&
+      sel.length === 1 &&
+      editor.editingId === shapeEl.id
+    );
+    const editingConn = !!(editor.editingId && conn && sel.length === 1 && editor.editingId === conn.id);
+    if (editor.editingId && !editingWire && !editingShape && !editingConn) return null;
     return {
       colour,
       kind,
@@ -358,7 +363,14 @@
       top,
       left,
       shapes: only === "shape",
-      shapeKind: only === "shape" ? (first as { shape: ShapeKind }).shape : null,
+      shapeEl,
+      shapeKind: shapeEl ? shapeEl.shape : null,
+      shapeMode: shapeEl ? shapeStyleModeOf(shapeEl.style) : ("outline" as ShapeStyleMode),
+      shapeTransparent: shapeEl ? isShapeTransparent(shapeEl.style) : false,
+      shapeColorHex: shapeEl ? shapeColorHexOf(shapeEl.style) : "#FFFFFF",
+      rotation: shapeEl ? (shapeEl.rotation ?? 0) : 0,
+      editingShape,
+      editingConn,
       stroke: first.style.stroke,
       sticky: only === "sticky",
       conn,
@@ -377,14 +389,76 @@
     };
   });
 
-  function setColour(c: (typeof PALETTE)[number]) {
-    const kind = info?.kind ?? "border";
-    editor.updateSelected("Colour", () => ({ style: styleFor(c, kind) }));
-    paletteOpen = false;
+  function setShapeColorHex(hex: string) {
+    const mode = info?.shapeMode ?? "outline";
+    const transparent = info?.shapeTransparent ?? false;
+    editor.updateSelected("Color", () => ({ style: applyShapeStyle(hex, mode, transparent) }));
   }
-  function setKind(kind: ShapeStyleKind) {
-    const c = info?.colour ?? PALETTE[0]!;
-    editor.updateSelected("Style", () => ({ style: styleFor(c, kind) }));
+  function setShapeMode(mode: ShapeStyleMode) {
+    const hex = info?.shapeColorHex ?? "#FFFFFF";
+    const transparent = mode === "fill" ? false : (info?.shapeTransparent ?? false);
+    editor.updateSelected("Style", () => ({ style: applyShapeStyle(hex, mode, transparent) }));
+  }
+  function toggleShapeTransparent() {
+    const hex = info?.shapeColorHex ?? "#FFFFFF";
+    const curTransparent = info?.shapeTransparent ?? false;
+    const curMode = info?.shapeMode ?? "outline";
+    const nextTransparent = !curTransparent;
+    const nextMode: ShapeStyleMode = nextTransparent && curMode === "fill" ? "outline" : curMode;
+    editor.updateSelected("Transparent", () => ({ style: applyShapeStyle(hex, nextMode, nextTransparent) }));
+  }
+  function setConnLineStyle(kind: "outline" | "dash" | "fill") {
+    editor.updateSelected("Line style", (e) =>
+      e.type === "connector"
+        ? {
+            style: {
+              ...e.style,
+              strokeStyle: kind === "dash" ? "dashed" : "solid",
+              strokeWidth: kind === "fill" ? 20 : 4,
+            },
+          }
+        : {},
+    );
+  }
+  function toggleConnStart(c: ConnectorElement) {
+    if (c.arrowStart === "none") {
+      const next = c.arrowStartLast ?? "arrow";
+      editor.setConnector({ arrowStart: next, arrowStartLast: next });
+    } else {
+      const remember = c.arrowStart === "triangle" ? "arrow" : c.arrowStart;
+      editor.setConnector({ arrowStart: "none", arrowStartLast: remember });
+    }
+  }
+  function toggleConnEnd(c: ConnectorElement) {
+    if (c.arrowEnd === "none") {
+      const next = c.arrowEndLast ?? "arrow";
+      editor.setConnector({ arrowEnd: next, arrowEndLast: next });
+    } else {
+      const remember = c.arrowEnd === "triangle" ? "arrow" : c.arrowEnd;
+      editor.setConnector({ arrowEnd: "none", arrowEndLast: remember });
+    }
+  }
+  function selectConnStart(kind: ConnectorArrowheadKind) {
+    editor.setConnector({ arrowStart: kind, arrowStartLast: kind });
+    arrowMenu = null;
+  }
+  function selectConnEnd(kind: ConnectorArrowheadKind) {
+    editor.setConnector({ arrowEnd: kind, arrowEndLast: kind });
+    arrowMenu = null;
+  }
+  function stepGenericTextSize(current: number, dir: -1 | 1) {
+    const idx = TEXT_SIZES_ALL.reduce(
+      (best, t, i) =>
+        Math.abs(t.size - current) < Math.abs(TEXT_SIZES_ALL[best]!.size - current) ? i : best,
+      0,
+    );
+    const next = Math.max(0, Math.min(TEXT_SIZES_ALL.length - 1, idx + dir));
+    editor.setFont({ size: TEXT_SIZES_ALL[next]!.size });
+  }
+  function textSizeLabelOf(size: number): string {
+    return TEXT_SIZES_ALL.reduce((best, t) =>
+      Math.abs(t.size - size) < Math.abs(best.size - size) ? t : best,
+    ).label;
   }
   function setSticky(fill: string) {
     editor.updateSelected("Colour", (e) => ({ style: { ...e.style, fill } }));
@@ -406,11 +480,6 @@
     ["filled", "Filled"],
     ["outline", "Outline"],
   ];
-  function styleFor(c: (typeof PALETTE)[number], kind: ShapeStyleKind) {
-    const s = applyStyleKind(c, kind);
-    if (kind === "fill" && c.name === "White") s.fill = "#ffffff";
-    return s;
-  }
 </script>
 
 <svelte:window
@@ -422,6 +491,9 @@
         paletteOpen ||
         shapeOpen ||
         arrowMenu ||
+        hopMenuOpen ||
+        shapeIconOpen ||
+        connColorOpen ||
         wireIconOpen ||
         wireStateOpen ||
         wireShapeOpen ||
@@ -438,6 +510,9 @@
         paletteOpen ||
         shapeOpen ||
         arrowMenu ||
+        hopMenuOpen ||
+        shapeIconOpen ||
+        connColorOpen ||
         wireIconOpen ||
         wireStateOpen ||
         sizeMenuOpen
@@ -446,6 +521,9 @@
         paletteOpen = false;
         shapeOpen = false;
         arrowMenu = null;
+        hopMenuOpen = false;
+        shapeIconOpen = false;
+        connColorOpen = false;
         wireIconOpen = false;
         wireStateOpen = false;
         wireShapeOpen = false;
@@ -458,6 +536,24 @@
     }
     const tgt = e.target as HTMLElement | null;
     const inField = tgt && (tgt.tagName === "INPUT" || tgt.tagName === "TEXTAREA" || tgt.isContentEditable);
+    if (
+      !inField &&
+      !editor.editingId &&
+      e.shiftKey &&
+      !e.metaKey &&
+      !e.ctrlKey &&
+      !e.altKey &&
+      e.key.toLowerCase() === "x" &&
+      info?.shapes
+    ) {
+      e.preventDefault();
+      e.stopPropagation();
+      const next = !shapeIconOpen;
+      closeWirePopovers();
+      if (next && info.shapeEl?.iconVariant) shapeIconVariant = info.shapeEl.iconVariant;
+      shapeIconOpen = next;
+      return;
+    }
     if (
       !inField &&
       !editor.editingId &&
@@ -495,158 +591,329 @@
       if ((e.target as HTMLElement).tagName !== "INPUT") e.preventDefault();
     }}
   >
-    {#if info.shapes}
-      <button
-        class="cbtn txt big"
-        aria-label="Edit text"
-        title="Edit text"
-        onclick={() => editor.startEditing(editor.scene.selected()[0]!.id)}
-      >
-        T
-      </button>
-      <div class="pal-wrap">
+    {#if info.shapes && info.shapeEl}
+      {@const sh = info.shapeEl}
+      {#if info.editingShape || textMode}
         <button
           class="cbtn"
-          aria-label="Switch shape"
-          title="Switch shape"
-          aria-expanded={shapeOpen}
-          onclick={() => ((shapeOpen = !shapeOpen), (paletteOpen = false), (moreOpen = false))}
+          aria-label="Finish editing"
+          use:barTip={{ label: "Finish editing", keys: ["Esc"] }}
+          onclick={() => {
+            if (editor.editingId) editor.stopEditing();
+            textMode = false;
+          }}
         >
-          <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
-            <rect x="2.5" y="4" width="11" height="8" rx="1.5" />
-            <circle cx="13.5" cy="13" r="4" />
-          </svg>
-          <svg class="chev" viewBox="0 0 8 8" width="7" height="7" aria-hidden="true">
-            <path d="M1.5 3 4 5.5 6.5 3" />
-          </svg>
+          <X size={16} />
         </button>
-        {#if shapeOpen}
-          <div class="palette shapes" role="listbox" aria-label="Shapes" use:keepOnScreen>
-            {#each SHAPE_KINDS as k (k)}
-              <button
-                class="pcell shape"
-                role="option"
-                aria-selected={info.shapeKind === k}
-                class:on={info.shapeKind === k}
-                aria-label={k}
-                title={k}
-                onclick={() => (editor.setShapeKind(k), (shapeOpen = false))}
-              >
-                <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
-                  {#if k === "rect"}<rect x="3" y="5" width="18" height="14" rx="2" />
-                  {:else if k === "pill"}<rect x="2" y="6" width="20" height="12" rx="6" />
-                  {:else if k === "oval"}<ellipse cx="12" cy="12" rx="9" ry="8" />
-                  {:else if k === "diamond"}<path d="M12 3 22 12 12 21 2 12Z" />
-                  {:else if k === "triangle"}<path d="M12 4 22 20H2Z" />
-                  {:else if k === "trapezoid"}<path d="M7 5h10l5 14H2Z" />
-                  {:else if k === "hexagon"}<path d="M7 4h10l5 8-5 8H7l-5-8Z" />
-                  {:else if k === "cylinder"}<path
-                      d="M4 7c0-2 16-2 16 0v10c0 2-16 2-16 0Z M4 7c0 2 16 2 16 0"
-                    />
-                  {:else if k === "star"}<path
-                      d="m12 3 2.7 5.8 6.3.7-4.7 4.3 1.3 6.2L12 17l-5.6 3 1.3-6.2L3 9.5l6.3-.7Z"
-                    />
-                  {:else if k === "cloud"}<path
-                      d="M7 18a4 4 0 0 1-.5-8A5.5 5.5 0 0 1 17 8.5 4.5 4.5 0 0 1 17.5 18Z"
-                    />
-                  {:else}<path d="M8 4H4v16h4M16 4h4v16h-4" />{/if}
-                </svg>
-              </button>
-            {/each}
-          </div>
-        {/if}
-      </div>
-      <div class="pal-wrap">
-        <button
-          class="cbtn"
-          aria-label="Colour"
-          title="Colour"
-          onclick={() => ((paletteOpen = !paletteOpen), (shapeOpen = false), (moreOpen = false))}
-        >
-          <span
-            class="swatch"
-            style:background={info.kind === "fill"
-              ? info.stroke
-              : info.fill === "transparent"
-                ? "#ffffff"
-                : info.fill}
-            style:border-color={info.stroke}
-          ></span>
-        </button>
-        {#if paletteOpen}
-          <div class="palette" role="listbox" aria-label="Colours" use:keepOnScreen>
-            {#each PALETTE as c (c.name)}
-              <button
-                class="pcell"
-                class:on={c.stroke === info.stroke}
-                title={c.name}
-                aria-label={c.name}
-                onclick={() => setColour(c)}
-                style:background={c.fill}
-                style:border-color={c.stroke}
-              ></button>
-            {/each}
-            <label class="custom">
-              <span>Custom</span>
-              <input
-                type="color"
-                aria-label="Custom colour"
-                value={hexOf(info.kind === "fill" ? info.stroke : info.fill)}
-                oninput={(e) => setCustom((e.currentTarget as HTMLInputElement).value)}
-              />
-              <input
-                class="hex"
-                type="text"
-                aria-label="Custom colour hex"
-                placeholder="#hex"
-                value={hexOf(info.kind === "fill" ? info.stroke : info.fill)}
-                onchange={(e) => setCustom((e.currentTarget as HTMLInputElement).value)}
-                onkeydown={(e) => e.stopPropagation()}
-              />
-            </label>
-          </div>
-        {/if}
-      </div>
-      <div class="seg group" role="radiogroup" aria-label="Shape style">
-        {#each [["fill", "Solid"], ["border", "Outline"], ["dashed", "Dashed"]] as [k, label] (k)}
+        <span class="csep"></span>
+        <div class="seg" role="group" aria-label="Text size">
           <button
             class="cbtn sm"
-            class:active={info.kind === k}
-            role="radio"
-            aria-checked={info.kind === k}
-            aria-label={label}
-            title={label}
-            onclick={() => setKind(k as ShapeStyleKind)}
+            aria-label="Decrease text size"
+            use:barTip={{ label: "Decrease text size", keys: [MOD_KEY, ALT_KEY, "-"] }}
+            onclick={() => stepGenericTextSize(sh.font.size, -1)}
           >
-            <span class="kind {k}"></span>
+            −
           </button>
-        {/each}
-      </div>
-      <button
-        class="cbtn sm"
-        class:active={info.kind === "transparent"}
-        aria-pressed={info.kind === "transparent"}
-        aria-label="Transparent"
-        title="Transparent"
-        onclick={() => setKind(info.kind === "transparent" ? "border" : "transparent")}
-      >
-        <span class="kind transparent"></span>
-      </button>
-      <span class="csep"></span>
-      <button class="cbtn" aria-label="Add icon" title="Add icon" onclick={() => editor.requestShapeIcon()}>
-        <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
-          <circle cx="8" cy="8" r="2.2" />
-          <path d="M3 15.5 7.5 11l3 3 2-2 4 3.5" />
-          <rect x="2.5" y="2.5" width="15" height="15" rx="3" />
-        </svg>
-      </button>
-      <button class="cbtn" aria-label="Rotate" title="Rotate" onclick={() => editor.rotateSelection()}>
-        <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
-          <path d="M15.5 8A6 6 0 1 0 16 12" />
-          <path d="M16 3.5V8h-4.5" />
-        </svg>
-      </button>
-      <span class="csep"></span>
+          <div class="pal-wrap">
+            <button
+              class="cbtn sm txt"
+              aria-label="Select text size"
+              aria-expanded={textSizeOpen}
+              use:barTip={{ label: "Select text size" }}
+              onclick={() => {
+                const next = !textSizeOpen;
+                closeWirePopovers();
+                textSizeOpen = next;
+              }}
+            >
+              {textSizeLabelOf(sh.font.size)}
+            </button>
+            {#if textSizeOpen}
+              <div class="size-pop" role="listbox" aria-label="Text sizes" use:keepOnScreen>
+                {#each TEXT_SIZES_ALL as t (t.label)}
+                  <button
+                    class="size-row"
+                    class:on={t.size === sh.font.size}
+                    role="option"
+                    aria-selected={t.size === sh.font.size}
+                    onclick={() => {
+                      editor.setFont({ size: t.size });
+                      textSizeOpen = false;
+                    }}
+                  >
+                    {t.label}
+                  </button>
+                {/each}
+              </div>
+            {/if}
+          </div>
+          <button
+            class="cbtn sm"
+            aria-label="Increase text size"
+            use:barTip={{ label: "Increase text size", keys: [MOD_KEY, ALT_KEY, "="] }}
+            onclick={() => stepGenericTextSize(sh.font.size, 1)}
+          >
+            +
+          </button>
+        </div>
+        <span class="csep"></span>
+        <button
+          class="cbtn sm txt"
+          class:active={sh.font.bold}
+          aria-pressed={sh.font.bold}
+          aria-label="Bold"
+          use:barTip={{ label: "Bold", keys: [MOD_KEY, "B"] }}
+          onclick={() => editor.setFont({ bold: !sh.font.bold })}
+        >
+          <strong>B</strong>
+        </button>
+        <span class="csep"></span>
+        <div class="seg group" role="radiogroup" aria-label="Horizontal alignment">
+          {#each [["left", "Align to left"], ["center", "Center horizontally"], ["right", "Align to right"]] as [al, lbl] (al)}
+            <button
+              class="cbtn sm"
+              class:active={sh.font.align === al}
+              role="radio"
+              aria-checked={sh.font.align === al}
+              aria-label={lbl}
+              use:barTip={lbl}
+              onclick={() => editor.setFont({ align: al as TextAlign })}
+            >
+              <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
+                {#if al === "left"}<path d="M2 4h12M2 8h8M2 12h10" />
+                {:else if al === "center"}<path d="M2 4h12M4 8h8M3 12h10" />
+                {:else}<path d="M2 4h12M6 8h8M4 12h10" />{/if}
+              </svg>
+            </button>
+          {/each}
+        </div>
+        <span class="csep"></span>
+        <div class="seg group" role="radiogroup" aria-label="Vertical alignment">
+          {#each [["top", "Align to top"], ["middle", "Center vertically"], ["bottom", "Align to bottom"]] as [va, lbl] (va)}
+            {@const curVa = sh.font.valign ?? "middle"}
+            <button
+              class="cbtn sm"
+              class:active={curVa === va}
+              role="radio"
+              aria-checked={curVa === va}
+              aria-label={lbl}
+              use:barTip={lbl}
+              onclick={() => editor.setFont({ valign: va as "top" | "middle" | "bottom" })}
+            >
+              <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
+                {#if va === "top"}<path d="M2 3h12M8 5.5v8M5.5 8 8 5.5 10.5 8" />
+                {:else if va === "middle"}<path
+                    d="M2 8h12M8 2v4M5.5 4.2 8 6.4 10.5 4.2M8 14v-4M5.5 11.8 8 9.6 10.5 11.8"
+                  />
+                {:else}<path d="M2 13h12M8 2.5v8M5.5 8 8 10.5 10.5 8" />{/if}
+              </svg>
+            </button>
+          {/each}
+        </div>
+      {:else}
+        <button
+          class="cbtn txt big"
+          aria-label={sh.text ? "Edit text" : "Add text"}
+          use:barTip={{ label: sh.text ? "Edit text" : "Add text", keys: ["Enter"] }}
+          onclick={() => editor.startEditing(sh.id)}
+        >
+          T
+        </button>
+        <span class="csep"></span>
+        <div class="pal-wrap">
+          <button
+            class="cbtn has-corner"
+            class:open={shapeOpen}
+            aria-label="Change shape"
+            aria-expanded={shapeOpen}
+            use:barTip={"Change shape"}
+            onclick={() => {
+              const next = !shapeOpen;
+              closeWirePopovers();
+              shapeOpen = next;
+            }}
+          >
+            <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
+              <path d="M6.5 3.5 9.5 6.5 6.5 9.5 3.5 6.5Z" />
+              <rect x="11" y="5" width="5.5" height="5.5" rx="0.8" />
+              <circle cx="7" cy="14" r="2.8" />
+            </svg>
+            <span class="btn-corner" aria-hidden="true"></span>
+          </button>
+          {#if shapeOpen}
+            <div class="palette shapes shape-grid-13" role="listbox" aria-label="Shapes" use:keepOnScreen>
+              {#each SHAPE_KINDS as k (k)}
+                <button
+                  class="pcell shape"
+                  role="option"
+                  aria-selected={info.shapeKind === k}
+                  class:on={info.shapeKind === k}
+                  aria-label={k}
+                  onclick={() => (editor.setShapeKind(k), (shapeOpen = false))}
+                >
+                  <svg
+                    viewBox="0 0 24 24"
+                    width="20"
+                    height="20"
+                    aria-hidden="true"
+                    style:transform={k !== "rect" && k !== "oval" && info.rotation
+                      ? `rotate(${info.rotation}deg)`
+                      : undefined}
+                  >
+                    {#if k === "rect"}<rect x="3" y="5" width="18" height="14" rx="2" />
+                    {:else if k === "pill"}<rect x="2" y="6" width="20" height="12" rx="6" />
+                    {:else if k === "oval"}<ellipse cx="12" cy="12" rx="9" ry="8" />
+                    {:else if k === "diamond"}<path d="M12 3 22 12 12 21 2 12Z" />
+                    {:else if k === "parallelogram"}<path d="M6 5h15l-3 14H3Z" />
+                    {:else if k === "parallelogram-flipped"}<path d="M3 5h15l3 14H6Z" />
+                    {:else if k === "trapezoid"}<path d="M7 5h10l5 14H2Z" />
+                    {:else if k === "triangle"}<path d="M12 4 22 20H2Z" />
+                    {:else if k === "hexagon"}<path d="M7 4h10l5 8-5 8H7l-5-8Z" />
+                    {:else if k === "cylinder"}<path
+                        d="M4 7c0-2 16-2 16 0v10c0 2-16 2-16 0Z M4 7c0 2 16 2 16 0"
+                      />
+                    {:else if k === "bracket"}<path
+                        d="M13.5 4c-2 0-2.5 1-2.5 2.5v3.3c0 1.2-.8 2-2 2.2 1.2.2 2 1 2 2.2v3.3c0 1.5.5 2.5 2.5 2.5"
+                      />
+                    {:else if k === "cloud"}<path
+                        d="M7 18a4 4 0 0 1-.5-8A5.5 5.5 0 0 1 17 8.5 4.5 4.5 0 0 1 17.5 18Z"
+                      />
+                    {:else}<path
+                        d="m12 3 2.7 5.8 6.3.7-4.7 4.3 1.3 6.2L12 17l-5.6 3 1.3-6.2L3 9.5l6.3-.7Z"
+                      />{/if}
+                  </svg>
+                </button>
+              {/each}
+            </div>
+          {/if}
+        </div>
+        <span class="csep"></span>
+        <div class="pal-wrap">
+          <button
+            class="cbtn has-corner"
+            class:open={paletteOpen}
+            aria-label="Color"
+            aria-expanded={paletteOpen}
+            use:barTip={"Color"}
+            onclick={() => {
+              const next = !paletteOpen;
+              closeWirePopovers();
+              paletteOpen = next;
+            }}
+          >
+            <span
+              class="swatch"
+              style:background={info.shapeColorHex}
+              style:border-color={info.shapeColorHex.toUpperCase() === "#FFFFFF"
+                ? "rgba(255,255,255,0.4)"
+                : "rgba(255,255,255,0.22)"}
+            ></span>
+            <span class="btn-corner" aria-hidden="true"></span>
+          </button>
+          {#if paletteOpen}
+            <ColorMenu
+              value={info.shapeColorHex}
+              onSelect={(hex) => setShapeColorHex(hex)}
+              onClose={() => (paletteOpen = false)}
+            />
+          {/if}
+        </div>
+        <span class="csep"></span>
+        <div class="seg group" role="radiogroup" aria-label="Style">
+          {#each [["fill", "Fill"], ["outline", "Outline"], ["dash", "Dash"]] as [k, label] (k)}
+            <button
+              class="cbtn sm"
+              class:active={info.shapeMode === k}
+              role="radio"
+              aria-checked={info.shapeMode === k}
+              aria-label={label}
+              use:barTip={label}
+              onclick={() => setShapeMode(k as ShapeStyleMode)}
+            >
+              <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
+                {#if k === "fill"}<rect
+                    x="2.5"
+                    y="2.5"
+                    width="11"
+                    height="11"
+                    rx="2"
+                    fill="currentColor"
+                    stroke="none"
+                  />
+                {:else if k === "outline"}<rect x="2.5" y="2.5" width="11" height="11" rx="2" />
+                {:else}<rect x="2.5" y="2.5" width="11" height="11" rx="2" stroke-dasharray="3 2" />{/if}
+              </svg>
+            </button>
+          {/each}
+        </div>
+        <button
+          class="cbtn sm"
+          class:active={info.shapeTransparent}
+          aria-pressed={info.shapeTransparent}
+          aria-label="Transparent"
+          use:barTip={"Transparent"}
+          onclick={toggleShapeTransparent}
+        >
+          <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
+            <rect x="2" y="2" width="4" height="4" fill="currentColor" stroke="none" />
+            <rect x="10" y="2" width="4" height="4" fill="currentColor" stroke="none" />
+            <rect x="6" y="6" width="4" height="4" fill="currentColor" stroke="none" />
+            <rect x="2" y="10" width="4" height="4" fill="currentColor" stroke="none" />
+            <rect x="10" y="10" width="4" height="4" fill="currentColor" stroke="none" />
+            <rect x="2" y="2" width="12" height="12" rx="1.5" opacity="0.45" />
+          </svg>
+        </button>
+        <span class="csep"></span>
+        <div class="pal-wrap">
+          <button
+            class="cbtn has-corner"
+            class:open={shapeIconOpen}
+            class:active={!!sh.icon}
+            aria-label={sh.icon ? "Change icon" : "Add icon"}
+            aria-expanded={shapeIconOpen}
+            use:barTip={{ label: sh.icon ? "Change icon" : "Add icon", keys: ["Shift", "X"] }}
+            onclick={() => {
+              const next = !shapeIconOpen;
+              closeWirePopovers();
+              if (next && sh.iconVariant) shapeIconVariant = sh.iconVariant;
+              shapeIconOpen = next;
+            }}
+          >
+            <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
+              <path d="M5.5 6.8a1.8 1.8 0 0 1 3-1.3 1.8 1.8 0 0 1 3 1.3c0 1.8-3 3.7-3 3.7s-3-1.9-3-3.7Z" />
+              <path d="M13 11V5.5l4-1v5.5" />
+              <circle cx="11.8" cy="11.2" r="1.4" />
+              <circle cx="15.8" cy="10.2" r="1.4" />
+              <path d="M6.5 13.5a2.5 2.5 0 1 0 3.2 2.4 2 2 0 0 1-3.2-2.4Z" />
+            </svg>
+            <span class="btn-corner" aria-hidden="true"></span>
+          </button>
+          {#if shapeIconOpen}
+            <IconPicker
+              value={sh.icon ?? undefined}
+              showSideToggle={false}
+              showVariantToggle={true}
+              variant={shapeIconVariant}
+              onVariantChange={(v) => (shapeIconVariant = v)}
+              onSelect={(name, v) => editor.setShapeIcon(name, v ?? shapeIconVariant)}
+              onRemove={() => editor.setShapeIcon(null)}
+              onClose={() => (shapeIconOpen = false)}
+            />
+          {/if}
+        </div>
+        <span class="csep"></span>
+        <button
+          class="cbtn"
+          aria-label="Rotate"
+          use:barTip={"Rotate"}
+          onclick={() => editor.rotateSelection()}
+        >
+          <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true">
+            <path d="M15.5 10a5.5 5.5 0 1 1-1.6-3.9M14 3.5v3h-3" />
+          </svg>
+        </button>
+      {/if}
     {:else if info.sticky}
       <div class="pal-wrap">
         <button class="cbtn" aria-label="Colour" onclick={() => (paletteOpen = !paletteOpen)}>
@@ -694,7 +961,7 @@
         <button
           class="cbtn"
           aria-label="Finish editing"
-          title="Finish editing  Esc"
+          use:barTip={{ label: "Finish editing", keys: ["Esc"] }}
           onclick={() => {
             textMode = false;
             textSizeOpen = false;
@@ -728,7 +995,7 @@
             class:active={wire.font.bold}
             aria-pressed={wire.font.bold}
             aria-label="Bold"
-            title="Bold"
+            use:barTip={"Bold"}
             onclick={() => editor.setFont({ bold: !wire.font.bold })}
           >
             B
@@ -738,7 +1005,7 @@
         <button
           class="cbtn sm txt wide"
           aria-label="Edit label"
-          title="Edit label text"
+          use:barTip={"Edit label text"}
           onclick={() => {
             textMode = false;
             editor.startEditing(wire.id);
@@ -750,7 +1017,7 @@
         <button
           class="cbtn txt big"
           aria-label="Text options"
-          title="Text options"
+          use:barTip={"Text options"}
           onclick={() => {
             closeWirePopovers();
             textMode = true;
@@ -781,7 +1048,7 @@
             role="radio"
             aria-checked={bv === "solid"}
             aria-label="Fill"
-            title="Fill"
+            use:barTip={"Fill"}
             onclick={() =>
               editor.updateSelected("Button style", () => ({
                 variant: "solid" as WireButtonVariant,
@@ -795,7 +1062,7 @@
             role="radio"
             aria-checked={bv === "outline"}
             aria-label="Outline"
-            title="Outline"
+            use:barTip={"Outline"}
             onclick={() =>
               editor.updateSelected("Button style", () => ({
                 variant: "outline" as WireButtonVariant,
@@ -809,7 +1076,7 @@
             role="radio"
             aria-checked={bv === "text"}
             aria-label="Link"
-            title="Link"
+            use:barTip={"Link"}
             onclick={() =>
               editor.updateSelected("Button style", () => ({
                 variant: "text" as WireButtonVariant,
@@ -827,7 +1094,7 @@
             class="cbtn has-corner"
             class:open={paletteOpen}
             aria-label="Colour"
-            title="Colour"
+            use:barTip={"Colour"}
             aria-expanded={paletteOpen}
             onclick={() => {
               const next = !paletteOpen;
@@ -943,7 +1210,7 @@
           <button
             class="cbtn"
             aria-label="Finish editing"
-            title="Finish editing"
+            use:barTip={"Finish editing"}
             onclick={() => {
               textMode = false;
               editor.stopEditing();
@@ -976,7 +1243,7 @@
               class:active={wire.font.bold}
               aria-pressed={wire.font.bold}
               aria-label="Bold"
-              title="Bold"
+              use:barTip={"Bold"}
               onclick={() => editor.setFont({ bold: !wire.font.bold })}
             >
               B
@@ -986,7 +1253,7 @@
           <button
             class="cbtn txt big"
             aria-label="Add text"
-            title="Add text (Enter)"
+            use:barTip={{ label: "Add text", keys: ["Enter"] }}
             onclick={() => editor.startEditing(wire.id, "text")}
           >
             T
@@ -1085,7 +1352,7 @@
           <button
             class="cbtn"
             aria-label="Finish editing"
-            title="Finish editing"
+            use:barTip={"Finish editing"}
             onclick={() => {
               editor.stopEditing();
               closeWirePopovers();
@@ -1116,7 +1383,7 @@
             class:active={wire.font.bold}
             aria-pressed={wire.font.bold}
             aria-label="Bold"
-            title="Bold"
+            use:barTip={"Bold"}
             onclick={() => editor.setFont({ bold: !wire.font.bold })}
           >
             B
@@ -1125,7 +1392,7 @@
           <button
             class="cbtn txt big"
             aria-label="Edit options"
-            title="Edit options (Enter)"
+            use:barTip={{ label: "Edit options", keys: ["Enter"] }}
             onclick={() => editor.startEditing(wire.id, { dropdown: true })}
           >
             T
@@ -1176,7 +1443,7 @@
           <button
             class="cbtn"
             aria-label="Finish editing"
-            title="Finish editing"
+            use:barTip={"Finish editing"}
             onclick={() => {
               textMode = false;
               editor.stopEditing();
@@ -1208,7 +1475,7 @@
             class:active={wire.font.bold}
             aria-pressed={wire.font.bold}
             aria-label="Bold"
-            title="Bold"
+            use:barTip={"Bold"}
             onclick={() => editor.setFont({ bold: !wire.font.bold })}
           >
             B
@@ -1230,7 +1497,7 @@
           <button
             class="cbtn txt big"
             aria-label="Edit text"
-            title="Edit text (Enter)"
+            use:barTip={{ label: "Edit text", keys: ["Enter"] }}
             onclick={() => {
               closeWirePopovers();
               textMode = true;
@@ -1257,7 +1524,7 @@
               class="cbtn has-corner"
               class:open={paletteOpen}
               aria-label="Color"
-              title="Color"
+              use:barTip={"Color"}
               onclick={() => {
                 const next = !paletteOpen;
                 closeWirePopovers();
@@ -1313,7 +1580,7 @@
             class="cbtn has-corner"
             class:open={paletteOpen}
             aria-label="Color"
-            title="Color"
+            use:barTip={"Color"}
             onclick={() => {
               const next = !paletteOpen;
               closeWirePopovers();
@@ -1353,7 +1620,7 @@
           <button
             class="cbtn txt big"
             aria-label="Edit label"
-            title="Edit label (Enter)"
+            use:barTip={{ label: "Edit label", keys: ["Enter"] }}
             onclick={() => editor.startEditing(wire.id, "label")}
           >
             T
@@ -1377,7 +1644,7 @@
             class="cbtn has-corner"
             class:open={paletteOpen}
             aria-label="Color"
-            title="Color"
+            use:barTip={"Color"}
             onclick={() => {
               const next = !paletteOpen;
               closeWirePopovers();
@@ -1420,7 +1687,7 @@
           <button
             class="cbtn"
             aria-label="Finish editing"
-            title="Finish editing"
+            use:barTip={"Finish editing"}
             onclick={() => {
               editor.stopEditing();
               closeWirePopovers();
@@ -1451,7 +1718,7 @@
             class:active={wire.font.bold}
             aria-pressed={wire.font.bold}
             aria-label="Bold"
-            title="Bold"
+            use:barTip={"Bold"}
             onclick={() => editor.setFont({ bold: !wire.font.bold })}
           >
             B
@@ -1520,7 +1787,7 @@
             class="cbtn sm txt"
             disabled={items.length >= 8}
             aria-label="Add tab"
-            title="Add tab (Enter)"
+            use:barTip={{ label: "Add tab", keys: ["Enter"] }}
             onclick={() => {
               const id = wire.id;
               editor.stopEditing();
@@ -1537,7 +1804,7 @@
             <button
               class="cbtn sm"
               aria-label="Remove tab"
-              title="Remove tab"
+              use:barTip={"Remove tab"}
               onclick={() => {
                 const id = wire.id;
                 editor.stopEditing();
@@ -1556,7 +1823,7 @@
           <button
             class="cbtn txt big"
             aria-label="Edit tab"
-            title="Edit tab (Enter)"
+            use:barTip={{ label: "Edit tab", keys: ["Enter"] }}
             onclick={() => editor.startEditing(wire.id, { tab: activeTabOf(wire) })}
           >
             T
@@ -1581,7 +1848,7 @@
               role="radio"
               aria-checked={wire.kind !== "tabs-vertical"}
               aria-label="Horizontal tabs"
-              title="Horizontal tabs"
+              use:barTip={"Horizontal tabs"}
               onclick={() => {
                 if (wire.kind === "tabs-vertical") {
                   const count = tabItemsOf(wire).length;
@@ -1605,7 +1872,7 @@
               role="radio"
               aria-checked={wire.kind === "tabs-vertical"}
               aria-label="Vertical tabs"
-              title="Vertical tabs"
+              use:barTip={"Vertical tabs"}
               onclick={() => {
                 if (wire.kind !== "tabs-vertical") {
                   const count = tabItemsOf(wire).length;
@@ -1631,7 +1898,7 @@
               class="cbtn has-corner"
               class:open={paletteOpen}
               aria-label="Color"
-              title="Color"
+              use:barTip={"Color"}
               onclick={() => {
                 const next = !paletteOpen;
                 closeWirePopovers();
@@ -1661,7 +1928,7 @@
           <button
             class="cbtn"
             aria-label="Back to table"
-            title="Select whole table"
+            use:barTip={"Select whole table"}
             onclick={() => {
               editor.stopEditing();
               editor.clearTableTarget();
@@ -1678,7 +1945,7 @@
             class:active={!!curCell.bold}
             aria-pressed={!!curCell.bold}
             aria-label="Bold"
-            title="Bold"
+            use:barTip={"Bold"}
             onclick={() => updateTableCell(wire, tableCell.row, tableCell.col, { bold: !curCell.bold })}
           >
             B
@@ -1712,7 +1979,7 @@
               class="cbtn has-corner"
               class:open={paletteOpen}
               aria-label="Cell color"
-              title="Cell color"
+              use:barTip={"Cell color"}
               onclick={() => {
                 const next = !paletteOpen;
                 closeWirePopovers();
@@ -1744,7 +2011,7 @@
               role="radio"
               aria-checked={curCell.fillStyle === "fill"}
               aria-label="Fill"
-              title="Fill"
+              use:barTip={"Fill"}
               onclick={() => updateTableCell(wire, tableCell.row, tableCell.col, { fillStyle: "fill" })}
             >
               <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
@@ -1757,7 +2024,7 @@
               role="radio"
               aria-checked={curCell.fillStyle !== "fill"}
               aria-label="Outline"
-              title="Outline"
+              use:barTip={"Outline"}
               onclick={() => updateTableCell(wire, tableCell.row, tableCell.col, { fillStyle: "outline" })}
             >
               <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
@@ -1779,7 +2046,7 @@
               class="cbtn has-corner"
               class:open={wireIconOpen}
               aria-label={curCell.icon ? "Change cell icon" : "Add icon"}
-              title="Add icon"
+              use:barTip={"Add icon"}
               aria-expanded={wireIconOpen}
               onclick={() => {
                 const next = !wireIconOpen;
@@ -1820,7 +2087,7 @@
           <button
             class="cbtn"
             aria-label="Back to table"
-            title="Select whole table"
+            use:barTip={"Select whole table"}
             onclick={() => {
               editor.clearTableTarget();
             }}
@@ -1835,7 +2102,7 @@
             <button
               class="cbtn sm txt wide"
               aria-label="Insert row above"
-              title="Insert row above"
+              use:barTip={"Insert row above"}
               onclick={() =>
                 editor.updateSelected("Insert row above", () => tableRowsPatch(wire, 1, tableRowOrCol.row))}
             >
@@ -1844,7 +2111,7 @@
             <button
               class="cbtn sm txt wide"
               aria-label="Insert row below"
-              title="Insert row below"
+              use:barTip={"Insert row below"}
               onclick={() =>
                 editor.updateSelected("Insert row below", () =>
                   tableRowsPatch(wire, 1, tableRowOrCol.row + 1),
@@ -1856,7 +2123,7 @@
               class="cbtn sm"
               disabled={tableRowsOf(wire).length <= 1}
               aria-label="Remove row"
-              title="Remove row"
+              use:barTip={"Remove row"}
               onclick={() => {
                 editor.updateSelected("Remove row", () => tableRowsPatch(wire, -1, tableRowOrCol.row));
                 editor.clearTableTarget();
@@ -1868,7 +2135,7 @@
             <button
               class="cbtn sm txt wide"
               aria-label="Insert column left"
-              title="Insert column left"
+              use:barTip={"Insert column left"}
               onclick={() =>
                 editor.updateSelected("Insert column left", () => tableColsPatch(wire, 1, tableRowOrCol.col))}
             >
@@ -1877,7 +2144,7 @@
             <button
               class="cbtn sm txt wide"
               aria-label="Insert column right"
-              title="Insert column right"
+              use:barTip={"Insert column right"}
               onclick={() =>
                 editor.updateSelected("Insert column right", () =>
                   tableColsPatch(wire, 1, tableRowOrCol.col + 1),
@@ -1889,7 +2156,7 @@
               class="cbtn sm"
               disabled={(tableRowsOf(wire)[0]?.length ?? 1) <= 1}
               aria-label="Remove column"
-              title="Remove column"
+              use:barTip={"Remove column"}
               onclick={() => {
                 editor.updateSelected("Remove column", () => tableColsPatch(wire, -1, tableRowOrCol.col));
                 editor.clearTableTarget();
@@ -1918,7 +2185,7 @@
               class="cbtn has-corner"
               class:open={paletteOpen}
               aria-label="Header color"
-              title="Header color"
+              use:barTip={"Header color"}
               onclick={() => {
                 const next = !paletteOpen;
                 closeWirePopovers();
@@ -1980,7 +2247,7 @@
             class="cbtn has-corner"
             class:open={wireShapeOpen}
             aria-label="Change shape"
-            title="Change shape"
+            use:barTip={"Change shape"}
             aria-expanded={wireShapeOpen}
             onclick={() => {
               const next = !wireShapeOpen;
@@ -2032,7 +2299,7 @@
             class="cbtn has-corner"
             class:open={paletteOpen}
             aria-label="Color"
-            title="Color"
+            use:barTip={"Color"}
             onclick={() => {
               const next = !paletteOpen;
               closeWirePopovers();
@@ -2151,7 +2418,7 @@
             role="radio"
             aria-checked={wire.style.strokeStyle !== "dashed"}
             aria-label="Outline"
-            title="Outline"
+            use:barTip={"Outline"}
             onclick={() =>
               editor.updateSelected("Line style", (e) => ({ style: { ...e.style, strokeStyle: "solid" } }))}
           >
@@ -2165,7 +2432,7 @@
             role="radio"
             aria-checked={wire.style.strokeStyle === "dashed"}
             aria-label="Dash"
-            title="Dash"
+            use:barTip={"Dash"}
             onclick={() =>
               editor.updateSelected("Line style", (e) => ({ style: { ...e.style, strokeStyle: "dashed" } }))}
           >
@@ -2179,7 +2446,7 @@
             class="cbtn has-corner"
             class:open={paletteOpen}
             aria-label="Color"
-            title="Color"
+            use:barTip={"Color"}
             onclick={() => {
               const next = !paletteOpen;
               closeWirePopovers();
@@ -2207,7 +2474,7 @@
           <button
             class="cbtn"
             aria-label="Finish editing"
-            title="Finish editing"
+            use:barTip={"Finish editing"}
             onclick={() => {
               textMode = false;
               editor.stopEditing();
@@ -2239,7 +2506,7 @@
             class:active={wire.font.bold}
             aria-pressed={wire.font.bold}
             aria-label="Bold"
-            title="Bold"
+            use:barTip={"Bold"}
             onclick={() => editor.setFont({ bold: !wire.font.bold })}
           >
             B
@@ -2248,7 +2515,7 @@
           <button
             class="cbtn txt big"
             aria-label="Add text"
-            title="Add text (Enter)"
+            use:barTip={{ label: "Add text", keys: ["Enter"] }}
             onclick={() => editor.startEditing(wire.id, "text")}
           >
             T
@@ -2271,7 +2538,7 @@
             class:active={!!wire.showNumber}
             aria-pressed={!!wire.showNumber}
             aria-label="Show Annotation Number"
-            title="Show Annotation Number"
+            use:barTip={"Show Annotation Number"}
             onclick={() =>
               editor.updateSelected("Annotation number", () => ({ showNumber: !wire.showNumber }))}
           >
@@ -2339,7 +2606,7 @@
               class="cbtn has-corner"
               class:open={paletteOpen}
               aria-label="Color"
-              title="Color"
+              use:barTip={"Color"}
               onclick={() => {
                 const next = !paletteOpen;
                 closeWirePopovers();
@@ -2368,7 +2635,7 @@
               role="radio"
               aria-checked={fs === "fill"}
               aria-label="Fill"
-              title="Fill"
+              use:barTip={"Fill"}
               onclick={() => editor.updateSelected("Fill style", () => ({ fillStyle: "fill" }))}
             >
               <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
@@ -2381,7 +2648,7 @@
               role="radio"
               aria-checked={fs !== "fill"}
               aria-label="Outline"
-              title="Outline"
+              use:barTip={"Outline"}
               onclick={() => editor.updateSelected("Fill style", () => ({ fillStyle: "outline" }))}
             >
               <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
@@ -2405,7 +2672,7 @@
             class="cbtn has-corner"
             class:open={paletteOpen}
             aria-label="Color"
-            title="Color"
+            use:barTip={"Color"}
             onclick={() => {
               const next = !paletteOpen;
               closeWirePopovers();
@@ -2490,225 +2757,429 @@
       <span class="csep"></span>
     {:else if info.conn}
       {@const conn = info.conn}
-      <button
-        class="cbtn txt big"
-        aria-label="Edit label"
-        title="Edit label"
-        onclick={() => editor.startEditing(conn.id)}
-      >
-        T
-      </button>
-      <div class="pal-wrap">
+      {@const connStyle =
+        conn.style.strokeWidth >= 14 ? "fill" : conn.style.strokeStyle === "dashed" ? "dash" : "outline"}
+      {@const connFont = conn.font ?? { size: 15, bold: false, align: "center" }}
+      {@const connSolidBg = conn.labelBg === "solid"}
+      {#if info.editingConn || textMode}
         <button
           class="cbtn"
-          aria-label="Line colour"
-          title="Colour"
-          onclick={() => ((paletteOpen = !paletteOpen), (moreOpen = false), (arrowMenu = null))}
+          aria-label="Finish editing"
+          use:barTip={{ label: "Finish editing", keys: ["Esc"] }}
+          onclick={() => {
+            if (editor.editingId) editor.stopEditing();
+            textMode = false;
+          }}
         >
-          <span class="swatch" style:background={conn.style.stroke} style:border-color={conn.style.stroke}
-          ></span>
+          <X size={16} />
         </button>
-        {#if paletteOpen}
-          <div class="palette" role="listbox" aria-label="Colours" use:keepOnScreen>
-            {#each PALETTE as c (c.name)}
-              <button
-                class="pcell"
-                class:on={c.stroke === conn.style.stroke}
-                title={c.name}
-                aria-label={c.name}
-                onclick={() => setLineColour(c.stroke)}
-                style:background={c.stroke}
-                style:border-color={c.stroke}
-              ></button>
-            {/each}
-            <label class="custom">
-              <span>Custom</span>
-              <input
-                type="color"
-                aria-label="Custom colour"
-                value={hexOf(conn.style.stroke)}
-                oninput={(e) => setLineColour((e.currentTarget as HTMLInputElement).value)}
-              />
-              <input
-                class="hex"
-                type="text"
-                aria-label="Custom colour hex"
-                placeholder="#hex"
-                value={conn.style.stroke}
-                onchange={(e) => setLineColour((e.currentTarget as HTMLInputElement).value)}
-                onkeydown={(e) => e.stopPropagation()}
-              />
-            </label>
-          </div>
-        {/if}
-      </div>
-      <div class="seg group" role="radiogroup" aria-label="Line style">
-        {#each [["solid", "Solid"], ["dashed", "Dashed"], ["thick", "Thick"]] as [k, label] (k)}
-          {@const on =
-            k === "dashed"
-              ? conn.style.strokeStyle === "dashed"
-              : k === "thick"
-                ? conn.style.strokeStyle !== "dashed" && conn.style.strokeWidth >= 6
-                : conn.style.strokeStyle !== "dashed" && conn.style.strokeWidth < 6}
+        <span class="csep"></span>
+        <div class="seg" role="group" aria-label="Text size">
           <button
             class="cbtn sm"
-            class:active={on}
-            role="radio"
-            aria-checked={on}
-            aria-label="{label} line"
-            title="{label} line"
-            onclick={() => setLineStyle(k)}
+            aria-label="Decrease text size"
+            use:barTip={{ label: "Decrease text size", keys: [MOD_KEY, ALT_KEY, "-"] }}
+            onclick={() => stepGenericTextSize(connFont.size, -1)}
           >
-            <svg
-              viewBox="0 0 16 16"
-              width="16"
-              height="16"
-              aria-hidden="true"
-              stroke-width={k === "thick" ? 3.2 : 1.6}
+            −
+          </button>
+          <div class="pal-wrap">
+            <button
+              class="cbtn sm txt"
+              aria-label="Select text size"
+              aria-expanded={textSizeOpen}
+              use:barTip={"Select text size"}
+              onclick={() => {
+                const next = !textSizeOpen;
+                closeWirePopovers();
+                textSizeOpen = next;
+              }}
             >
-              {#if k === "dashed"}<path d="M2.5 13.5 6 10M8 8l2-2M12 4l1.5-1.5" />{:else}<path
-                  d="M2.5 13.5 13.5 2.5"
-                />{/if}
-            </svg>
-          </button>
-        {/each}
-      </div>
-      <span class="csep"></span>
-      <div class="pal-wrap">
-        <button
-          class="cbtn sm"
-          aria-label="Start arrowhead"
-          title="Start arrowhead"
-          aria-expanded={arrowMenu === "start"}
-          onclick={() => (
-            (arrowMenu = arrowMenu === "start" ? null : "start"),
-            (paletteOpen = false),
-            (moreOpen = false)
-          )}
-        >
-          <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
-            {#if conn.arrowStart === "none"}<path d="M14 8H2" />{:else}<path
-                d="M14 8H4M7.5 4.5 4 8l3.5 3.5"
-              />{/if}
-          </svg>
-          <svg class="chev" viewBox="0 0 8 8" width="7" height="7" aria-hidden="true">
-            <path d="M1.5 3 4 5.5 6.5 3" />
-          </svg>
-        </button>
-        {#if arrowMenu === "start"}
-          <div class="palette heads" role="listbox" aria-label="Start arrowheads" use:keepOnScreen>
-            {#each ARROWS as [a, label] (a)}
-              <button
-                class="pcell shape"
-                class:on={conn.arrowStart === a}
-                role="option"
-                aria-selected={conn.arrowStart === a}
-                aria-label="Start: {label}"
-                title={label}
-                onclick={() => (editor.setConnector({ arrowStart: a }), (arrowMenu = null))}
-              >
-                <svg viewBox="0 0 20 16" width="20" height="16" aria-hidden="true">
-                  <path d="M18 8H6" />
-                  {#if a === "arrow"}<path d="M8 4 3 8l5 4" />{:else if a === "triangle"}<path
-                      d="M9 3.5 3 8l6 4.5Z"
-                      fill="currentColor"
-                    />{:else if a === "circle"}<circle cx="5.5" cy="8" r="2.8" fill="currentColor" />{/if}
-                </svg>
-              </button>
-            {/each}
+              {textSizeLabelOf(connFont.size)}
+            </button>
+            {#if textSizeOpen}
+              <div class="size-pop" role="listbox" aria-label="Text sizes" use:keepOnScreen>
+                {#each TEXT_SIZES_ALL as t (t.label)}
+                  <button
+                    class="size-row"
+                    class:on={t.size === connFont.size}
+                    role="option"
+                    aria-selected={t.size === connFont.size}
+                    onclick={() => {
+                      editor.setFont({ size: t.size });
+                      textSizeOpen = false;
+                    }}
+                  >
+                    {t.label}
+                  </button>
+                {/each}
+              </div>
+            {/if}
           </div>
-        {/if}
-      </div>
-      <button
-        class="cbtn sm"
-        aria-label="Reverse direction"
-        title="Reverse direction"
-        onclick={() => reverseConnectors(editor)}
-      >
-        <svg viewBox="0 0 18 16" width="18" height="16" aria-hidden="true">
-          <path d="M7 5H2m0 0 2.5-2.5M2 5l2.5 2.5M11 11h5m0 0-2.5-2.5M16 11l-2.5 2.5" />
-        </svg>
-      </button>
-      <div class="pal-wrap">
-        <button
-          class="cbtn sm"
-          aria-label="End arrowhead"
-          title="End arrowhead"
-          aria-expanded={arrowMenu === "end"}
-          onclick={() => (
-            (arrowMenu = arrowMenu === "end" ? null : "end"),
-            (paletteOpen = false),
-            (moreOpen = false)
-          )}
-        >
-          <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
-            {#if conn.arrowEnd === "none"}<path d="M2 8h12" />{:else}<path
-                d="M2 8h8M8.5 4.5 12 8l-3.5 3.5"
-              />{/if}
-          </svg>
-          <svg class="chev" viewBox="0 0 8 8" width="7" height="7" aria-hidden="true">
-            <path d="M1.5 3 4 5.5 6.5 3" />
-          </svg>
-        </button>
-        {#if arrowMenu === "end"}
-          <div class="palette heads" role="listbox" aria-label="End arrowheads" use:keepOnScreen>
-            {#each ARROWS as [a, label] (a)}
-              <button
-                class="pcell shape"
-                class:on={conn.arrowEnd === a}
-                role="option"
-                aria-selected={conn.arrowEnd === a}
-                aria-label="End: {label}"
-                title={label}
-                onclick={() => (editor.setConnector({ arrowEnd: a }), (arrowMenu = null))}
-              >
-                <svg viewBox="0 0 20 16" width="20" height="16" aria-hidden="true">
-                  <path d="M2 8h12" />
-                  {#if a === "arrow"}<path d="M12 4l5 4-5 4" />{:else if a === "triangle"}<path
-                      d="M11 3.5 17 8l-6 4.5Z"
-                      fill="currentColor"
-                    />{:else if a === "circle"}<circle cx="14.5" cy="8" r="2.8" fill="currentColor" />{/if}
-                </svg>
-              </button>
-            {/each}
-          </div>
-        {/if}
-      </div>
-      <span class="csep"></span>
-      <button
-        class="cbtn sm"
-        class:active={!!conn.jump}
-        aria-pressed={!!conn.jump}
-        aria-label="Line jumps"
-        title="Line jumps over crossing lines"
-        onclick={() =>
-          editor.updateSelected("Line jumps", (e) => (e.type === "connector" ? { jump: !e.jump } : {}))}
-      >
-        <svg viewBox="0 0 18 16" width="18" height="16" aria-hidden="true">
-          <path d="M2 8h4.5a2.5 2.5 0 0 1 5 0H16M9 2v2M9 12v2" />
-        </svg>
-      </button>
-      <span class="csep"></span>
-      <div class="seg group" role="radiogroup" aria-label="Line type">
-        {#each [["elbow", "Elbow"], ["curved", "Curved"], ["straight", "Straight"]] as [k, label] (k)}
           <button
             class="cbtn sm"
-            class:active={conn.routing === k}
-            role="radio"
-            aria-checked={conn.routing === k}
-            aria-label={label}
-            title={label}
-            onclick={() => setRouting(k as Routing)}
+            aria-label="Increase text size"
+            use:barTip={{ label: "Increase text size", keys: [MOD_KEY, ALT_KEY, "="] }}
+            onclick={() => stepGenericTextSize(connFont.size, 1)}
           >
-            <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
-              {#if k === "elbow"}<path d="M3 13V8h10V3" />{:else if k === "straight"}<path
-                  d="M3 13 13 3"
-                />{:else}<path d="M3 13C3 6 13 10 13 3" />{/if}
+            +
+          </button>
+        </div>
+        <span class="csep"></span>
+        <button
+          class="cbtn sm txt"
+          class:active={connFont.bold}
+          aria-pressed={connFont.bold}
+          aria-label="Bold"
+          use:barTip={{ label: "Bold", keys: [MOD_KEY, "B"] }}
+          onclick={() => editor.setFont({ bold: !connFont.bold })}
+        >
+          <strong>B</strong>
+        </button>
+        <span class="csep"></span>
+        <div class="pal-wrap">
+          <button
+            class="cbtn has-corner"
+            class:open={connColorOpen}
+            aria-label="Text color"
+            aria-expanded={connColorOpen}
+            use:barTip={"Text color"}
+            onclick={() => {
+              const next = !connColorOpen;
+              closeWirePopovers();
+              connColorOpen = next;
+            }}
+          >
+            <span
+              class="swatch"
+              style:background={conn.labelColor ?? "#293744"}
+              style:border-color="rgba(255,255,255,0.28)"
+            ></span>
+            <span class="btn-corner" aria-hidden="true"></span>
+          </button>
+          {#if connColorOpen}
+            <ColorMenu
+              value={conn.labelColor ?? "#293744"}
+              onSelect={(hex) => editor.setConnector({ labelColor: hex })}
+              onClose={() => (connColorOpen = false)}
+            />
+          {/if}
+        </div>
+        <span class="csep"></span>
+        <div class="seg group" role="radiogroup" aria-label="Label background">
+          <button
+            class="cbtn sm"
+            class:active={!connSolidBg}
+            role="radio"
+            aria-checked={!connSolidBg}
+            aria-label="No background"
+            use:barTip={"No background"}
+            onclick={() => editor.setConnector({ labelBg: "none" })}
+          >
+            <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
+              <rect x="2" y="2" width="4" height="4" fill="currentColor" stroke="none" />
+              <rect x="10" y="2" width="4" height="4" fill="currentColor" stroke="none" />
+              <rect x="6" y="6" width="4" height="4" fill="currentColor" stroke="none" />
+              <rect x="2" y="10" width="4" height="4" fill="currentColor" stroke="none" />
+              <rect x="10" y="10" width="4" height="4" fill="currentColor" stroke="none" />
             </svg>
           </button>
-        {/each}
-      </div>
-      <span class="csep"></span>
+          <button
+            class="cbtn sm"
+            class:active={connSolidBg}
+            role="radio"
+            aria-checked={connSolidBg}
+            aria-label="Solid background"
+            use:barTip={"Solid background"}
+            onclick={() => editor.setConnector({ labelBg: "solid" })}
+          >
+            <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
+              <rect x="2.5" y="2.5" width="11" height="11" rx="2" fill="currentColor" stroke="none" />
+            </svg>
+          </button>
+        </div>
+      {:else}
+        <button
+          class="cbtn txt big"
+          aria-label={conn.text ? "Edit text" : "Add text"}
+          use:barTip={{ label: conn.text ? "Edit text" : "Add text", keys: ["Enter"] }}
+          onclick={() => editor.startEditing(conn.id)}
+        >
+          T
+        </button>
+        <span class="csep"></span>
+        <div class="pal-wrap">
+          <button
+            class="cbtn has-corner"
+            class:open={paletteOpen}
+            aria-label="Color"
+            aria-expanded={paletteOpen}
+            use:barTip={"Color"}
+            onclick={() => {
+              const next = !paletteOpen;
+              closeWirePopovers();
+              paletteOpen = next;
+            }}
+          >
+            <span
+              class="swatch"
+              style:background={conn.style.stroke}
+              style:border-color="rgba(255,255,255,0.22)"
+            ></span>
+            <span class="btn-corner" aria-hidden="true"></span>
+          </button>
+          {#if paletteOpen}
+            <ColorMenu
+              value={conn.style.stroke}
+              onSelect={(hex) => setLineColour(hex)}
+              onClose={() => (paletteOpen = false)}
+            />
+          {/if}
+        </div>
+        <span class="csep"></span>
+        <div class="seg group" role="radiogroup" aria-label="Line style">
+          <button
+            class="cbtn sm"
+            class:active={connStyle === "outline"}
+            role="radio"
+            aria-checked={connStyle === "outline"}
+            aria-label="Outline"
+            use:barTip={"Outline"}
+            onclick={() => setConnLineStyle("outline")}
+          >
+            <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
+              <path d="M3 13 13 3" stroke-width="1.8" />
+            </svg>
+          </button>
+          <button
+            class="cbtn sm"
+            class:active={connStyle === "dash"}
+            role="radio"
+            aria-checked={connStyle === "dash"}
+            aria-label="Dash"
+            use:barTip={"Dash"}
+            onclick={() => setConnLineStyle("dash")}
+          >
+            <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
+              <path d="M3 13 13 3" stroke-width="1.8" stroke-dasharray="3.2 2.4" />
+            </svg>
+          </button>
+          <button
+            class="cbtn sm"
+            class:active={connStyle === "fill"}
+            role="radio"
+            aria-checked={connStyle === "fill"}
+            aria-label="Fill"
+            use:barTip={"Fill"}
+            onclick={() => setConnLineStyle("fill")}
+          >
+            <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
+              <path d="M3.5 12.5 12.5 3.5" stroke-width="4" />
+            </svg>
+          </button>
+        </div>
+        <span class="csep"></span>
+        <div class="pal-wrap">
+          <div class="cb-split" class:active={conn.arrowStart !== "none"}>
+            <button
+              type="button"
+              class="cb-split-main"
+              class:active={conn.arrowStart !== "none"}
+              aria-pressed={conn.arrowStart !== "none"}
+              aria-label="From endpoint"
+              use:barTip={"From endpoint"}
+              onclick={() => toggleConnStart(conn)}
+            >
+              <ArrowheadGlyph
+                kind={conn.arrowStart !== "none" ? conn.arrowStart : (conn.arrowStartLast ?? "arrow")}
+                direction="left"
+                size={18}
+              />
+            </button>
+            <button
+              type="button"
+              class="cb-split-more"
+              class:open={arrowMenu === "start"}
+              aria-label="From endpoint style"
+              aria-expanded={arrowMenu === "start"}
+              onclick={() => {
+                const next = arrowMenu === "start" ? null : "start";
+                closeWirePopovers();
+                arrowMenu = next;
+              }}
+            >
+              <svg viewBox="0 0 6 16" width="6" height="16" aria-hidden="true">
+                <circle cx="3" cy="4" r="1.15" fill="currentColor" stroke="none" />
+                <circle cx="3" cy="8" r="1.15" fill="currentColor" stroke="none" />
+                <circle cx="3" cy="12" r="1.15" fill="currentColor" stroke="none" />
+              </svg>
+            </button>
+          </div>
+          {#if arrowMenu === "start"}
+            <ArrowheadMenu
+              value={conn.arrowStart}
+              direction="left"
+              ariaLabel="From endpoint arrowheads"
+              onSelect={selectConnStart}
+            />
+          {/if}
+        </div>
+        <button
+          class="cbtn cb-swap-btn"
+          aria-label="Swap endpoints"
+          use:barTip={"Swap endpoints"}
+          onclick={() => reverseConnectors(editor)}
+        >
+          <svg viewBox="0 0 14 14" width="13" height="13" aria-hidden="true">
+            <path d="M5.5 3.5 2 7l3.5 3.5Z" fill="currentColor" stroke="none" />
+            <path d="M8.5 3.5 12 7l-3.5 3.5Z" fill="currentColor" stroke="none" />
+          </svg>
+        </button>
+        <div class="pal-wrap">
+          <div class="cb-split" class:active={conn.arrowEnd !== "none"}>
+            <button
+              type="button"
+              class="cb-split-main"
+              class:active={conn.arrowEnd !== "none"}
+              aria-pressed={conn.arrowEnd !== "none"}
+              aria-label="To endpoint"
+              use:barTip={"To endpoint"}
+              onclick={() => toggleConnEnd(conn)}
+            >
+              <ArrowheadGlyph
+                kind={conn.arrowEnd !== "none" ? conn.arrowEnd : (conn.arrowEndLast ?? "arrow")}
+                direction="right"
+                size={18}
+              />
+            </button>
+            <button
+              type="button"
+              class="cb-split-more"
+              class:open={arrowMenu === "end"}
+              aria-label="To endpoint style"
+              aria-expanded={arrowMenu === "end"}
+              onclick={() => {
+                const next = arrowMenu === "end" ? null : "end";
+                closeWirePopovers();
+                arrowMenu = next;
+              }}
+            >
+              <svg viewBox="0 0 6 16" width="6" height="16" aria-hidden="true">
+                <circle cx="3" cy="4" r="1.15" fill="currentColor" stroke="none" />
+                <circle cx="3" cy="8" r="1.15" fill="currentColor" stroke="none" />
+                <circle cx="3" cy="12" r="1.15" fill="currentColor" stroke="none" />
+              </svg>
+            </button>
+          </div>
+          {#if arrowMenu === "end"}
+            <ArrowheadMenu
+              value={conn.arrowEnd}
+              direction="right"
+              ariaLabel="To endpoint arrowheads"
+              onSelect={selectConnEnd}
+            />
+          {/if}
+        </div>
+        <div class="pal-wrap">
+          <div
+            class="cb-split"
+            class:active={!!conn.jump && connStyle !== "fill"}
+            class:disabled={connStyle === "fill"}
+          >
+            <button
+              type="button"
+              class="cb-split-main"
+              class:active={!!conn.jump && connStyle !== "fill"}
+              disabled={connStyle === "fill"}
+              aria-pressed={!!conn.jump}
+              aria-label="Line hops"
+              use:barTip={"Line hops"}
+              onclick={() => editor.setConnector({ jump: !conn.jump })}
+            >
+              <svg viewBox="0 0 18 16" width="17" height="15" aria-hidden="true">
+                {#if conn.hopStyle === "arc"}
+                  <path d="M2 8h4.2a2.8 2.8 0 0 1 5.6 0H16M9 2v2M9 12v2" />
+                {:else}
+                  <path d="M2 8h14M9 2v3.2M9 10.8V14" />
+                {/if}
+              </svg>
+            </button>
+            <button
+              type="button"
+              class="cb-split-more"
+              class:open={hopMenuOpen}
+              disabled={connStyle === "fill"}
+              aria-label="Line hops style"
+              aria-expanded={hopMenuOpen}
+              onclick={() => {
+                const next = !hopMenuOpen;
+                closeWirePopovers();
+                hopMenuOpen = next;
+              }}
+            >
+              <svg viewBox="0 0 6 16" width="6" height="16" aria-hidden="true">
+                <circle cx="3" cy="4" r="1.15" fill="currentColor" stroke="none" />
+                <circle cx="3" cy="8" r="1.15" fill="currentColor" stroke="none" />
+                <circle cx="3" cy="12" r="1.15" fill="currentColor" stroke="none" />
+              </svg>
+            </button>
+          </div>
+          {#if hopMenuOpen}
+            <div class="cb-hop-pop" role="listbox" aria-label="Line hop style" use:keepOnScreen>
+              <span class="cb-hop-caret" aria-hidden="true"></span>
+              <button
+                type="button"
+                class="cb-hop-opt"
+                class:on={conn.hopStyle === "arc"}
+                role="option"
+                aria-selected={conn.hopStyle === "arc"}
+                aria-label="Arc hop"
+                use:barTip={{ label: "Arc hop", inPopover: true }}
+                onclick={() => {
+                  editor.setConnector({ jump: true, hopStyle: "arc" as ConnectorHopStyle });
+                  hopMenuOpen = false;
+                }}
+              >
+                <svg viewBox="0 0 18 16" width="18" height="16" aria-hidden="true">
+                  <path d="M2 8h4.2a2.8 2.8 0 0 1 5.6 0H16M9 2v2M9 12v2" />
+                </svg>
+              </button>
+              <button
+                type="button"
+                class="cb-hop-opt"
+                class:on={conn.hopStyle !== "arc"}
+                role="option"
+                aria-selected={conn.hopStyle !== "arc"}
+                aria-label="Gap hop"
+                use:barTip={{ label: "Gap hop", inPopover: true }}
+                onclick={() => {
+                  editor.setConnector({ jump: true, hopStyle: "gap" as ConnectorHopStyle });
+                  hopMenuOpen = false;
+                }}
+              >
+                <svg viewBox="0 0 18 16" width="18" height="16" aria-hidden="true">
+                  <path d="M2 8h14M9 2v3.2M9 10.8V14" />
+                </svg>
+              </button>
+            </div>
+          {/if}
+        </div>
+        <span class="csep"></span>
+        <button
+          class="cbtn sm"
+          class:active={conn.routing === "elbow"}
+          aria-pressed={conn.routing === "elbow"}
+          aria-label="Elbow"
+          use:barTip={"Elbow"}
+          onclick={() => setRouting(conn.routing === "elbow" ? "straight" : "elbow")}
+        >
+          <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+            <path d="M3.5 12.5V9.5a1.5 1.5 0 0 1 1.5-1.5h6a1.5 1.5 0 0 0 1.5-1.5v-3" />
+            <circle cx="3.5" cy="12.5" r="1.4" fill="currentColor" stroke="none" />
+            <circle cx="12.5" cy="3.5" r="1.4" fill="currentColor" stroke="none" />
+          </svg>
+        </button>
+      {/if}
     {/if}
     {#if info.size !== null && !info.shapes && !info.wire && !info.multiWire}
       <div class="seg" role="radiogroup" aria-label="Text size">
@@ -2719,7 +3190,7 @@
             role="radio"
             aria-checked={info.size === t.size}
             aria-label="Text size {t.label}"
-            title="Text size {t.label}"
+            use:barTip={"Text size {t.label}"}
             onclick={() => editor.setFont({ size: t.size })}
           >
             {t.label}
@@ -2728,23 +3199,28 @@
       </div>
       <span class="csep"></span>
     {/if}
-    {#if !(info.wire && (textMode || info.editingWire || (info.wire.kind === "table" && info.tableTarget)))}
+    {#if !(info.wire && (textMode || info.editingWire || (info.wire.kind === "table" && info.tableTarget))) && !((info.shapes || info.conn) && (textMode || info.editingShape || info.editingConn))}
       <span class="csep"></span>
-      <button class="cbtn" aria-label="Duplicate" title="Duplicate  ⌘D" onclick={() => editor.duplicate()}>
+      <button
+        class="cbtn"
+        aria-label={info.conn ? "Add like this" : "Duplicate"}
+        use:barTip={info.conn ? { label: "Add like this" } : { label: "Duplicate", keys: [MOD_KEY, "D"] }}
+        onclick={() => editor.duplicate()}
+      >
         <Copy size={16} />
       </button>
     {/if}
-    {#if info.wire && (textMode || info.editingWire) && info.wire.kind !== "table"}
-      <!-- Wireframe editing toolbar has no trailing actions -->
+    {#if (info.wire && (textMode || info.editingWire) && info.wire.kind !== "table") || ((info.shapes || info.conn) && (textMode || info.editingShape || info.editingConn))}
+      <!-- Text editing toolbar has no trailing actions -->
     {:else if info.shapes || info.conn || info.wire}
       <span class="csep"></span>
       <div class="pal-wrap">
         <button
           class="cbtn"
           class:open={moreOpen}
-          aria-label="More actions"
-          title="More actions"
+          aria-label="More"
           aria-expanded={moreOpen}
+          use:barTip={{ label: "More", keys: ["Right-click"] }}
           onclick={() => (
             (moreOpen = !moreOpen),
             (sub = null),
@@ -2948,7 +3424,7 @@
             class="cbtn has-corner"
             class:open={paletteOpen}
             aria-label="Colour"
-            title="Colour"
+            use:barTip={"Colour"}
             onclick={() => {
               const next = !paletteOpen;
               closeWirePopovers();
@@ -3031,7 +3507,7 @@
       <button
         class="cbtn"
         aria-label="Bring to front"
-        title="Bring to front  ]"
+        use:barTip={{ label: "Bring to front", keys: ["]"] }}
         onclick={() => editor.reorder("front")}
       >
         <BringToFront size={17} />
@@ -3039,36 +3515,51 @@
       <button
         class="cbtn"
         aria-label="Send to back"
-        title="Send to back  ["
+        use:barTip={{ label: "Send to back", keys: ["["] }}
         onclick={() => editor.reorder("back")}
       >
         <SendToBack size={17} />
       </button>
       {#if info.grouped}
-        <button class="cbtn" aria-label="Ungroup" title="Ungroup  ⌘⇧G" onclick={() => editor.ungroup()}>
+        <button
+          class="cbtn"
+          aria-label="Ungroup"
+          use:barTip={{ label: "Ungroup", keys: [MOD_KEY, "⇧G"] }}
+          onclick={() => editor.ungroup()}
+        >
           <Ungroup size={17} />
         </button>
       {:else if info.count > 1}
-        <button class="cbtn" aria-label="Group" title="Group  ⌘G" onclick={() => editor.group()}>
+        <button
+          class="cbtn"
+          aria-label="Group"
+          use:barTip={{ label: "Group", keys: [MOD_KEY, "G"] }}
+          onclick={() => editor.group()}
+        >
           <Group size={17} />
         </button>
       {/if}
       <button
         class="cbtn"
         aria-label={info.locked ? "Unlock" : "Lock"}
-        title="Lock  ⌘⇧L"
+        use:barTip={{ label: "Lock", keys: [MOD_KEY, "⇧L"] }}
         onclick={() => editor.toggleLock()}
       >
         {#if info.locked}<Lock size={17} />{:else}<LockOpen size={17} />{/if}
       </button>
-      <button class="cbtn" aria-label="Delete" title="Delete  ⌫" onclick={() => editor.deleteSelection()}>
+      <button
+        class="cbtn"
+        aria-label="Delete"
+        use:barTip={{ label: "Delete", keys: ["⌫"] }}
+        onclick={() => editor.deleteSelection()}
+      >
         <Trash2 size={17} />
       </button>
       <span class="csep"></span>
       <button
         class="cbtn"
         aria-label="Deselect"
-        title="Deselect  Esc"
+        use:barTip={{ label: "Deselect", keys: ["Esc"] }}
         onclick={() => editor.scene.setSelection([])}
       >
         <X size={17} />
@@ -3076,6 +3567,8 @@
     {/if}
   </div>
 {/if}
+
+<BarTooltip />
 
 <style>
   .contextbar {
@@ -3179,18 +3672,11 @@
   .kind.fill {
     background: currentColor;
   }
-  .kind.dashed {
-    border-style: dashed;
-  }
-  .kind.transparent {
-    border-style: dotted;
-    opacity: 0.75;
-  }
   .pal-wrap {
     position: relative;
   }
-  .palette.up,
-  .more.up {
+  :global(.palette.up),
+  :global(.more.up) {
     top: auto;
     bottom: calc(100% + 10px);
   }
@@ -3242,11 +3728,6 @@
     font-weight: 600;
     min-width: 26px;
   }
-  .swatch.line {
-    height: 4px;
-    border-radius: 2px;
-    border: 0;
-  }
   .cbtn.wide {
     padding: 0 9px;
   }
@@ -3257,10 +3738,6 @@
     font-size: 15px;
     font-weight: 600;
   }
-  .chev {
-    margin-left: 2px;
-    opacity: 0.7;
-  }
   .seg.group {
     background: rgba(255, 255, 255, 0.08);
     border-radius: 6px;
@@ -3270,12 +3747,8 @@
   .seg.group .cbtn {
     border-radius: 6px;
   }
-  .palette.shapes,
-  .palette.heads {
-    grid-template-columns: repeat(4, 30px);
-  }
-  .palette.heads {
-    grid-template-columns: repeat(2, 34px);
+  .palette.shapes {
+    grid-template-columns: repeat(4, 34px);
   }
   .pcell.shape {
     width: 30px;
@@ -3300,39 +3773,6 @@
     background: var(--cb-active);
     color: #ffffff;
     outline: none;
-  }
-  .custom {
-    grid-column: 1 / -1;
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    font-size: 12px;
-    color: #d6e0e9;
-    margin-top: 4px;
-    padding-top: 6px;
-    border-top: 1px solid var(--cb-sep);
-  }
-  .custom input[type="color"] {
-    width: 26px;
-    height: 26px;
-    padding: 0;
-    border: 0;
-    background: transparent;
-    cursor: pointer;
-  }
-  .custom .hex {
-    width: 82px;
-    height: 26px;
-    border-radius: 5px;
-    border: 1px solid var(--cb-sep);
-    padding: 0 7px;
-    font: inherit;
-    color: #ffffff;
-    background: var(--cb-input-bg);
-  }
-  .custom .hex:focus {
-    outline: 2px solid var(--cb-active);
-    outline-offset: -1px;
   }
   .more {
     position: absolute;
@@ -3416,15 +3856,6 @@
     font-size: 15px;
     line-height: 1;
   }
-  .val-readout {
-    display: inline-flex;
-    align-items: center;
-    padding: 0 5px;
-    font-size: 11px;
-    font-weight: 600;
-    color: #d6e0e9;
-    user-select: none;
-  }
   .cbtn:disabled {
     color: var(--cb-muted);
     opacity: 0.4;
@@ -3446,7 +3877,7 @@
     gap: 4px;
     z-index: 30;
   }
-  .cb-shape-pop.up {
+  :global(.cb-shape-pop.up) {
     top: auto;
     bottom: calc(100% + 10px);
   }
@@ -3471,5 +3902,116 @@
     fill: none;
     stroke: currentColor;
     stroke-width: 1.8;
+  }
+
+  .shape-grid-13 {
+    grid-template-columns: repeat(4, 34px);
+    gap: 4px;
+    padding: 8px;
+  }
+  .cb-split {
+    display: inline-flex;
+    align-items: center;
+    height: 30px;
+    border-radius: 6px;
+    background: rgba(255, 255, 255, 0.08);
+    overflow: hidden;
+  }
+  .cb-split.disabled {
+    opacity: 0.4;
+  }
+  .cb-split-main,
+  .cb-split-more {
+    height: 30px;
+    border: 0;
+    background: transparent;
+    color: #ffffff;
+    display: inline-grid;
+    place-items: center;
+    cursor: pointer;
+    transition: background 0.1s ease;
+  }
+  .cb-split-main {
+    min-width: 30px;
+    padding: 0 6px;
+  }
+  .cb-split-more {
+    width: 16px;
+    padding: 0;
+    border-left: 1px solid rgba(255, 255, 255, 0.12);
+  }
+  .cb-split-main:hover:not(:disabled):not(.active),
+  .cb-split-more:hover:not(:disabled),
+  .cb-split-more.open {
+    background: var(--cb-hover);
+  }
+  .cb-split-main.active {
+    background: var(--cb-active);
+    color: #ffffff;
+  }
+  .cb-split-main:disabled,
+  .cb-split-more:disabled {
+    cursor: default;
+  }
+  .cb-split-main svg,
+  .cb-split-more svg,
+  .cb-hop-opt svg {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.7;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .cb-swap-btn {
+    min-width: 22px;
+    padding: 0 3px;
+    color: #c5d1dc;
+  }
+  .cb-swap-btn:hover {
+    color: #ffffff;
+  }
+  .cb-hop-pop {
+    position: absolute;
+    bottom: calc(100% + 10px);
+    left: 50%;
+    transform: translateX(-50%);
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 6px;
+    border-radius: 9px;
+    background: var(--cb-bg);
+    box-shadow:
+      0 10px 28px rgba(10, 18, 26, 0.45),
+      0 0 0 1px rgba(255, 255, 255, 0.06);
+    z-index: 30;
+  }
+  .cb-hop-caret {
+    position: absolute;
+    bottom: -4px;
+    left: 50%;
+    width: 8px;
+    height: 8px;
+    background: var(--cb-bg);
+    transform: translateX(-50%) rotate(45deg);
+    border-radius: 1px;
+  }
+  .cb-hop-opt {
+    width: 34px;
+    height: 32px;
+    padding: 0;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: #ffffff;
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+  }
+  .cb-hop-opt:hover:not(.on) {
+    background: var(--cb-hover);
+  }
+  .cb-hop-opt.on {
+    background: var(--cb-active);
   }
 </style>

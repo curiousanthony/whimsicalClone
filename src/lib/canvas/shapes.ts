@@ -34,6 +34,26 @@ export function shapePath(p: PathTarget, kind: ShapeKind, r: Rect, radius = 2): 
         [x, cy],
       ]);
       return;
+    case "parallelogram": {
+      const inset = Math.min(w * 0.2, h * 0.6);
+      poly(p, [
+        [x + inset, y],
+        [x + w, y],
+        [x + w - inset, y + h],
+        [x, y + h],
+      ]);
+      return;
+    }
+    case "parallelogram-flipped": {
+      const inset = Math.min(w * 0.2, h * 0.6);
+      poly(p, [
+        [x, y],
+        [x + w - inset, y],
+        [x + w, y + h],
+        [x + inset, y + h],
+      ]);
+      return;
+    }
     case "trapezoid": {
       const inset = Math.min(w * 0.18, h * 0.6);
       poly(p, [
@@ -131,6 +151,8 @@ export function textBox(kind: ShapeKind, r: Rect): Rect {
       return { x: r.x + r.w * 0.3, y: r.y + r.h * 0.35, w: r.w * 0.4, h: r.h * 0.4 };
     case "hexagon":
     case "trapezoid":
+    case "parallelogram":
+    case "parallelogram-flipped":
       return { x: r.x + r.w * 0.18, y: r.y + pad, w: r.w * 0.64, h: r.h - pad * 2 };
     case "oval":
       return { x: r.x + r.w * 0.15, y: r.y + r.h * 0.15, w: r.w * 0.7, h: r.h * 0.7 };

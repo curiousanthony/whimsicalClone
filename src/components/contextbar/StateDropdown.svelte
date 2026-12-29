@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { barTip } from "./tooltip.svelte";
   export interface StateOption {
     id: string;
     label: string;
@@ -41,7 +42,7 @@
     class:open
     type="button"
     aria-label={ariaLabel}
-    title="{caption}: {current.label}"
+    use:barTip={`${caption}: ${current.label}`}
     aria-haspopup="menu"
     aria-expanded={open}
     onclick={onToggle}

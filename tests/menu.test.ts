@@ -207,13 +207,27 @@ describe("right-click actions", () => {
     removeBoardThumbnail(e);
     expect(e.scene.ordered().some((x) => x.thumb)).toBe(false);
   });
-  it("Reverse direction swaps the ends", () => {
+  it("Swap endpoints exchanges the start and end markers while keeping ends attached", () => {
     const e = setup();
     const [a, b] = chain(e, ["A", "B"]);
     const c = connectors(e)[0]!;
+    expect(c.arrowStart).toBe("none");
+    expect(c.arrowEnd).toBe("arrow");
     e.scene.setSelection([c.id]);
     reverseConnectors(e);
-    expect(connectors(e)[0]).toMatchObject({ start: { id: b!.id }, end: { id: a!.id } });
+    expect(connectors(e)[0]).toMatchObject({
+      start: { id: a!.id },
+      end: { id: b!.id },
+      arrowStart: "arrow",
+      arrowEnd: "none",
+    });
+    reverseConnectors(e);
+    expect(connectors(e)[0]).toMatchObject({
+      start: { id: a!.id },
+      end: { id: b!.id },
+      arrowStart: "none",
+      arrowEnd: "arrow",
+    });
   });
   it("Copy as Mermaid writes a left-to-right flowchart with labels", () => {
     const e = setup();

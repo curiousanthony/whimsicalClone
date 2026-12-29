@@ -3,7 +3,7 @@ import { rectsIntersect } from "./geometry";
 import { handlePoint, type Handle } from "./editor";
 import { shapePath, textBox, isOpenShape } from "./shapes";
 import { FONT_FAMILY, LINE_HEIGHT, fontCss, wrapText } from "./text";
-import { distToSegment, flatten, midpoint, sidePoint } from "./connectors";
+import { distToSegment, flatten, pointAt, sidePoint } from "./connectors";
 import type { Guide } from "./snapping";
 import { MIND_PAD, MIND_STUB, mindIconSpace, mindToggle } from "./mindmap";
 import { drawIcon } from "./icons";
@@ -534,21 +534,6 @@ export function drawElement(
   editing = false,
   editingPart?: "text" | "label" | { tab: number } | { cell: { row: number; col: number } } | null,
 ) {
-  const rot = el.type === "shape" ? (el.rotation ?? 0) : 0;
-  if (rot) {
-    // rotated shapes: draw in the unrotated local box around the same centre
-    const cx = el.x + el.w / 2;
-    const cy = el.y + el.h / 2;
-    const swap = rot === 90 || rot === 270;
-    const local = swap ? { ...el, x: cx - el.h / 2, y: cy - el.w / 2, w: el.h, h: el.w } : el;
-    ctx.save();
-    ctx.translate(cx, cy);
-    ctx.rotate((rot * Math.PI) / 180);
-    ctx.translate(-cx, -cy);
-    drawElement(ctx, { ...local, rotation: 0 } as BoardElement, zoom, editing);
-    ctx.restore();
-    return;
-  }
   ctx.globalAlpha = el.style.opacity;
   switch (el.type) {
     case "shape":
@@ -601,8 +586,24 @@ function drawShape(ctx: CanvasRenderingContext2D, el: ShapeElement, zoom: number
     ctx.fillRect(el.x, el.y, el.w, el.h);
     return;
   }
-  ctx.beginPath();
-  shapePath(ctx, el.shape, el, el.radius);
+  const rot = el.rotation ?? 0;
+  ctx.save();
+  if (rot) {
+    const cx = el.x + el.w / 2;
+    const cy = el.y + el.h / 2;
+    const swap = rot === 90 || rot === 270;
+    const local: Rect = swap
+      ? { x: cx - el.h / 2, y: cy - el.w / 2, w: el.h, h: el.w }
+      : { x: el.x, y: el.y, w: el.w, h: el.h };
+    ctx.translate(cx, cy);
+    ctx.rotate((rot * Math.PI) / 180);
+    ctx.translate(-cx, -cy);
+    ctx.beginPath();
+    shapePath(ctx, el.shape, local, el.radius);
+  } else {
+    ctx.beginPath();
+    shapePath(ctx, el.shape, el, el.radius);
+  }
   if (!isOpenShape(el.shape)) {
     ctx.fillStyle = st.fill;
     ctx.fill();
@@ -614,16 +615,33 @@ function drawShape(ctx: CanvasRenderingContext2D, el: ShapeElement, zoom: number
     ctx.stroke();
     ctx.setLineDash([]);
   } else strokeWithStyle(ctx, st);
+  ctx.restore();
+
+  // Icon and text stay upright inside the rotated shape's bounding box (Whimsical)
   const ink = st.strokeStyle === "none" && isDark(st.fill) ? "#ffffff" : "#293744";
+  const iconColour =
+    st.strokeStyle === "none"
+      ? isDark(st.fill)
+        ? "#ffffff"
+        : "#293744"
+      : st.stroke.toUpperCase() === "#C4CFDA"
+        ? "#293744"
+        : st.stroke;
   let tb = textBox(el.shape, el);
   if (el.icon) {
-    const s = Math.max(12, Math.min(28, el.h * 0.32));
-    const top = el.text ? el.y + el.h * 0.14 : el.y + (el.h - s) / 2;
-    drawIcon(ctx, el.icon, { x: el.x + (el.w - s) / 2, y: top, w: s, h: s }, ink, "outline");
-    if (el.text) tb = { ...tb, y: top + s, h: Math.max(10, el.y + el.h - (top + s) - 4) };
+    const s = Math.max(14, Math.min(30, Math.min(el.w, el.h) * 0.34));
+    const top = el.text ? el.y + Math.max(10, el.h * 0.14) : el.y + (el.h - s) / 2;
+    drawIcon(
+      ctx,
+      el.icon,
+      { x: el.x + (el.w - s) / 2, y: top, w: s, h: s },
+      iconColour,
+      el.iconVariant ?? "outline",
+    );
+    if (el.text) tb = { ...tb, y: top + s + 4, h: Math.max(10, el.y + el.h - (top + s + 4) - 6) };
   }
   if (!editing && el.text) {
-    drawTextIn(ctx, el.text, tb, el.font, ink, zoom, "middle");
+    drawTextIn(ctx, el.text, tb, el.font, ink, zoom, el.font.valign ?? "middle");
   }
 }
 
@@ -838,16 +856,12 @@ function drawJumps(
     ctx.fill();
     ctx.strokeStyle = el.style.stroke;
     ctx.lineWidth = el.style.strokeWidth;
-    ctx.beginPath();
-    // semicircle bump on the upper/left side
-    const side = ux >= 0 ? -1 : 1;
-    const nx = -uy * side;
-    const ny = ux * side;
-    void nx;
-    void ny;
-    const ang = Math.atan2(uy, ux);
-    ctx.arc(h.p.x, h.p.y, R, ang + Math.PI, ang, false);
-    ctx.stroke();
+    if (el.hopStyle === "arc") {
+      ctx.beginPath();
+      const ang = Math.atan2(uy, ux);
+      ctx.arc(h.p.x, h.p.y, R, ang + Math.PI, ang, false);
+      ctx.stroke();
+    }
     ctx.restore();
   }
 }
@@ -871,15 +885,14 @@ export function connectorLabelBox(
 ): { box: Rect; lines: string[]; lh: number; font: TextStyle; mid: Point; vertical: boolean } | null {
   if (!text) return null;
   const flat = flatten(el);
-  const m = midpoint(flat);
-  const font: TextStyle = { size: 13, bold: false, align: "center" };
-  const lines = wrapText(text, 160, font);
+  const m = pointAt(flat, el.labelPos ?? 0.5);
+  const font: TextStyle = el.font ?? { size: 15, bold: false, align: "center" };
+  const lines = wrapText(text, 180, font);
   const lh = font.size * LINE_HEIGHT;
   ctx.save();
   ctx.font = fontCss(font);
   const w = Math.max(...lines.map((l) => ctx.measureText(l).width));
   ctx.restore();
-  // direction of the line where the label sits
   let vertical = false;
   let best = Infinity;
   for (let i = 1; i < flat.length; i++) {
@@ -893,11 +906,18 @@ export function connectorLabelBox(
   return { box: { x: m.x - w / 2, y: m.y - h / 2, w, h }, lines, lh, font, mid: m, vertical };
 }
 
-/** Padding between a connector label and the line on each side (along the line / across it). */
-const LABEL_PAD_ALONG = 9;
-const LABEL_PAD_ACROSS = 4;
+/** Whimsical label gap: ~3px clear space on No background, ~12px H / 10px V on Solid background. */
+const LABEL_PAD_ALONG = 3;
+const LABEL_PAD_ACROSS = 2;
+const LABEL_SOLID_PAD_X = 12;
+const LABEL_SOLID_PAD_Y = 10;
 
-function labelGap(l: { box: Rect; vertical: boolean }, extra = 0): Rect {
+function labelGap(l: { box: Rect; vertical: boolean }, solid = false, extra = 0): Rect {
+  if (solid) {
+    const px = LABEL_SOLID_PAD_X + extra;
+    const py = LABEL_SOLID_PAD_Y + extra;
+    return { x: l.box.x - px, y: l.box.y - py, w: l.box.w + 2 * px, h: l.box.h + 2 * py };
+  }
   const px = (l.vertical ? LABEL_PAD_ACROSS : LABEL_PAD_ALONG) + extra;
   const py = (l.vertical ? LABEL_PAD_ALONG : LABEL_PAD_ACROSS) + extra;
   return { x: l.box.x - px, y: l.box.y - py, w: l.box.w + 2 * px, h: l.box.h + 2 * py };
@@ -907,15 +927,16 @@ function drawConnector(ctx: CanvasRenderingContext2D, el: ConnectorElement, zoom
   const pts = el.points;
   if (pts.length < 2) return;
   const st = el.style;
-  // break the line around the label (Whimsical): clip out the label box with padding
+  const isThick = st.strokeWidth >= 14;
+  const solidBg = el.labelBg === "solid";
   const label = zoom > 0.25 ? connectorLabelBox(ctx, el, editing ? el.text || "Add text" : el.text) : null;
-  const clipped = !!label && (!editing || true);
+  const clipped = !!label && (!isThick || solidBg);
   if (clipped && label) {
-    const g = labelGap(label, editing ? 3 : 0);
+    const g = labelGap(label, solidBg, editing ? 3 : 0);
     ctx.save();
     ctx.beginPath();
     ctx.rect(-1e6, -1e6, 2e6, 2e6);
-    if (editing) ctx.roundRect(g.x, g.y, g.w, g.h, 3);
+    if (solidBg || editing) ctx.roundRect(g.x, g.y, g.w, g.h, 4);
     else ctx.rect(g.x, g.y, g.w, g.h);
     ctx.clip("evenodd");
   }
@@ -952,32 +973,62 @@ function drawConnector(ctx: CanvasRenderingContext2D, el: ConnectorElement, zoom
   drawArrow(ctx, el.arrowStart, flat[0]!, flat[1]!, st);
   if (el.jump && jumpScene) drawJumps(ctx, el, flat, jumpScene);
   if (clipped) ctx.restore();
+  if (label && solidBg) {
+    const g = labelGap(label, true, 0);
+    ctx.save();
+    ctx.fillStyle = "#ffffff";
+    ctx.beginPath();
+    ctx.roundRect(g.x, g.y, g.w, g.h, 4);
+    ctx.fill();
+    ctx.restore();
+  }
   if (label && !editing) {
     const { box, lines, lh, font, mid } = label;
     ctx.font = fontCss(font);
-    ctx.fillStyle = COLORS.ink;
+    ctx.fillStyle =
+      el.labelColor ?? (isThick && !solidBg ? (isDark(st.stroke) ? "#ffffff" : "#293744") : COLORS.ink);
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     lines.forEach((l, i) => ctx.fillText(l, mid.x, box.y + lh * (i + 0.5)));
   }
   if (label && editing) {
-    // crisp blue editing outline around the label field (Whimsical)
-    const g = labelGap(label, 3);
+    const g = labelGap(label, solidBg, 3);
     ctx.save();
     ctx.lineWidth = 1.5 / zoom;
-    ctx.strokeStyle = "#2f80ed";
+    ctx.strokeStyle = "#2987d7";
     ctx.setLineDash([]);
     ctx.beginPath();
-    ctx.roundRect(g.x, g.y, g.w, g.h, 3);
+    ctx.roundRect(g.x, g.y, g.w, g.h, 4);
     ctx.stroke();
     ctx.restore();
   }
 }
 
-const arrowLength = (w: number) => 7 + w * 2;
-/** How far the line stops short of the tip so it doesn't poke out of the arrowhead. */
-const arrowTrim = (kind: Arrowhead, w: number) =>
-  kind === "arrow" ? Math.max(10, w * 2.5) * 0.8 : arrowLength(w) * 0.7;
+/** How far the shaft stops short of the tip so it joins cleanly without poking out or crossing hollow markers. */
+function arrowTrim(kind: Arrowhead, w: number): number {
+  const s = Math.max(2, w);
+  switch (kind) {
+    case "none":
+      return 0;
+    case "arrow":
+    case "triangle":
+      return Math.max(9, s * 2.25) * 0.72;
+    case "circle":
+      return Math.max(4.5, s * 1.35) * 0.9;
+    case "diamond":
+      return Math.max(11, s * 2.8) * 0.8;
+    case "fork":
+      return Math.max(7, s * 1.9) * 0.85;
+    case "zero-or-one":
+      return Math.max(20, s * 5.2);
+    case "zero-or-many":
+      return Math.max(22, s * 5.6);
+    case "one":
+      return Math.max(3, s * 0.8);
+    case "one-or-many":
+      return Math.max(4, s * 1.1);
+  }
+}
 
 function trimToward(p: Point, toward: Point, d: number): Point {
   if (d <= 0) return p;
@@ -1006,6 +1057,31 @@ function roundedElbow(pts: Point[], r: number): { to: Point; ctrl?: Point }[] {
   return out;
 }
 
+/** Traces a closed polygon whose corners are rounded with radius `r`. */
+function roundedPolyPath(ctx: CanvasRenderingContext2D, pts: [number, number][], r: number) {
+  const n = pts.length;
+  for (let i = 0; i < n; i++) {
+    const prev = pts[(i - 1 + n) % n]!;
+    const curr = pts[i]!;
+    const next = pts[(i + 1) % n]!;
+    const v1x = prev[0] - curr[0];
+    const v1y = prev[1] - curr[1];
+    const l1 = Math.hypot(v1x, v1y) || 1;
+    const v2x = next[0] - curr[0];
+    const v2y = next[1] - curr[1];
+    const l2 = Math.hypot(v2x, v2y) || 1;
+    const rr = Math.min(r, l1 * 0.4, l2 * 0.4);
+    const p1x = curr[0] + (v1x / l1) * rr;
+    const p1y = curr[1] + (v1y / l1) * rr;
+    const p2x = curr[0] + (v2x / l2) * rr;
+    const p2y = curr[1] + (v2y / l2) * rr;
+    if (i === 0) ctx.moveTo(p1x, p1y);
+    else ctx.lineTo(p1x, p1y);
+    ctx.quadraticCurveTo(curr[0], curr[1], p2x, p2y);
+  }
+  ctx.closePath();
+}
+
 function drawArrow(
   ctx: CanvasRenderingContext2D,
   kind: Arrowhead,
@@ -1015,34 +1091,132 @@ function drawArrow(
 ) {
   if (kind === "none" || !from) return;
   const ang = Math.atan2(tip.y - from.y, tip.x - from.x);
-  const L = arrowLength(st.strokeWidth);
+  const s = Math.max(2, st.strokeWidth);
+  const erStroke = Math.min(s, 5);
   ctx.save();
   ctx.translate(tip.x, tip.y);
   ctx.rotate(ang);
   ctx.fillStyle = st.stroke;
   ctx.strokeStyle = st.stroke;
-  ctx.lineWidth = st.strokeWidth;
+  ctx.lineWidth = erStroke;
   ctx.lineJoin = "round";
   ctx.lineCap = "round";
-  ctx.beginPath();
-  if (kind === "arrow") {
-    // Whimsical: a filled triangle, about 10px long and 12px wide for the default 4px line
-    const len = Math.max(10, st.strokeWidth * 2.5);
-    const half = Math.max(6, st.strokeWidth * 1.5);
-    ctx.moveTo(0, 0);
-    ctx.lineTo(-len, -half);
-    ctx.lineTo(-len, half);
-    ctx.closePath();
+
+  if (kind === "arrow" || kind === "triangle") {
+    // Whimsical rounded triangle: ~9px long x 13px tall on a 4px line, all 3 corners rounded (~1.1px)
+    const len = Math.max(9, s * 2.25);
+    const half = Math.max(6.5, s * 1.625);
+    const rad = Math.max(1.1, s * 0.28);
+    ctx.beginPath();
+    roundedPolyPath(
+      ctx,
+      [
+        [0, 0],
+        [-len, -half],
+        [-len, half],
+      ],
+      rad,
+    );
     ctx.fill();
-  } else if (kind === "triangle") {
-    ctx.moveTo(0, 0);
-    ctx.lineTo(-L, -L * 0.5);
-    ctx.lineTo(-L, L * 0.5);
-    ctx.closePath();
+  } else if (kind === "circle") {
+    const r = Math.max(4.8, s * 1.35);
+    ctx.beginPath();
+    ctx.arc(-r * 0.45, 0, r, 0, Math.PI * 2);
     ctx.fill();
-  } else {
-    ctx.arc(-L * 0.4, 0, L * 0.4, 0, Math.PI * 2);
+  } else if (kind === "diamond") {
+    const len = Math.max(12, s * 3.0);
+    const half = Math.max(6, s * 1.5);
+    const rad = Math.max(0.8, s * 0.2);
+    ctx.beginPath();
+    roundedPolyPath(
+      ctx,
+      [
+        [0, 0],
+        [-len / 2, -half],
+        [-len, 0],
+        [-len / 2, half],
+      ],
+      rad,
+    );
     ctx.fill();
+  } else if (kind === "fork") {
+    // Widening filled shape whose tip end is concave/notched (matches connector-arrow-fork.png)
+    const len = Math.max(8, s * 2.1);
+    const half = Math.max(6.5, s * 1.65);
+    const neck = s * 0.5;
+    ctx.beginPath();
+    roundedPolyPath(
+      ctx,
+      [
+        [0, -half],
+        [-len * 0.35, 0],
+        [0, half],
+        [-len, neck],
+        [-len, -neck],
+      ],
+      Math.max(0.8, s * 0.2),
+    );
+    ctx.fill();
+  } else if (kind === "zero-or-one") {
+    const r = Math.max(5.5, erStroke * 1.38);
+    const barHalf = Math.max(6.5, erStroke * 1.7);
+    const barX = -Math.max(5, erStroke * 1.25);
+    const circX = barX - r - Math.max(4.5, erStroke * 1.2);
+    // short stem from circle to tip
+    ctx.beginPath();
+    ctx.moveTo(circX + r, 0);
+    ctx.lineTo(0, 0);
+    // perpendicular bar
+    ctx.moveTo(barX, -barHalf);
+    ctx.lineTo(barX, barHalf);
+    ctx.stroke();
+    // hollow circle
+    ctx.beginPath();
+    ctx.arc(circX, 0, r, 0, Math.PI * 2);
+    ctx.stroke();
+  } else if (kind === "one") {
+    const barHalf = Math.max(6.5, erStroke * 1.7);
+    const x1 = -Math.max(4, erStroke * 1.1);
+    const x2 = x1 - Math.max(5.5, erStroke * 1.45);
+    ctx.beginPath();
+    ctx.moveTo(x2, 0);
+    ctx.lineTo(0, 0);
+    ctx.moveTo(x1, -barHalf);
+    ctx.lineTo(x1, barHalf);
+    ctx.moveTo(x2, -barHalf);
+    ctx.lineTo(x2, barHalf);
+    ctx.stroke();
+  } else if (kind === "zero-or-many") {
+    const r = Math.max(5.5, erStroke * 1.38);
+    const footLen = Math.max(7.5, erStroke * 1.9);
+    const footHalf = Math.max(6.5, erStroke * 1.7);
+    const circX = -footLen - r - Math.max(4, erStroke * 1.0);
+    ctx.beginPath();
+    ctx.moveTo(circX + r, 0);
+    ctx.lineTo(0, 0);
+    // rounded crow's foot prongs
+    ctx.moveTo(-footLen, 0);
+    ctx.quadraticCurveTo(-footLen * 0.4, -footHalf * 0.85, 0, -footHalf);
+    ctx.moveTo(-footLen, 0);
+    ctx.quadraticCurveTo(-footLen * 0.4, footHalf * 0.85, 0, footHalf);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(circX, 0, r, 0, Math.PI * 2);
+    ctx.stroke();
+  } else if (kind === "one-or-many") {
+    const footLen = Math.max(7.5, erStroke * 1.9);
+    const footHalf = Math.max(6.5, erStroke * 1.7);
+    const barX = -footLen - Math.max(4.5, erStroke * 1.15);
+    ctx.beginPath();
+    ctx.moveTo(barX, 0);
+    ctx.lineTo(0, 0);
+    ctx.moveTo(barX, -footHalf);
+    ctx.lineTo(barX, footHalf);
+    ctx.moveTo(-footLen, 0);
+    ctx.quadraticCurveTo(-footLen * 0.4, -footHalf * 0.85, 0, -footHalf);
+    ctx.moveTo(-footLen, 0);
+    ctx.quadraticCurveTo(-footLen * 0.4, footHalf * 0.85, 0, footHalf);
+    ctx.stroke();
   }
   ctx.restore();
 }
@@ -1055,13 +1229,18 @@ function drawTextIn(
   f: TextStyle,
   colour: string,
   zoom: number,
-  valign: "top" | "middle",
+  valign: "top" | "middle" | "bottom",
 ) {
   if (f.size * zoom < 4 || !text) return;
   const lines = wrapText(text, Math.max(4, box.w), f);
   const lh = f.size * LINE_HEIGHT;
   const total = lines.length * lh;
-  let y = valign === "middle" ? box.y + (box.h - total) / 2 : box.y;
+  let y =
+    valign === "middle"
+      ? box.y + (box.h - total) / 2
+      : valign === "bottom"
+        ? box.y + Math.max(0, box.h - total)
+        : box.y;
   ctx.font = fontCss(f);
   ctx.fillStyle = colour;
   ctx.textBaseline = "middle";
@@ -1091,6 +1270,15 @@ function strokeScreenRect(ctx: CanvasRenderingContext2D, r: Rect, color: string,
 function outline(ctx: CanvasRenderingContext2D, c: Camera, el: BoardElement, color: string, width: number) {
   if (el.type === "connector") {
     const pts = flatten(el).map((p) => worldToScreen(c, p));
+    const label = el.text && c.zoom > 0.25 ? connectorLabelBox(ctx, el, el.text) : null;
+    ctx.save();
+    if (label) {
+      const g = worldRectToScreen(c, labelGap(label, el.labelBg === "solid", 2));
+      ctx.beginPath();
+      ctx.rect(-1e6, -1e6, 2e6, 2e6);
+      ctx.rect(g.x, g.y, g.w, g.h);
+      ctx.clip("evenodd");
+    }
     ctx.lineWidth = width + 3;
     ctx.strokeStyle = "rgba(59, 130, 246, 0.3)";
     ctx.lineJoin = "round";
@@ -1098,6 +1286,20 @@ function outline(ctx: CanvasRenderingContext2D, c: Camera, el: BoardElement, col
     ctx.moveTo(pts[0]!.x, pts[0]!.y);
     for (const p of pts.slice(1)) ctx.lineTo(p.x, p.y);
     ctx.stroke();
+    ctx.restore();
+    if (label) {
+      const g = worldRectToScreen(c, labelGap(label, el.labelBg === "solid", 2));
+      ctx.save();
+      ctx.lineWidth = 1;
+      ctx.strokeStyle = COLORS.accent;
+      ctx.strokeRect(Math.round(g.x) + 0.5, Math.round(g.y) + 0.5, Math.round(g.w), Math.round(g.h));
+      for (const hx of [g.x, g.x + g.w]) {
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(Math.round(hx - 3), Math.round(g.y + g.h / 2 - 3), 6, 6);
+        ctx.strokeRect(Math.round(hx - 3) + 0.5, Math.round(g.y + g.h / 2 - 3) + 0.5, 5, 5);
+      }
+      ctx.restore();
+    }
     return;
   }
   if (el.type === "shape" && el.shape !== "rect") {
