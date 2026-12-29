@@ -76,6 +76,15 @@
     if (editor.scene.size > 0) editor.zoomToFit();
     const down = (e: KeyboardEvent) => {
       if (isTypingTarget(e.target) || overlay || menuAt) return;
+      // Enter and Space activate a focused control (toolbar buttons, icon options) instead of the canvas.
+      const keyTarget = e.target instanceof Element ? e.target : null;
+      if (
+        (e.key === "Enter" || e.key === " ") &&
+        keyTarget?.closest(
+          "button, a[href], [role='button'], [role='option'], [role='menuitem'], [role='menuitemradio'], select",
+        )
+      )
+        return;
       if (editor.keyDown(e)) e.preventDefault();
     };
     const up = (e: KeyboardEvent) => editor.keyUp(e);

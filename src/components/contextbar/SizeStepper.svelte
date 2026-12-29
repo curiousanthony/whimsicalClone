@@ -36,10 +36,38 @@
 
   let up = $state(false);
   function keepOnScreen(node: HTMLElement) {
-    up = false;
-    const r = node.getBoundingClientRect();
-    if (r.bottom > window.innerHeight - 8 && r.top - r.height > 8) up = true;
-    return {};
+    const place = () => {
+      // Measure the default (below) placement, even if a previous opening flipped the menu up.
+      up = false;
+      node.classList.remove("up");
+      node.style.maxHeight = "";
+      node.style.overflowY = "";
+      const r = node.getBoundingClientRect();
+      const trigger = node.offsetParent instanceof HTMLElement ? node.offsetParent : node.parentElement;
+      const tr = trigger?.getBoundingClientRect() ?? r;
+      const margin = 8;
+      const gap = 10;
+      const below = window.innerHeight - margin - tr.bottom - gap;
+      const above = tr.top - margin - gap;
+      if (r.height <= below) return;
+      if (r.height <= above) {
+        up = true;
+        return;
+      }
+      // Neither side fits: use the larger side and scroll inside the menu.
+      up = above > below;
+      node.style.maxHeight = `${Math.max(80, Math.floor(up ? above : below))}px`;
+      node.style.overflowY = "auto";
+    };
+    place();
+    const ro = new ResizeObserver(place);
+    ro.observe(node);
+    return {
+      destroy() {
+        ro.disconnect();
+        up = false;
+      },
+    };
   }
 </script>
 

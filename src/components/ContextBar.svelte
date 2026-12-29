@@ -276,7 +276,14 @@
   function setWireColour(v: string) {
     const hex = parseHex(v);
     if (!hex) return;
-    editor.updateSelected("Colour", (e) => ({ style: { ...e.style, stroke: hex, fill: hex } }));
+    editor.updateSelected("Colour", (e) => {
+      // Diagram shapes keep their style (a transparent shape stays transparent).
+      if (e.type === "shape") {
+        const next = applyShapeStyle(hex, shapeStyleModeOf(e.style), isShapeTransparent(e.style));
+        return { style: { ...next, strokeWidth: e.style.strokeWidth, opacity: e.style.opacity } };
+      }
+      return { style: { ...e.style, stroke: hex, fill: hex } };
+    });
     paletteOpen = false;
   }
 
@@ -516,6 +523,7 @@
         connColorOpen ||
         wireIconOpen ||
         wireStateOpen ||
+        wireShapeOpen ||
         sizeMenuOpen
       ) {
         moreOpen = false;

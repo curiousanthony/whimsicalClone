@@ -157,6 +157,9 @@ test("mobile tabs matches Whimsical: per-tab editing, Enter adds tab, icon place
 
   const bar = page.getByRole("toolbar", { name: "Selection" });
   await expect(bar).toBeVisible();
+  // Placing tabs starts editing the first tab.
+  await expect(page.getByTestId("text-editor")).toBeFocused();
+  await bar.getByRole("button", { name: "Finish editing" }).click();
   await expect(bar.getByRole("button", { name: "Select size" })).toHaveText("S");
 
   // Edit tab -> type "Home" -> Enter adds second tab -> type "Search"
@@ -178,6 +181,10 @@ test("mobile tabs matches Whimsical: per-tab editing, Enter adds tab, icon place
   await bar.getByRole("button", { name: "Color" }).click();
   await page.getByRole("option", { name: "Purple", exact: true }).click();
 
+  // Show the end handle, which appears while a tab is being edited.
+  await bar.getByRole("button", { name: "Edit tab" }).click();
+  await page.mouse.move(1000, 700);
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
   await page.screenshot({ path: "docs/media/wireframe-props/02-mobile-tabs-whimsical.png" });
 });
 
@@ -264,6 +271,7 @@ test("form & navigation props: input states + placeholder + label, dropdown rows
   await page.keyboard.press("e");
   await panel.getByRole("button", { name: "Tabs", exact: true }).click();
   await page.mouse.click(880, 220);
+  await page.keyboard.press("Escape");
   await bar.getByRole("radio", { name: "Vertical tabs" }).click();
   expect(await page.evaluate(() => (window.__wc!.scene.selected()[0] as { kind?: string }).kind)).toBe(
     "tabs-vertical",

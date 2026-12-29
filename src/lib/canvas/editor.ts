@@ -82,6 +82,9 @@ import {
   WIRE_SLIDER_HEIGHTS,
   activeTabOf,
   addTabPatch,
+  isWireTabs,
+  MAX_WIRE_TABS,
+  tabEndHandleHit,
   annotationArrowTip,
   dropdownOptionsOf,
   isWireDisabled,
@@ -254,7 +257,8 @@ type Interaction =
   | { kind: "wire-slider"; tx: Transaction; id: ElementId }
   | { kind: "connector-label"; startScreen: Point; tx: Transaction | null; id: ElementId }
   | { kind: "wire-line-end"; tx: Transaction; id: ElementId; end: "p1" | "p2" }
-  | { kind: "wire-ann-arrow"; tx: Transaction; id: ElementId };
+  | { kind: "wire-ann-arrow"; tx: Transaction; id: ElementId }
+  | { kind: "wire-tab-end"; id: ElementId; tab: number; startScreen: Point; dragged: boolean };
 
 export type WireEditPart =
   "text" | "label" | { tab: number } | { cell: { row: number; col: number } } | { dropdown: true };
@@ -408,6 +412,7 @@ export class Editor {
   /** Drop target while dragging a connector end. */
   targetId: ElementId | null = null;
   hoverHandle: Handle | null = null;
+  hoverTabEnd: boolean = false;
   spaceHeld = false;
   backtickHeld = false;
   zHeld = false;
@@ -456,11 +461,32 @@ export class Editor {
     return () => this.listeners.delete(fn);
   }
   private notify() {
-    if (
-      this.tableTarget &&
-      (this.scene.selection.size !== 1 || !this.scene.selection.has(this.tableTarget.id))
-    ) {
-      this.tableTarget = null;
+    if (this.tableTarget) {
+      const target = this.tableTarget;
+      const el = this.scene.get(target.id);
+      if (
+        this.scene.selection.size !== 1 ||
+        !this.scene.selection.has(target.id) ||
+        !el ||
+        el.type !== "wire" ||
+        el.kind !== "table"
+      ) {
+        this.tableTarget = null;
+      } else {
+        // Undo/redo can shrink the table while a cell, row or column stays targeted.
+        const rows = tableRowsOf(el);
+        const rowCount = Math.max(1, rows.length);
+        const colCount = Math.max(1, rows[0]?.length ?? 1);
+        if (target.kind === "cell") {
+          const row = Math.max(0, Math.min(rowCount - 1, target.row));
+          const col = Math.max(0, Math.min(colCount - 1, target.col));
+          if (row !== target.row || col !== target.col) this.tableTarget = { ...target, row, col };
+        } else if (target.kind === "row" && (target.row < 0 || target.row >= rowCount)) {
+          this.tableTarget = { ...target, row: Math.max(0, Math.min(rowCount - 1, target.row)) };
+        } else if (target.kind === "col" && (target.col < 0 || target.col >= colCount)) {
+          this.tableTarget = { ...target, col: Math.max(0, Math.min(colCount - 1, target.col)) };
+        }
+      }
     }
     this.viewVersion++;
     if (this.notifyQueued) return;
@@ -523,6 +549,7 @@ export class Editor {
     if (this.spaceHeld || this.tool === "hand") return "grab";
     if (this.zHeld) return "zoom-in";
     if (i.kind === "resize") return handleCursor(i.handle);
+    if (this.editingTabsEndAvailable() && this.hoverTabEnd) return "pointer";
     if (this.hoverHandle) return handleCursor(this.hoverHandle);
     if (
       CREATE_TOOLS.has(this.tool) ||
@@ -873,7 +900,8 @@ export class Editor {
   private selectedTriggerHost(): BoardElement | null {
     if (this.scene.selection.size !== 1) return null;
     const only = this.scene.get([...this.scene.selection][0]!);
-    if (only && isConnectable(only) && only.type !== "mindnode" && !only.locked) return only;
+    if (only && isConnectable(only) && only.type !== "mindnode" && !isWireTabs(only) && !only.locked)
+      return only;
     return null;
   }
 
@@ -881,7 +909,7 @@ export class Editor {
   dotAt(screen: Point): Side | null {
     const host = this.triggerHost;
     const el = host ? this.scene.get(host) : undefined;
-    if (!el) return null;
+    if (!el || isWireTabs(el)) return null;
     const pos = dotPositions(this.camera, el);
     // Whimsical keeps the trigger on a side that already has a connector, so a click can branch
     for (const side of SIDES) {
@@ -910,7 +938,8 @@ export class Editor {
       if (rectContainsPoint(cur, world, m) && !this.hitOther(world, cur.id)) return cur.id;
     }
     const hit = this.hitTest(world);
-    if (hit && isConnectable(hit) && hit.type !== "mindnode" && !hit.locked) return hit.id;
+    if (hit && isConnectable(hit) && hit.type !== "mindnode" && !isWireTabs(hit) && !hit.locked)
+      return hit.id;
     void screen;
     return null;
   }
@@ -930,6 +959,52 @@ export class Editor {
     }
     return null;
   }
+  /** The edited tab group whose end handle is currently visible, if any. */
+  private editedTabs(): { id: ElementId; tab: number } | null {
+    if (!this.editingId || this.tool !== "select" || this.mode === "drawing") return null;
+    if (this.scene.selection.size !== 1 || !this.scene.selection.has(this.editingId)) return null;
+    const part = this.editPart;
+    if (!part || typeof part !== "object" || !("tab" in part)) return null;
+    const el = this.scene.get(this.editingId);
+    if (!isWireTabs(el) || el.locked) return null;
+    return { id: el.id, tab: part.tab };
+  }
+
+  private editingTabsEndAvailable(): boolean {
+    const editing = this.editedTabs();
+    if (!editing) return false;
+    const el = this.scene.get(editing.id);
+    return isWireTabs(el) && tabItemsOf(el).length < MAX_WIRE_TABS;
+  }
+
+  /** Hit-test the blue end handle; only available while editing an individual tab. */
+  tabEndHandleAt(screen: Point): { id: ElementId; tab: number } | null {
+    const editing = this.editedTabs();
+    if (!editing) return null;
+    const el = this.scene.get(editing.id);
+    if (!isWireTabs(el) || tabItemsOf(el).length >= MAX_WIRE_TABS) return null;
+    return tabEndHandleHit(el, worldRectToScreen(this.camera, el), screen) ? editing : null;
+  }
+
+  /** Adds one empty tab at the end of the group. */
+  private clickTabEndHandle(id: ElementId) {
+    this.addTabAndEdit(id);
+  }
+
+  /** Adding a tab and typing its label form a single undo step. */
+  private addTabAndEdit(id: ElementId, afterIdx?: number) {
+    this.stopEditing();
+    const el = this.scene.get(id);
+    if (!isWireTabs(el) || el.locked || this.scene.inTransaction) return;
+    const patch = addTabPatch(el, afterIdx);
+    if (!patch.tabItems) return;
+    const index = afterIdx === undefined ? patch.tabItems.length - 1 : afterIdx + 1;
+    this.startEditing(id, { tab: index });
+    (this.editTx as Transaction | null)?.update(id, patch);
+    this.hoverTabEnd = false;
+    this.notify();
+  }
+
   handleAt(screen: Point): Handle | null {
     if (this.scene.selection.size === 0) return null;
     const sel = this.scene.selected();
@@ -937,6 +1012,15 @@ export class Editor {
       return null;
     const b = this.selectionScreenBounds();
     if (!b) return null;
+    if (sel.length === 1 && isWireTabs(sel[0])) {
+      if (this.editedTabs()) return null;
+      // Whimsical tabs resize their width from the left and right handles.
+      for (const h of ["w", "e"] as Handle[]) {
+        const p = handlePoint(b, h);
+        if (Math.abs(p.x - screen.x) <= HANDLE_HIT && Math.abs(p.y - screen.y) <= HANDLE_HIT) return h;
+      }
+      return null;
+    }
     // triggers are checked before handles, so the middle of an edge starts a connector, not a resize
     const onTrigger = !!this.dotAt(screen);
     for (const h of HANDLES) {
@@ -961,6 +1045,19 @@ export class Editor {
       const z = p.altKey ? nextZoomStep(this.camera.zoom, -1) : nextZoomStep(this.camera.zoom, 1);
       return this.zoomTo(z, screen);
     }
+    // Capture the handle before ending the edit, which would hide it.
+    const tabEnd = this.tabEndHandleAt(screen);
+    if (tabEnd && !p.shiftKey) {
+      this.interaction = {
+        kind: "wire-tab-end",
+        id: tabEnd.id,
+        tab: tabEnd.tab,
+        startScreen: screen,
+        dragged: false,
+      };
+      return this.notify();
+    }
+
     this.stopEditing();
     if (this.mode === "drawing" && this.draw.tool !== "lasso") {
       if (this.draw.tool === "eraser") {
@@ -1258,7 +1355,9 @@ export class Editor {
       case "idle": {
         this.pointerScreen = screen;
         this.lastPointer = p;
-        const handle = this.tool === "select" ? this.handleAt(screen) : null;
+        this.hoverTabEnd = !!this.tabEndHandleAt(screen);
+        const handle =
+          this.tool === "select" && !this.editingTabsEndAvailable() ? this.handleAt(screen) : null;
         const inkTool = this.mode === "drawing" && this.draw.tool !== "lasso";
         const dotsFor = handle || inkTool ? null : this.dotsTarget(screen, world);
         if (dotsFor !== this.dotsFor) this.dotsFor = dotsFor;
@@ -1364,6 +1463,15 @@ export class Editor {
         }
         return;
       }
+      case "wire-tab-end":
+        if (
+          !i.dragged &&
+          Math.hypot(screen.x - i.startScreen.x, screen.y - i.startScreen.y) > DRAG_THRESHOLD
+        ) {
+          i.dragged = true;
+          if (this.editingId === i.id) this.clickTabEndHandle(i.id);
+        }
+        return;
       case "wire-ann-arrow": {
         const el = this.scene.get(i.id);
         if (el?.type === "wire" && el.kind === "annotation") {
@@ -1500,6 +1608,14 @@ export class Editor {
       case "wire-ann-arrow":
         i.tx.commit([i.id]);
         break;
+      case "wire-tab-end": {
+        const moved = Math.hypot(p.x - i.startScreen.x, p.y - i.startScreen.y) > DRAG_THRESHOLD;
+        if (this.editingId === i.id && !i.dragged) {
+          i.dragged = moved;
+          this.clickTabEndHandle(i.id);
+        }
+        break;
+      }
       case "resize":
         i.tx.commit();
         break;
@@ -1530,7 +1646,10 @@ export class Editor {
           i.tool === "wire:button" ||
           i.tool === "wire:checkbox" ||
           i.tool === "wire:input" ||
-          i.tool === "wire:annotation";
+          i.tool === "wire:annotation" ||
+          i.tool === "wire:tabs" ||
+          i.tool === "wire:tabs-mobile" ||
+          i.tool === "wire:tabs-vertical";
         if (id && typeInto) editAfter = id;
         this.tool = "select";
         this.panel = null;
@@ -1605,6 +1724,8 @@ export class Editor {
       case "marquee":
         this.scene.setSelection(i.base);
         break;
+      case "wire-tab-end":
+        return true;
       case "idle":
         return false;
     }
@@ -1648,6 +1769,7 @@ export class Editor {
   pointerScreen: Point | null = null;
   private lastPointer: PointerInput | null = null;
   pointerLeave() {
+    this.hoverTabEnd = false;
     if (!this.pointerScreen) return;
     this.pointerScreen = null;
     this.notify();
@@ -2374,15 +2496,7 @@ export class Editor {
     ) {
       const id = el.id;
       const curIdx = this.editPart.tab;
-      this.stopEditing();
-      const fresh = this.scene.get(id);
-      if (fresh?.type === "wire") {
-        const patch = addTabPatch(fresh, curIdx);
-        if (Object.keys(patch).length > 0) {
-          this.scene.transact("Add tab", (tx) => tx.update(id, patch), [id]);
-          this.startEditing(id, { tab: curIdx + 1 });
-        }
-      }
+      this.addTabAndEdit(id, curIdx);
       return true;
     }
     if (!isMind(el)) return false;
@@ -2610,7 +2724,8 @@ export class Editor {
             box: { x: tl.x, y: tl.y, w: box.w * z, h: box.h * z },
             font: { ...font, size: font.size * z },
             valign,
-            text: items[idx]?.label ?? "Tab",
+            text: items[idx]?.label ?? "",
+            placeholder: "Tab",
             colour,
             multiline: false,
           };
