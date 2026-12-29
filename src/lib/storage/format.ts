@@ -19,9 +19,17 @@ import type { BoardElement, SceneData } from "../canvas/types";
  *
  * Coordinates are canvas units (1 unit = 1 CSS px at 100 % zoom). Unknown fields are preserved by readers
  * that round-trip elements; newer versions must bump `version` and add a migration in `parseBoard`.
+ *
+ * The version stays 1 on purpose. Builds already released reject any version above 1 as damaged and
+ * may then save the older local backup over the file. New fields (mobile and vertical tabs, button
+ * `variant`) are plain JSON properties those builds keep when they save, and a button that only
+ * stored its style in `checked` is migrated to `variant` when opened here.
+ * Version 2 files written by development builds still open.
  */
 export const BOARD_FORMAT = "whimsical-clone/board";
 export const BOARD_VERSION = 1;
+/** Highest file version this build can read (development builds wrote version 2). */
+export const BOARD_READ_VERSION = 2;
 export const BOARD_EXT = "wcboard";
 
 export interface BoardFile {
@@ -36,6 +44,11 @@ export interface BoardFile {
 
 export class BoardFormatError extends Error {
   override name = "BoardFormatError";
+}
+
+/** The file was written by a newer app. It is not damaged and must never be replaced by a backup. */
+export class BoardNewerVersionError extends Error {
+  override name = "BoardNewerVersionError";
 }
 
 export function serializeBoard(
@@ -54,6 +67,19 @@ export function serializeBoard(
   return JSON.stringify(file, null, 1) + "\n";
 }
 
+const BUTTON_VARIANTS = new Set(["solid", "outline", "text"]);
+
+/**
+ * Version 1 stored a button's filled/outline style in `checked`. Version 2 stores it only in `variant`.
+ * An explicit valid variant wins; otherwise `checked: false` becomes outline and anything else solid.
+ */
+function migrateV1Element(el: BoardElement): BoardElement {
+  if (el.type !== "wire" || el.kind !== "button") return el;
+  const variant = el.variant;
+  if (typeof variant === "string" && BUTTON_VARIANTS.has(variant)) return el;
+  return { ...el, variant: el.checked === false ? "outline" : "solid" };
+}
+
 export function parseBoard(text: string): BoardFile {
   let raw: unknown;
   try {
@@ -64,18 +90,24 @@ export function parseBoard(text: string): BoardFile {
   if (!raw || typeof raw !== "object") throw new BoardFormatError("Not a board file");
   const f = raw as Partial<BoardFile>;
   if (f.format !== BOARD_FORMAT) throw new BoardFormatError("Not a Whimsy board file");
-  if (typeof f.version !== "number" || f.version > BOARD_VERSION)
+  if (typeof f.version !== "number")
     throw new BoardFormatError(`Board file version ${String(f.version)} needs a newer version of the app`);
+  if (f.version > BOARD_READ_VERSION)
+    throw new BoardNewerVersionError(
+      `Board file version ${String(f.version)} needs a newer version of the app`,
+    );
   if (typeof f.id !== "string" || !Array.isArray(f.elements))
     throw new BoardFormatError("Board file is missing its id or elements");
-  const elements = f.elements.filter(
-    (e): e is BoardElement =>
-      !!e &&
-      typeof e === "object" &&
-      typeof e.id === "string" &&
-      typeof e.type === "string" &&
-      [e.x, e.y, e.w, e.h].every(Number.isFinite),
-  );
+  const elements = f.elements
+    .filter(
+      (e): e is BoardElement =>
+        !!e &&
+        typeof e === "object" &&
+        typeof e.id === "string" &&
+        typeof e.type === "string" &&
+        [e.x, e.y, e.w, e.h].every(Number.isFinite),
+    )
+    .map((e) => migrateV1Element(e));
   return {
     format: BOARD_FORMAT,
     version: BOARD_VERSION,
@@ -104,6 +136,18 @@ export function searchTextOf(scene: SceneData): string {
 }
 
 /** FNV-1a 32-bit hash of the content, used to detect "content changed" for thumbnails. */
+/**
+ * Bump when the renderer starts drawing content that an older build omitted (for example the
+ * mobile and vertical tabs). Stored thumbnail hashes from the older renderer then no longer match,
+ * so the preview is regenerated even if the board content itself did not change.
+ */
+export const THUMBNAIL_RENDER_REV = 2;
+
+/** Hash stored with a library thumbnail: content plus the renderer revision that drew it. */
+export function thumbnailHash(scene: SceneData): string {
+  return `${THUMBNAIL_RENDER_REV}:${contentHash(scene)}`;
+}
+
 export function contentHash(scene: SceneData): string {
   const s = JSON.stringify(scene.order.map((id) => scene.elements[id]));
   let h = 0x811c9dc5;

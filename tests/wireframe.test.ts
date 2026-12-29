@@ -154,8 +154,8 @@ describe("wireframe mode (spec §1.8)", () => {
     click(e, 100, 100);
     e.keyDown(key("a"));
     click(e, 200, 100);
-    const ns = byType(e, "wire").map((w) => w.text);
-    expect(ns).toEqual(["1", "2"]);
+    const ns = byType(e, "wire").map((w) => w.annotationNumber);
+    expect(ns).toEqual([1, 2]);
     e.keyDown(key("b"));
     click(e, 503, 707);
     const b = last(e);
@@ -193,7 +193,7 @@ describe("wireframe mode (spec §1.8)", () => {
     const e = setup();
     e.setTool("frame:phone");
     click(e, 400, 500);
-    e.keyDown(key("p"));
+    e.keyDown(key("b"));
     click(e, 400, 400);
     const file = serializeBoard({ id: "b1", name: "WF", createdAt: 0, modifiedAt: 0 }, e.scene.toJSON());
     const back = sceneFromFile(parseBoard(file));
@@ -201,6 +201,6 @@ describe("wireframe mode (spec §1.8)", () => {
       .map((x) => x.type)
       .sort();
     expect(types).toEqual(["frame", "wire"]);
-    expect(searchTextOf(back)).toContain("placeholder");
+    expect(searchTextOf(back)).toContain("button");
   });
 });

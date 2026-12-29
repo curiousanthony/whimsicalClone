@@ -285,12 +285,12 @@ test("wireframe components get colour and prop controls, frames preview and land
   await page.mouse.click(700, 420);
   const bar = page.getByRole("toolbar", { name: "Selection" });
   await expect(bar.getByRole("button", { name: "Colour" })).toBeVisible();
-  await expect(bar.getByRole("radio", { name: "Solid" })).toBeVisible();
+  await expect(bar.getByRole("radio", { name: "Fill" })).toBeVisible();
   await expect(bar.getByRole("radio", { name: "Outline" })).toBeVisible();
   await bar.getByRole("button", { name: "Colour" }).click();
-  await page.getByRole("button", { name: "Blue", exact: true }).click();
+  await page.getByRole("option", { name: "Blue", exact: true }).click();
   const btn = await page.evaluate(() => window.__wc!.scene.ordered().find((e) => e.type === "wire")!);
-  expect(btn.style.stroke).toBe("#2f80ed");
+  expect(btn.style.stroke).toBe("#2987d7");
   await page.screenshot({ path: "docs/media/parity-2/31-wireframe-button-colour.png" });
 
   // Solid / Outline changes the button fill
@@ -298,11 +298,11 @@ test("wireframe components get colour and prop controls, frames preview and land
   expect(
     await page.evaluate(
       () =>
-        (window.__wc!.scene.ordered().find((e) => e.type === "wire") as unknown as { checked: boolean })
-          .checked,
+        (window.__wc!.scene.ordered().find((e) => e.type === "wire") as unknown as { variant?: string })
+          .variant,
     ),
-  ).toBe(false);
-  await bar.getByRole("radio", { name: "Solid" }).click();
+  ).toBe("outline");
+  await bar.getByRole("radio", { name: "Fill" }).click();
   await page.waitForTimeout(150);
   const blue = await page.evaluate(() => {
     const e = window.__wc!;
@@ -337,9 +337,11 @@ test("wireframe components get colour and prop controls, frames preview and land
   });
   await page.mouse.click(cbScreen.x + 30, cbScreen.y);
   await page.keyboard.press("Escape");
-  await expect(bar.getByRole("button", { name: "Colour" })).toBeVisible();
-  await expect(bar.getByRole("button", { name: "Checked" })).toBeVisible();
-  await bar.getByRole("button", { name: "Checked" }).click();
+  await expect(bar.getByRole("button", { name: "Color" })).toBeVisible();
+  await bar.getByRole("button", { name: "Edit text" }).click();
+  await bar.getByRole("button", { name: "State" }).click();
+  await page.getByRole("menuitemradio", { name: "Selected" }).click();
+  await bar.getByRole("button", { name: "Finish editing" }).click();
   expect(
     await page.evaluate(
       () =>
@@ -352,9 +354,10 @@ test("wireframe components get colour and prop controls, frames preview and land
         ).checked,
     ),
   ).toBe(true);
-  await bar.getByRole("button", { name: "Colour" }).click();
+  await bar.getByRole("button", { name: "Color" }).click();
+  await page.getByRole("button", { name: "Add custom color" }).click();
   await page.getByLabel("Custom colour hex").fill("#e5484d");
-  await page.getByLabel("Custom colour hex").dispatchEvent("change");
+  await page.getByRole("button", { name: "Save" }).click();
   expect(
     await page.evaluate(
       () =>

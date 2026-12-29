@@ -9,6 +9,7 @@ import {
   searchTextOf,
   serializeBoard,
   BoardFormatError,
+  BoardNewerVersionError,
 } from "./format";
 
 export interface BoardEntry {
@@ -422,6 +423,7 @@ export class Library {
       }
       return { entry, scene: sceneFromFile(file), fromBackup: false, problem: null };
     } catch (e) {
+      if (e instanceof BoardNewerVersionError) throw new SaveError("io", e.message);
       if (e instanceof BoardFormatError) problem = "damaged";
       else {
         const fe = FsError.from(e);

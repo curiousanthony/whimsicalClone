@@ -51,10 +51,16 @@
           ? Math.round(editor.selectionBounds()!.w) + " x " + Math.round(editor.selectionBounds()!.h)
           : null,
       editingId: editor.editingId,
+      editingPart:
+        editor.editPart && typeof editor.editPart === "object" && "dropdown" in editor.editPart
+          ? "text"
+          : editor.editPart,
+      tableTarget: editor.tableTarget,
       guides: editor.guides,
       targetId: editor.targetId,
       dotsFor: editor.isTransforming || editor.interactionKind === "marquee" ? null : editor.triggerHost,
       hoverDot: editor.hoverDot,
+      hoverTabEnd: editor.hoverTabEnd,
       usedSides: editor.triggerHost ? editor.usedSides(editor.triggerHost) : undefined,
       // wireframe mode hides the dot grid (and snaps to whole pixels), spec §1.8
       showGrid: editor.mode !== "wireframe",
@@ -131,7 +137,36 @@
     canvas.addEventListener("wheel", onWheel, { passive: false });
     canvas.addEventListener("gesturestart", onGestureStart);
     canvas.addEventListener("gesturechange", onGestureChange);
+    // At low zoom the text field has a minimum width and can cover the tab end handle.
+    const isTextField = (e: Event) =>
+      e.target instanceof HTMLTextAreaElement && e.target.classList.contains("text-edit");
+    const onHandleDown = (e: PointerEvent) => {
+      if (e.button !== 0 || !isTextField(e)) return;
+      const q = pointer(e);
+      if (!editor.tabEndHandleAt(q)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      canvas.setPointerCapture(e.pointerId);
+      editor.pointerDown(q);
+    };
+    const onHandleMove = (e: PointerEvent) => {
+      if (!isTextField(e) || editor.interactionKind !== "idle") return;
+      const q = pointer(e);
+      if (editor.tabEndHandleAt(q) || editor.hoverTabEnd) {
+        editor.pointerMove(q);
+        (e.target as HTMLElement).style.cursor = editor.hoverTabEnd ? "pointer" : "";
+      }
+    };
+    const onHandleMouseDown = (e: MouseEvent) => {
+      if (e.button === 0 && isTextField(e) && editor.interactionKind === "wire-tab-end") e.preventDefault();
+    };
+    window.addEventListener("pointerdown", onHandleDown, true);
+    window.addEventListener("pointermove", onHandleMove, true);
+    window.addEventListener("mousedown", onHandleMouseDown, true);
     return () => {
+      window.removeEventListener("pointerdown", onHandleDown, true);
+      window.removeEventListener("pointermove", onHandleMove, true);
+      window.removeEventListener("mousedown", onHandleMouseDown, true);
       ro.disconnect();
       canvas.removeEventListener("wheel", onWheel);
       canvas.removeEventListener("gesturestart", onGestureStart);
@@ -156,6 +191,10 @@
       }
       canvas.setPointerCapture(e.pointerId);
       editor.pointerDown(q);
+    }}
+    onmousedown={(e) => {
+      // Keep the tab editor open until the pointer is released over its end handle.
+      if (e.button === 0 && editor.interactionKind === "wire-tab-end") e.preventDefault();
     }}
     onpointermove={(e) => {
       const q = pointer(e);
