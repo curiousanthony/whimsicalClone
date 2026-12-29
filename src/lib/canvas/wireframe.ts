@@ -875,8 +875,19 @@ export function wireVisualRect(el: BoardElement): Rect {
   let maxY = el.y + el.h;
 
   if (el.showLabel) {
-    minY = Math.min(minY, el.y - 26);
-    maxX = Math.max(maxX, el.x + 120);
+    if (el.kind === "stars") {
+      const band = starsLabelBand(el);
+      minY = Math.min(minY, el.y - band);
+      const lw = textWidth(el.label || "Label", {
+        size: starsLabelFontSize(el),
+        bold: true,
+        align: "left",
+      });
+      maxX = Math.max(maxX, el.x + 2 + lw + 2);
+    } else {
+      minY = Math.min(minY, el.y - 26);
+      maxX = Math.max(maxX, el.x + 120);
+    }
   }
   if (el.kind === "dropdown" && el.open && !isWireDisabled(el)) {
     const opts = dropdownOptionsOf(el);
@@ -1470,22 +1481,33 @@ function drawWireMap(ctx: CanvasRenderingContext2D, x: number, y: number, w: num
   // Grid axes: columns run 30 degrees above the horizontal toward the right, rows 60 degrees below.
   ctx.transform(cos, -sin, sin, cos, 0, 0);
   ctx.fillStyle = "#eff2f5";
-  const span = Math.hypot(w, h) + MAP_PITCH * 2;
-  const reach = Math.ceil(span / MAP_PITCH) + MAP_TILE_CELLS;
-  const tiles = Math.ceil(reach / MAP_TILE_CELLS) + 1;
+  // Only cover the grid cells that can intersect the component: map its four corners into grid space.
+  const corners: [number, number][] = [
+    [-1, -1],
+    [w + 1, -1],
+    [-1, h + 1],
+    [w + 1, h + 1],
+  ];
+  // Inverse of the 30-degree rotation.
+  const gx = corners.map(([cx, cy]) => cx * cos + -cy * sin);
+  const gy = corners.map(([cx, cy]) => cx * sin + cy * cos);
+  const pad = MAP_PITCH * 2;
+  const i0 = Math.floor((Math.min(...gx) - pad) / MAP_PITCH);
+  const i1 = Math.ceil((Math.max(...gx) + pad) / MAP_PITCH);
+  const j0 = Math.floor((Math.min(...gy) - pad) / MAP_PITCH);
+  const j1 = Math.ceil((Math.max(...gy) + pad) / MAP_PITCH);
   const block = MAP_PITCH - MAP_STREET;
   const merged = new Set<string>();
   for (const [ci, cj, cw, ch] of MAP_TILE)
     for (let di = 0; di < cw; di++) for (let dj = 0; dj < ch; dj++) merged.add(`${ci + di},${cj + dj}`);
   const rects: [number, number, number, number][] = [];
-  for (let ti = -tiles; ti <= tiles; ti++) {
-    for (let tj = -tiles; tj <= tiles; tj++) {
-      for (const [ci, cj, cw, ch] of MAP_TILE)
-        rects.push([ci + ti * MAP_TILE_CELLS, cj + tj * MAP_TILE_CELLS, cw, ch]);
-      for (let ci = 0; ci < MAP_TILE_CELLS; ci++)
-        for (let cj = 0; cj < MAP_TILE_CELLS; cj++)
-          if (!merged.has(`${ci},${cj}`))
-            rects.push([ci + ti * MAP_TILE_CELLS, cj + tj * MAP_TILE_CELLS, 1, 1]);
+  for (let ci = i0; ci <= i1; ci++) {
+    for (let cj = j0; cj <= j1; cj++) {
+      const mi = ((ci % MAP_TILE_CELLS) + MAP_TILE_CELLS) % MAP_TILE_CELLS;
+      const mj = ((cj % MAP_TILE_CELLS) + MAP_TILE_CELLS) % MAP_TILE_CELLS;
+      const entry = MAP_TILE.find(([ti, tj]) => ti === mi && tj === mj);
+      if (entry) rects.push([ci, cj, entry[2], entry[3]]);
+      else if (!merged.has(`${mi},${mj}`)) rects.push([ci, cj, 1, 1]);
     }
   }
   for (const [ci, cj, cw, ch] of rects) {
@@ -2576,8 +2598,12 @@ export function drawWire(
       const emptyCol = tinted ? hexToRgba(col, 0.25) : "#cfd7df";
       const rating = starsRatingOf(el);
       const spec = WIRE_STARS_SIZES[wireSizeOf(el)];
-      const starSz = spec.star;
-      const gap = spec.gap;
+      // Stars are drawn from their size preset; if the stored box differs (e.g. drag-created),
+      // scale the row so it stays inside the stored bounds used by hit-testing and export.
+      const naturalW = spec.star * 5 + spec.gap * 4;
+      const k = Math.min(1, w / naturalW, h / spec.star);
+      const starSz = spec.star * k;
+      const gap = spec.gap * k;
       ctx.save();
       for (let i = 0; i < 5; i++) {
         const cx = x + i * (starSz + gap) + starSz / 2;
@@ -2649,7 +2675,7 @@ export function drawWire(
         singleLineLabel(
           ctx,
           el.text,
-          { x: textX + textW / 2 - labelW / 2, y, w: labelW, h },
+          { x: hasIc ? textX : textX + textW / 2 - labelW / 2, y, w: labelW, h },
           { ...el.font, size: spec.font, align: hasIc ? "left" : "center" },
           txtCol,
           zoom,

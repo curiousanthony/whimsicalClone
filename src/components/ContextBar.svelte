@@ -2534,7 +2534,8 @@
               value={wire.icon}
               showSideToggle={false}
               onSelect={(name) => editor.updateSelected("Icon", () => ({ icon: name }))}
-              onRemove={() => editor.updateSelected("Icon", () => ({ icon: undefined }))}
+              onRemove={() =>
+                editor.updateSelected("Icon", () => ({ icon: wire.kind === "video" ? "" : undefined }))}
               onClose={() => (wireIconOpen = false)}
             />
           {/if}
@@ -3064,7 +3065,8 @@
                 editor.updateSelected("Icon", () => ({ icon: name, w: b.w, h: b.h }));
               }}
               onRemove={() => {
-                const b = tagBoundsForText(wire, wire.text, ws, undefined);
+                // Explicit "" means no icon; undefined would fall back to the current icon.
+                const b = tagBoundsForText(wire, wire.text, ws, "");
                 editor.updateSelected("Icon", () => ({ icon: undefined, w: b.w, h: b.h }));
               }}
               onClose={() => (wireIconOpen = false)}

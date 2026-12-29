@@ -114,6 +114,7 @@ import {
   wireCanEditText,
   wireHasNoCornerHandles,
   wireLabelRect,
+  starsLabelFontSize,
   wireSizeOf,
   wireStateOf,
   wireVisualRect,
@@ -2673,6 +2674,7 @@ export class Editor {
     if (!targetId) return;
     const el = this.scene.get(targetId);
     if (!el || el.type !== "wire" || (el.kind !== "lorem" && el.kind !== "block") || el.locked) return;
+    if (this.scene.inTransaction) return;
     this.scene.transact(
       "Regenerate placeholder",
       (tx) => tx.update(el.id, { seed: nextLoremSeed(el.seed) }),
@@ -2697,6 +2699,12 @@ export class Editor {
     const textEl = makeText({ x: el.x, y: el.y, w: el.w, h }, { text });
     textEl.font = font;
     textEl.style = { ...textEl.style, stroke: col };
+    // Keep the component's identity so groups, links, connectors and thumbnails stay attached.
+    textEl.id = el.id;
+    textEl.rotation = el.rotation;
+    textEl.groupIds = [...el.groupIds];
+    if (el.link !== undefined) textEl.link = el.link;
+    if (el.thumb !== undefined) textEl.thumb = el.thumb;
     const idx = this.scene.data.order.indexOf(el.id);
     this.scene.transact(
       "Convert to text",
@@ -3050,9 +3058,12 @@ export class Editor {
         if (this.editPart === "label") {
           const lr = wireLabelRect(el) ?? { x: el.x, y: el.y - 24, w: Math.max(el.w, 120), h: 20 };
           box = lr;
-          font = { size: 13, bold: true, align: "left" };
+          font =
+            el.kind === "stars"
+              ? { size: starsLabelFontSize(el), bold: true, align: "left" }
+              : { size: 13, bold: true, align: "left" };
           valign = "middle";
-          colour = "#293845";
+          colour = el.kind === "stars" ? "#4d5d6c" : "#293845";
           const tl = worldToScreenPt(this.camera, { x: box.x, y: box.y });
           return {
             box: { x: tl.x, y: tl.y, w: box.w * z, h: box.h * z },
@@ -3366,7 +3377,8 @@ export class Editor {
   }
 
   updateSelected(label: string, patch: (e: BoardElement) => Partial<BoardElement>) {
-    const sel = this.scene.selected();
+    // Locked elements keep their properties, matching the keyboard shortcuts.
+    const sel = this.scene.selected().filter((e) => !e.locked);
     if (sel.length === 0) return;
     if (this.editTx) {
       sel.forEach((e) => this.editTx!.update(e.id, patch(e)));

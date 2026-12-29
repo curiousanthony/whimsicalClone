@@ -316,7 +316,10 @@ export function renderScene(ctx: CanvasRenderingContext2D, s: RenderState): Rend
   }
   if (sel.length === 1 && sel[0]!.type === "wire" && !sel[0]!.locked) {
     const wel = sel[0]!;
-    if (wel.kind === "progress" || wel.kind === "stars" || wel.kind === "tooltip") {
+    if (
+      s.showHandles !== false &&
+      (wel.kind === "progress" || wel.kind === "stars" || wel.kind === "tooltip")
+    ) {
       const hp = worldToScreen(
         c,
         wel.kind === "progress"
