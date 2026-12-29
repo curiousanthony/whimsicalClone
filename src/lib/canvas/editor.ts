@@ -78,6 +78,7 @@ import {
 } from "./mindmap";
 import { ICON_DEFAULT } from "./icons";
 import { registerArrangeBindings, type UiRequest } from "./arrange";
+import { isWireRectangle, liftWireContents, wireContents } from "./containers";
 import { PANELS } from "./toolbar";
 import { deleteKeepingConnections, saveAsDefaultStyle, withDefaultStyle } from "./menu";
 import { textHeight, LINE_HEIGHT, wrapText, measurer, TEXT_SIZES_ALL } from "./text";
@@ -1575,6 +1576,7 @@ export class Editor {
     this.interaction = { kind: "idle" };
     this.guides = [];
     this.targetId = null;
+    this.dropContainerId = null;
     let editAfter: ElementId | null = null;
     switch (i.kind) {
       case "draw": {
@@ -1685,6 +1687,7 @@ export class Editor {
             }
           }
         }
+        if (i.tx) this.liftWireContentsIn(i.tx);
         i.tx?.commit();
         break;
       case "connector-label":
@@ -1704,6 +1707,7 @@ export class Editor {
         break;
       }
       case "resize":
+        this.liftWireContentsIn(i.tx);
         i.tx.commit();
         break;
       case "create": {
@@ -1718,10 +1722,14 @@ export class Editor {
             (tx) => {
               if (isContainer(el)) tx.add(el, 0);
               else tx.add(el);
+              this.liftWireContentsIn(tx);
             },
             [el.id],
           );
-        } else i.tx.commit(i.id ? [i.id] : []);
+        } else {
+          this.liftWireContentsIn(i.tx);
+          i.tx.commit(i.id ? [i.id] : []);
+        }
         // diagram shapes, stickies, text and mind maps go straight into typing, as in Whimsical
         // (wireframe rectangles and circles don't: they are layout boxes)
         const typeInto =
@@ -1790,6 +1798,7 @@ export class Editor {
     this.interaction = { kind: "idle" };
     this.guides = [];
     this.targetId = null;
+    this.dropContainerId = null;
     switch (i.kind) {
       case "move":
         i.tx?.cancel();
@@ -1929,9 +1938,12 @@ export class Editor {
         const set = new Set(i.ids);
         for (const id of i.ids) {
           const sec = this.scene.get(id);
-          if (!isContainer(sec)) continue;
-          for (const el of this.scene.ordered())
-            if (!set.has(el.id) && !el.locked && el.type !== "connector" && rectContainsRect(sec, el))
+          const wireRect = this.containersOn && isWireRectangle(sec);
+          if (!isContainer(sec) && !wireRect) continue;
+          const inside =
+            wireRect && !isContainer(sec) ? wireContents(this.scene, sec!) : this.scene.ordered();
+          for (const el of inside)
+            if (!set.has(el.id) && !el.locked && el.type !== "connector" && rectContainsRect(sec!, el))
               set.add(el.id);
         }
         i.ids = [...set];
@@ -2011,6 +2023,27 @@ export class Editor {
         i.tx.update(id, { start: shift(el.start, o0.start), end: shift(el.end, o0.end) });
       } else i.tx.update(id, { x: o.x + dx, y: o.y + dy });
     }
+    this.dropContainerId = this.containersOn ? this.receivingRectangle(i.ids) : null;
+  }
+
+  /**
+   * While dragging, the smallest rectangle that would take every dragged element
+   * (all fully inside it) is outlined in blue, as in Whimsical.
+   */
+  dropContainerId: ElementId | null = null;
+  private receivingRectangle(ids: ElementId[]): ElementId | null {
+    const moving = new Set(ids);
+    const dragged = ids
+      .map((id) => this.scene.get(id))
+      .filter((e): e is BoardElement => !!e && e.type !== "connector");
+    if (!dragged.length) return null;
+    let best: BoardElement | null = null;
+    for (const r of this.scene.ordered()) {
+      if (!isWireRectangle(r) || moving.has(r.id)) continue;
+      if (!dragged.every((e) => rectContainsRect(r, e))) continue;
+      if (!best || r.w * r.h < best.w * best.h) best = r;
+    }
+    return best?.id ?? null;
   }
 
   /** Click-placed elements line up their centre with a nearby element's centre (within 18 screen px). */
@@ -2199,6 +2232,16 @@ export class Editor {
     return el;
   }
 
+  /** Wireframe mode: elements fully inside a rectangle are painted above it (Whimsical auto grouping). */
+  /** Rectangles carry their contents in wireframe and diagram modes (Whimsical), not while drawing. */
+  get containersOn() {
+    return this.mode !== "drawing";
+  }
+
+  liftWireContentsIn(tx: Transaction) {
+    if (this.containersOn) liftWireContents(this.scene, tx);
+  }
+
   deleteSelection() {
     if (!this.guard() || this.scene.selection.size === 0) return;
     const ids = this.expandMindDeletion(new Set(this.scene.selection));
@@ -2270,7 +2313,10 @@ export class Editor {
     const clones = cloneElements(this.scene.selected(), DUPLICATE_OFFSET, DUPLICATE_OFFSET);
     this.scene.transact(
       "Duplicate",
-      (tx) => clones.forEach((c) => tx.add(c)),
+      (tx) => {
+        clones.forEach((c) => tx.add(c));
+        this.liftWireContentsIn(tx);
+      },
       clones.map((c) => c.id),
     );
   }
@@ -3102,7 +3148,10 @@ export class Editor {
     const clones = cloneElements(clipboard.elements, d, d);
     this.scene.transact(
       "Paste",
-      (tx) => clones.forEach((c) => tx.add(c)),
+      (tx) => {
+        clones.forEach((c) => tx.add(c));
+        this.liftWireContentsIn(tx);
+      },
       clones.map((c) => c.id),
     );
     return true;
@@ -3126,7 +3175,16 @@ export class Editor {
     if (!this.guard()) return;
     const sel = this.scene.selected().filter((e) => !e.locked);
     if (sel.length === 0) return;
-    this.scene.transact("Nudge", (tx) => sel.forEach((e) => tx.update(e.id, { x: e.x + dx, y: e.y + dy })));
+    // a nudged wireframe rectangle carries what sits inside it, like dragging it
+    const ids = new Set(sel.map((e) => e.id));
+    if (this.containersOn) for (const e of sel) for (const c of wireContents(this.scene, e)) ids.add(c.id);
+    this.scene.transact("Nudge", (tx) => {
+      for (const id of ids) {
+        const e = this.scene.get(id)!;
+        tx.update(id, { x: e.x + dx, y: e.y + dy });
+      }
+      this.liftWireContentsIn(tx);
+    });
   }
 
   /** ] / [ / ⌘] / ⌘[ */
@@ -3150,7 +3208,11 @@ export class Editor {
         [next[i], next[j]] = [next[j]!, next[i]!];
       }
     }
-    this.scene.transact("Reorder", (tx) => tx.setOrder(next));
+    this.scene.transact("Reorder", (tx) => {
+      tx.setOrder(next);
+      // a rectangle sent to the front still stays behind what sits inside it
+      this.liftWireContentsIn(tx);
+    });
   }
 
   group() {
