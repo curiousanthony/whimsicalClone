@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
   pull_request:
+  # Manual "Run workflow" button, e.g. to get a test build of a PR branch.
+  workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -54,6 +56,9 @@ jobs:
   macos:
     name: macOS · pnpm tauri build
     # Build a universal binary that runs natively on both Apple silicon and Intel Macs.
+    # The slow app build runs only after merging to main or when started by hand,
+    # not on every pull request push. The Linux jobs above still run on every PR.
+    if: github.event_name != 'pull_request'
     runs-on: macos-26-intel
     timeout-minutes: 45
     steps:
