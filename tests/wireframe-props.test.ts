@@ -27,8 +27,17 @@ import {
   tabIconAt,
   tabNamesOf,
   tableColsPatch,
+  dropdownOptionsOf,
+  lineEndpointsOf,
+  linePatchFromPoints,
+  tabItemsOf,
+  tableRowsOf,
   tableRowsPatch,
+  wireFillStyleOf,
+  wireShapeOf,
   wireSizeOf,
+  wireSizePatch,
+  wireTableStyleOf,
   wireVisualRect,
   wireStateOf,
 } from "../src/lib/canvas/wireframe";
@@ -83,43 +92,34 @@ describe("wireframe component props (Whimsical parity)", () => {
     expect(grown!).toBeGreaterThan(btn.w);
   });
 
-  it("tabs-mobile has Whimsical defaults, active tab switching, and add/remove tab bounds (2..6)", () => {
+  it("tabs-mobile has Whimsical defaults (single Tab, S, top icon) and add/remove tab bounds (1..8)", () => {
     const mt = makeWire("tabs-mobile", { x: 0, y: 0, ...WIRE_SIZES["tabs-mobile"] });
-    expect(mt.w).toBe(392);
-    expect(mt.h).toBe(56);
-    expect(tabNamesOf(mt)).toEqual(["Home", "Search", "Alerts", "Profile"]);
-    expect(mt.showIcons).toBe(true);
-    expect(mt.tabIcons).toEqual([...DEFAULT_MOBILE_TAB_ICONS.slice(0, 4)]);
+    expect(wireSizeOf(mt)).toBe("s");
+    expect(tabNamesOf(mt)).toEqual(["Tab"]);
+    expect(tabItemsOf(mt)[0]?.iconSide).toBe("top");
     expect(activeTabOf(mt)).toBe(0);
 
-    // add tabs up to 6
+    // add tabs up to 8
     let cur = mt;
-    cur = { ...cur, ...addTabPatch(cur) };
-    expect(tabNamesOf(cur)).toHaveLength(5);
-    expect(tabIconAt(cur, 4)).toBe("heart");
-    cur = { ...cur, ...addTabPatch(cur) };
-    expect(tabNamesOf(cur)).toHaveLength(6);
+    for (let i = 0; i < 7; i++) cur = { ...cur, ...addTabPatch(cur) };
+    expect(tabNamesOf(cur)).toHaveLength(8);
+    expect(tabIconAt(cur, 4)).toBe(DEFAULT_MOBILE_TAB_ICONS[4]);
     expect(addTabPatch(cur)).toEqual({});
 
-    // activeTab clamps when removing tabs down to 2
-    cur = { ...cur, activeTab: 5 };
-    expect(activeTabOf(cur)).toBe(5);
-    cur = { ...cur, ...removeTabPatch(cur) };
-    expect(tabNamesOf(cur)).toHaveLength(5);
-    expect(cur.activeTab).toBe(4);
-    for (let i = 0; i < 4; i++) cur = { ...cur, ...removeTabPatch(cur) };
-    expect(tabNamesOf(cur)).toHaveLength(2);
+    // remove tabs down to 1
+    for (let i = 0; i < 7; i++) cur = { ...cur, ...removeTabPatch(cur) };
+    expect(tabNamesOf(cur)).toHaveLength(1);
     expect(removeTabPatch(cur)).toEqual({});
   });
 
   it("tabs-vertical grows/shrinks height when adding/removing tabs", () => {
     const vt = makeWire("tabs-vertical", { x: 0, y: 0, ...WIRE_SIZES["tabs-vertical"] });
-    expect(tabNamesOf(vt)).toHaveLength(4);
+    expect(tabNamesOf(vt)).toHaveLength(1);
     const added = { ...vt, ...addTabPatch(vt) };
-    expect(tabNamesOf(added)).toHaveLength(5);
+    expect(tabNamesOf(added)).toHaveLength(2);
     expect(added.h).toBeGreaterThan(vt.h);
     const removed = { ...added, ...removeTabPatch(added) };
-    expect(tabNamesOf(removed)).toHaveLength(4);
+    expect(tabNamesOf(removed)).toHaveLength(1);
     expect(removed.h).toBeLessThan(added.h);
   });
 
@@ -128,14 +128,18 @@ describe("wireframe component props (Whimsical parity)", () => {
     expect(avatarSizePatch("l")).toEqual({ size: "l", w: 64, h: 64 });
 
     const tbl = makeWire("table", { x: 0, y: 0, ...WIRE_SIZES.table });
+    expect(tableRowsOf(tbl)).toHaveLength(2);
+    expect(tableRowsOf(tbl)[0]).toHaveLength(2);
     const moreCols = { ...tbl, ...tableColsPatch(tbl, 1) };
-    expect(moreCols.text).toBe("Name, Role, Status, Col 4");
+    expect(tableRowsOf(moreCols)[0]).toHaveLength(3);
     const fewerCols = { ...moreCols, ...tableColsPatch(moreCols, -1) };
-    expect(fewerCols.text).toBe("Name, Role, Status");
+    expect(tableRowsOf(fewerCols)[0]).toHaveLength(2);
 
     const moreRows = { ...tbl, ...tableRowsPatch(tbl, 1) };
+    expect(tableRowsOf(moreRows)).toHaveLength(3);
     expect(moreRows.h).toBeGreaterThan(tbl.h);
     const fewerRows = { ...moreRows, ...tableRowsPatch(moreRows, -1) };
+    expect(tableRowsOf(fewerRows)).toHaveLength(2);
     expect(fewerRows.h).toBeLessThan(moreRows.h);
   });
 
@@ -193,7 +197,7 @@ describe("wireframe component props (Whimsical parity)", () => {
     expect(rBtn.size).toBe("l");
     expect(rMt.kind).toBe("tabs-mobile");
     expect(rMt.activeTab).toBe(2);
-    expect(rMt.tabIcons).toEqual(["house", "search", "bell", "user"]);
+    expect(rMt.tabIcons).toEqual(["house"]);
     expect(rInp.state).toBe("error");
     expect(rInp.icon).toBe("mail");
     expect(rDd.open).toBe(true);
@@ -202,16 +206,63 @@ describe("wireframe component props (Whimsical parity)", () => {
   it("falls back to the medium preset when a saved size is unknown", () => {
     const btn = makeWire("button", { x: 0, y: 0, w: 88, h: 40 });
     expect(wireSizeOf({ ...btn, size: "mega" as WireElement["size"] })).toBe("m");
-    expect(avatarShapeOf({ ...btn, avatarShape: "hex" as WireElement["avatarShape"] })).toBe("circle");
+    const av = makeWire("avatar", { x: 0, y: 0, w: 48, h: 48 });
+    expect(avatarShapeOf({ ...av, avatarShape: "hex" as WireElement["avatarShape"] })).toBe("circle");
   });
 
-  it("keeps the highlighted tab when adding a tab after an out-of-range activeTab", () => {
+  it("keeps the highlighted tab when adding a tab after an out-of-range activeTab (legacy comma text)", () => {
     const tabs = makeWire("tabs", { x: 0, y: 0, w: 336, h: 40 }, { text: "One, Two, Three", activeTab: 8 });
+    delete tabs.tabItems;
     expect(activeTabOf(tabs)).toBe(2);
     const patch = addTabPatch(tabs);
     const next = { ...tabs, ...patch };
     expect(tabNamesOf(next)).toHaveLength(4);
     expect(activeTabOf(next)).toBe(2);
+  });
+
+  it("supports all new Whimsical component states, sizes, shapes, table styles, and legacy migration", () => {
+    // Checkbox & Radio & Switch states
+    const cb = makeWire("checkbox", { x: 0, y: 0, ...WIRE_SIZES.checkbox });
+    expect(wireStateOf(cb)).toBe("normal");
+    expect(wireStateOf({ ...cb, state: "indeterminate" })).toBe("indeterminate");
+    expect(isWireDisabled({ ...cb, state: "disabled-selected" })).toBe(true);
+
+    const sw = makeWire("switch", { x: 0, y: 0, ...WIRE_SIZES.switch });
+    expect(wireStateOf(sw)).toBe("on");
+    expect(isWireDisabled({ ...sw, state: "disabled-on" })).toBe(true);
+
+    // Universal XS..XXL size patches
+    const inp = makeWire("input", { x: 0, y: 0, ...WIRE_SIZES.input });
+    expect(wireSizePatch(inp, "xxl").h).toBeGreaterThan(wireSizePatch(inp, "xs").h!);
+    const prog = makeWire("progress", { x: 0, y: 0, ...WIRE_SIZES.progress });
+    expect(wireSizePatch(prog, "xl").h).toBeGreaterThan(wireSizePatch(prog, "xs").h!);
+
+    // Legacy dropdown comma options migration
+    const legacyDd = makeWire(
+      "dropdown",
+      { x: 0, y: 0, w: 220, h: 36 },
+      { text: "First", options: "Second, Third" },
+    );
+    delete legacyDd.dropdownOptions;
+    expect(dropdownOptionsOf(legacyDd)).toEqual(["First", "Second", "Third"]);
+
+    // Legacy table comma header migration
+    const legacyTbl = makeWire("table", { x: 0, y: 0, w: 300, h: 120 }, { text: "A, B, C" });
+    delete legacyTbl.tableRows;
+    expect(tableRowsOf(legacyTbl)[0]?.map((c) => c.text)).toEqual(["A", "B", "C"]);
+    expect(wireTableStyleOf(legacyTbl)).toBe("plain-header");
+
+    // Avatar & Image shapes and fill styles
+    const img = makeWire("image", { x: 0, y: 0, ...WIRE_SIZES.image });
+    expect(wireShapeOf(img)).toBe("rect");
+    expect(wireFillStyleOf(img)).toBe("fill");
+
+    // Line free-angle endpoint patch
+    const ln = makeWire("line", { x: 10, y: 20, w: 200, h: 12 });
+    const angled = { ...ln, ...linePatchFromPoints({ x: 10, y: 20 }, { x: 110, y: 120 }) };
+    const pts = lineEndpointsOf(angled);
+    expect(pts.p1).toEqual({ x: 10, y: 20 });
+    expect(pts.p2).toEqual({ x: 110, y: 120 });
   });
 
   it("grows a long button label enough for a newly added icon", () => {

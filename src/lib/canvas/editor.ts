@@ -40,7 +40,6 @@ import {
   isWireTool,
   makeFrame,
   makeWire,
-  wireHasLabel,
   wireKindOf,
   wireTextBox,
 } from "./wireframe";
@@ -72,7 +71,40 @@ import { registerArrangeBindings, type UiRequest } from "./arrange";
 import { PANELS } from "./toolbar";
 import { deleteKeepingConnections, saveAsDefaultStyle, withDefaultStyle } from "./menu";
 import { textHeight, LINE_HEIGHT } from "./text";
-import { wireVisualRect } from "./wireframe";
+import {
+  WIRE_SLIDER_HEIGHTS,
+  activeTabOf,
+  addTabPatch,
+  annotationArrowTip,
+  dropdownOptionsOf,
+  isWireDisabled,
+  lineEndpointsOf,
+  linePatchFromPoints,
+  progressHandlePos,
+  sliderKnobPos,
+  tabItemsOf,
+  tabRectAt,
+  tableAddColPos,
+  tableAddRowPos,
+  tableCellRect,
+  tableColsPatch,
+  tableRowsOf,
+  tableRowsPatch,
+  wireCanEditText,
+  wireLabelRect,
+  wireSizeOf,
+  wireStateOf,
+  wireVisualRect,
+} from "./wireframe";
+
+function distToSegment(p: Point, a: Point, b: Point): number {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const l2 = dx * dx + dy * dy;
+  if (l2 === 0) return Math.hypot(p.x - a.x, p.y - a.y);
+  const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / l2));
+  return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
+}
 import { textBox } from "./shapes";
 import { DRAW_CURSORS } from "./cursors";
 import { DOT_OFFSET, LINK_BADGE_R, SIDES, SECTION_TITLE, dotPositions, isDark, linkBadge } from "./renderer";
@@ -181,6 +213,8 @@ type Interaction =
       connOrigins?: Map<ElementId, { start: Point; end: Point }>;
       /** Dragging a mind map branch: dropped on another node, it moves there. */
       mindBranch?: ElementId;
+      wasSelected?: boolean;
+      clickWorld?: Point;
     }
   | { kind: "resize"; tx: Transaction; handle: Handle; bounds0: Rect; origins: Map<ElementId, Rect> }
   | {
@@ -209,7 +243,18 @@ type Interaction =
       lastTime: number;
       pressure: number;
     }
-  | { kind: "erase"; tx: Transaction; last: Point; removed: number };
+  | { kind: "erase"; tx: Transaction; last: Point; removed: number }
+  | { kind: "wire-slider"; tx: Transaction; id: ElementId }
+  | { kind: "wire-line-end"; tx: Transaction; id: ElementId; end: "p1" | "p2" }
+  | { kind: "wire-ann-arrow"; tx: Transaction; id: ElementId };
+
+export type WireEditPart =
+  "text" | "label" | { tab: number } | { cell: { row: number; col: number } } | { dropdown: true };
+
+export type TableTarget =
+  | { id: ElementId; kind: "cell"; row: number; col: number }
+  | { id: ElementId; kind: "row"; row: number }
+  | { id: ElementId; kind: "col"; col: number };
 
 interface Clip {
   elements: BoardElement[];
@@ -339,6 +384,13 @@ export class Editor {
   hoverId: ElementId | null = null;
   /** Element whose text is being edited in the overlay, and the open edit transaction. */
   editingId: ElementId | null = null;
+  editPart: WireEditPart | null = null;
+  private pendingEditPart: WireEditPart | null = null;
+  tableTarget: TableTarget | null = null;
+  clearTableTarget() {
+    this.tableTarget = null;
+    this.notify();
+  }
   private editTx: Transaction | null = null;
   /** Snap guides shown during a move. */
   guides: Guide[] = [];
@@ -396,6 +448,12 @@ export class Editor {
     return () => this.listeners.delete(fn);
   }
   private notify() {
+    if (
+      this.tableTarget &&
+      (this.scene.selection.size !== 1 || !this.scene.selection.has(this.tableTarget.id))
+    ) {
+      this.tableTarget = null;
+    }
     this.viewVersion++;
     if (this.notifyQueued) return;
     this.notifyQueued = true;
@@ -655,10 +713,25 @@ export class Editor {
       if (!rectContainsPoint(el, world, tol)) {
         // An open dropdown paints its menu below the control; clicking or dragging that menu
         // should keep the dropdown selected instead of hitting the empty canvas.
-        if (el.type === "wire" && el.kind === "dropdown") {
-          const vis = wireVisualRect(el);
-          if (rectContainsPoint(vis, world, tol)) return el;
+        if (el.type === "wire") {
+          if (el.kind === "line") {
+            const { p1, p2 } = lineEndpointsOf(el);
+            if (distToSegment(world, p1, p2) <= Math.max(8 / this.camera.zoom, tol)) return el;
+          }
+          if (el.showLabel) {
+            const lr = wireLabelRect(el);
+            if (lr && rectContainsPoint(lr, world, tol)) return el;
+          }
+          if (el.kind === "dropdown") {
+            const vis = wireVisualRect(el);
+            if (rectContainsPoint(vis, world, tol)) return el;
+          }
         }
+        continue;
+      }
+      if (el.type === "wire" && el.kind === "line") {
+        const { p1, p2 } = lineEndpointsOf(el);
+        if (distToSegment(world, p1, p2) <= Math.max(8 / this.camera.zoom, tol)) return el;
         continue;
       }
       if (el.type === "frame") {
@@ -932,6 +1005,80 @@ export class Editor {
       return this.notify();
     }
 
+    const singleSel = this.scene.selection.size === 1 ? this.scene.selected()[0] : undefined;
+    if (singleSel?.type === "wire" && !singleSel.locked) {
+      if (singleSel.kind === "line") {
+        const { p1, p2 } = lineEndpointsOf(singleSel);
+        const sp1 = worldToScreenPt(this.camera, p1);
+        const sp2 = worldToScreenPt(this.camera, p2);
+        if (Math.hypot(screen.x - sp1.x, screen.y - sp1.y) <= 10) {
+          const tx = this.scene.begin("Adjust line");
+          this.interaction = { kind: "wire-line-end", tx, id: singleSel.id, end: "p1" };
+          return this.notify();
+        }
+        if (Math.hypot(screen.x - sp2.x, screen.y - sp2.y) <= 10) {
+          const tx = this.scene.begin("Adjust line");
+          this.interaction = { kind: "wire-line-end", tx, id: singleSel.id, end: "p2" };
+          return this.notify();
+        }
+      } else if (singleSel.kind === "progress") {
+        const hp = worldToScreenPt(this.camera, progressHandlePos(singleSel));
+        if (Math.hypot(screen.x - hp.x, screen.y - hp.y) <= 10) {
+          const tx = this.scene.begin("Adjust progress");
+          this.interaction = { kind: "wire-slider", tx, id: singleSel.id };
+          return this.notify();
+        }
+      } else if (singleSel.kind === "slider") {
+        const kp = worldToScreenPt(this.camera, sliderKnobPos(singleSel));
+        if (Math.hypot(screen.x - kp.x, screen.y - kp.y) <= 14) {
+          const tx = this.scene.begin("Adjust slider");
+          this.interaction = { kind: "wire-slider", tx, id: singleSel.id };
+          return this.notify();
+        }
+      } else if (singleSel.kind === "annotation") {
+        const tp = worldToScreenPt(this.camera, annotationArrowTip(singleSel));
+        if (Math.hypot(screen.x - tp.x, screen.y - tp.y) <= 10) {
+          const tx = this.scene.begin("Adjust annotation arrow");
+          this.interaction = { kind: "wire-ann-arrow", tx, id: singleSel.id };
+          return this.notify();
+        }
+      } else if (singleSel.kind === "table") {
+        const addCol = worldToScreenPt(this.camera, tableAddColPos(singleSel));
+        if (Math.hypot(screen.x - addCol.x, screen.y - addCol.y) <= 10) {
+          this.scene.transact("Add column", (tx) => tx.update(singleSel.id, tableColsPatch(singleSel, 1)), [
+            singleSel.id,
+          ]);
+          return this.notify();
+        }
+        const addRow = worldToScreenPt(this.camera, tableAddRowPos(singleSel));
+        if (Math.hypot(screen.x - addRow.x, screen.y - addRow.y) <= 10) {
+          this.scene.transact("Add row", (tx) => tx.update(singleSel.id, tableRowsPatch(singleSel, 1)), [
+            singleSel.id,
+          ]);
+          return this.notify();
+        }
+        const rows = tableRowsOf(singleSel);
+        const rCount = rows.length;
+        const cCount = rows[0]?.length ?? 2;
+        for (let ci = 0; ci < cCount; ci++) {
+          const cr = tableCellRect(singleSel, 0, ci);
+          const sc = worldToScreenPt(this.camera, { x: cr.x + cr.w / 2, y: cr.y });
+          if (Math.abs(screen.x - sc.x) <= 12 && Math.abs(screen.y - (sc.y - 10)) <= 8) {
+            this.tableTarget = { id: singleSel.id, kind: "col", col: ci };
+            return this.notify();
+          }
+        }
+        for (let ri = 0; ri < rCount; ri++) {
+          const rr = tableCellRect(singleSel, ri, 0);
+          const sc = worldToScreenPt(this.camera, { x: rr.x, y: rr.y + rr.h / 2 });
+          if (Math.abs(screen.x - (sc.x - 10)) <= 8 && Math.abs(screen.y - sc.y) <= 12) {
+            this.tableTarget = { id: singleSel.id, kind: "row", row: ri };
+            return this.notify();
+          }
+        }
+      }
+    }
+
     const end = this.endpointAt(screen);
     if (end) {
       const tx = this.scene.begin("Move connector end");
@@ -974,9 +1121,16 @@ export class Editor {
 
     const hit = this.hitTest(world);
     if (hit) {
-      if (hit.type === "section" && !this.scene.selection.has(hit.id) && this.scene.selection.size === 0) {
-        // fall through to move below
+      if (hit.type === "wire" && hit.kind === "slider" && !hit.locked) {
+        const kp = worldToScreenPt(this.camera, sliderKnobPos(hit));
+        if (Math.hypot(screen.x - kp.x, screen.y - kp.y) <= 14) {
+          this.scene.setSelection([hit.id]);
+          const tx = this.scene.begin("Adjust slider");
+          this.interaction = { kind: "wire-slider", tx, id: hit.id };
+          return this.notify();
+        }
       }
+      const wasAlreadySelected = this.scene.selection.size === 1 && this.scene.selection.has(hit.id);
       const mod = isModPressed(p, this.mac);
       const target = mod ? [hit.id] : groupMembers(this.scene, hit);
       const sel = new Set(this.scene.selection);
@@ -1005,6 +1159,8 @@ export class Editor {
         origins: new Map(),
         bounds0: this.scene.bounds(ids)!,
         duplicate: p.altKey,
+        wasSelected: wasAlreadySelected,
+        clickWorld: world,
       };
       return this.notify();
     }
@@ -1029,6 +1185,38 @@ export class Editor {
     if (this.tool !== "select" || this.scene.inTransaction) return;
     const world = screenToWorld(this.camera, { x: p.x, y: p.y });
     const hit = this.hitTest(world);
+    if (hit && hit.type === "wire" && !hit.locked) {
+      if (hit.showLabel) {
+        const lr = wireLabelRect(hit);
+        if (lr && rectContainsPoint(lr, world, 4)) return this.startEditing(hit.id, "label");
+      }
+      if (hit.kind === "tabs" || hit.kind === "tabs-mobile" || hit.kind === "tabs-vertical") {
+        const items = tabItemsOf(hit);
+        let idx = 0;
+        for (let k = 0; k < items.length; k++) {
+          if (rectContainsPoint(tabRectAt(hit, k), world, 2)) {
+            idx = k;
+            break;
+          }
+        }
+        return this.startEditing(hit.id, { tab: idx });
+      }
+      if (hit.kind === "table") {
+        const rows = tableRowsOf(hit);
+        const rCount = rows.length;
+        const cCount = rows[0]?.length ?? 2;
+        const col = Math.max(0, Math.min(cCount - 1, Math.floor(((world.x - hit.x) / hit.w) * cCount)));
+        const row = Math.max(0, Math.min(rCount - 1, Math.floor(((world.y - hit.y) / hit.h) * rCount)));
+        this.tableTarget = { id: hit.id, kind: "cell", row, col };
+        return this.startEditing(hit.id, { cell: { row, col } });
+      }
+      if (hit.kind === "dropdown") {
+        return this.startEditing(hit.id, { dropdown: true });
+      }
+      if ((hit.kind === "slider" || hit.kind === "progress") && hit.showLabel) {
+        return this.startEditing(hit.id, "label");
+      }
+    }
     if (hit && hasText(hit) && !hit.locked) return this.startEditing(hit.id);
     if (!hit) {
       const el = makeText({
@@ -1115,6 +1303,41 @@ export class Editor {
         return this.updateResize(i, world, p);
       case "create":
         return this.updateCreate(i, screen, world, p.shiftKey);
+      case "wire-slider": {
+        const el = this.scene.get(i.id);
+        if (el?.type === "wire") {
+          let v: number;
+          if (el.kind === "slider") {
+            const r = WIRE_SLIDER_HEIGHTS[wireSizeOf(el)].knob;
+            const span = Math.max(1, el.w - r * 2);
+            v = Math.max(0, Math.min(1, (world.x - (el.x + r)) / span));
+          } else {
+            v = Math.max(0, Math.min(1, (world.x - el.x) / Math.max(1, el.w)));
+          }
+          i.tx.update(el.id, { value: Math.round(v * 100) / 100 });
+          this.notify();
+        }
+        return;
+      }
+      case "wire-line-end": {
+        const el = this.scene.get(i.id);
+        if (el?.type === "wire" && el.kind === "line") {
+          const { p1, p2 } = lineEndpointsOf(el);
+          const a = i.end === "p1" ? world : p1;
+          const b = i.end === "p2" ? world : p2;
+          i.tx.update(el.id, linePatchFromPoints(a, b));
+          this.notify();
+        }
+        return;
+      }
+      case "wire-ann-arrow": {
+        const el = this.scene.get(i.id);
+        if (el?.type === "wire" && el.kind === "annotation") {
+          i.tx.update(el.id, { arrowTarget: { x: world.x - el.x, y: world.y - el.y } });
+          this.notify();
+        }
+        return;
+      }
     }
   }
 
@@ -1183,7 +1406,62 @@ export class Editor {
           }
           this.relayoutMind(i.tx, node.rootId);
         }
+        if (!i.tx && i.ids.length === 1 && i.clickWorld) {
+          const el = this.scene.get(i.ids[0]!);
+          if (el?.type === "wire" && !el.locked) {
+            const cw = i.clickWorld;
+            if (el.kind === "checkbox" && !isWireDisabled(el)) {
+              const s = Math.round(el.font.size * 1.25);
+              if (cw.x >= el.x - 4 && cw.x <= el.x + s + 6) {
+                const st = wireStateOf(el);
+                const next = st === "selected" ? "normal" : "selected";
+                this.scene.transact("Toggle checkbox", (tx) =>
+                  tx.update(el.id, { state: next, checked: next === "selected" }),
+                );
+              }
+            } else if (el.kind === "radio" && !isWireDisabled(el)) {
+              const s = Math.round(el.font.size * 1.25);
+              if (cw.x >= el.x - 4 && cw.x <= el.x + s + 6) {
+                const st = wireStateOf(el);
+                const next = st === "selected" ? "normal" : "selected";
+                this.scene.transact("Toggle radio", (tx) =>
+                  tx.update(el.id, { state: next, checked: next === "selected" }),
+                );
+              }
+            } else if (el.kind === "switch" && !isWireDisabled(el)) {
+              const st = wireStateOf(el);
+              const next = st === "on" ? "off" : "on";
+              this.scene.transact("Toggle switch", (tx) =>
+                tx.update(el.id, { state: next, checked: next === "on" }),
+              );
+            } else if (
+              i.wasSelected &&
+              (el.kind === "tabs" || el.kind === "tabs-mobile" || el.kind === "tabs-vertical")
+            ) {
+              const items = tabItemsOf(el);
+              for (let k = 0; k < items.length; k++) {
+                if (rectContainsPoint(tabRectAt(el, k), cw, 2)) {
+                  editAfter = el.id;
+                  this.pendingEditPart = { tab: k };
+                  break;
+                }
+              }
+            } else if (i.wasSelected && el.kind === "table") {
+              const rows = tableRowsOf(el);
+              const rCount = rows.length;
+              const cCount = rows[0]?.length ?? 2;
+              const col = Math.max(0, Math.min(cCount - 1, Math.floor(((cw.x - el.x) / el.w) * cCount)));
+              const row = Math.max(0, Math.min(rCount - 1, Math.floor(((cw.y - el.y) / el.h) * rCount)));
+              this.tableTarget = { id: el.id, kind: "cell", row, col };
+            }
+          }
+        }
         i.tx?.commit();
+        break;
+      case "wire-slider":
+      case "wire-line-end":
+      case "wire-ann-arrow":
+        i.tx.commit([i.id]);
         break;
       case "resize":
         i.tx.commit();
@@ -1214,7 +1492,8 @@ export class Editor {
           // wireframe Button, Checkbox and Text input start editing right away (not the Rectangle)
           i.tool === "wire:button" ||
           i.tool === "wire:checkbox" ||
-          i.tool === "wire:input";
+          i.tool === "wire:input" ||
+          i.tool === "wire:annotation";
         if (id && typeInto) editAfter = id;
         this.tool = "select";
         this.panel = null;
@@ -1248,7 +1527,11 @@ export class Editor {
         break;
     }
     this.pointerMove({ ...p });
-    if (editAfter) this.startEditing(editAfter);
+    if (editAfter) {
+      const part = this.pendingEditPart;
+      this.pendingEditPart = null;
+      this.startEditing(editAfter, part ?? undefined);
+    }
     this.notify();
   }
 
@@ -1276,6 +1559,9 @@ export class Editor {
         i.tx?.cancel();
         break;
       case "endpoint":
+      case "wire-slider":
+      case "wire-line-end":
+      case "wire-ann-arrow":
         i.tx.cancel();
         break;
       case "marquee":
@@ -1302,7 +1588,7 @@ export class Editor {
       return { ...el, radius: 2, style: { ...el.style, fill: "#ffffff", stroke: "#c4cfda", strokeWidth: 2 } };
     if (el.type === "wire" && el.kind === "annotation") {
       const n = this.scene.ordered().filter((e) => e.type === "wire" && e.kind === "annotation").length;
-      return { ...el, text: String(n + 1) };
+      return { ...el, annotationNumber: n + 1 };
     }
     return el;
   }
@@ -1932,13 +2218,33 @@ export class Editor {
 
   // ---------------------------------------------------------------- text editing
   /** Starts editing the text of `id` in the HTML overlay (one undo step for the whole edit). */
-  startEditing(id: ElementId) {
+  startEditing(id: ElementId, part?: WireEditPart) {
     const el = this.scene.get(id);
     if (!el || !hasText(el) || el.locked || this.scene.inTransaction) return;
-    if (el.type === "wire" && !wireHasLabel(el.kind)) return;
+    if (el.type === "wire") {
+      if (!wireCanEditText(el)) return;
+      if (!part) {
+        if (el.kind === "dropdown") part = { dropdown: true };
+        else if (el.kind === "tabs" || el.kind === "tabs-mobile" || el.kind === "tabs-vertical") {
+          part = { tab: activeTabOf(el) };
+        } else if (el.kind === "table") {
+          const t =
+            this.tableTarget?.id === el.id && this.tableTarget.kind === "cell"
+              ? this.tableTarget
+              : { row: 0, col: 0 };
+          this.tableTarget = { id: el.id, kind: "cell", row: t.row, col: t.col };
+          part = { cell: { row: t.row, col: t.col } };
+        } else if ((el.kind === "slider" || el.kind === "progress") && el.showLabel) {
+          part = "label";
+        } else {
+          part = "text";
+        }
+      }
+    }
     this.scene.setSelection([id]);
     this.editTx = this.scene.begin("Edit text");
     this.editingId = id;
+    this.editPart = part ?? null;
     this.dotsFor = null;
     this.notify();
   }
@@ -1947,6 +2253,33 @@ export class Editor {
   setEditText(text: string) {
     const el = this.editingId ? this.scene.get(this.editingId) : undefined;
     if (!el || !this.editTx || !hasText(el)) return;
+    if (el.type === "wire" && this.editPart === "label") {
+      this.editTx.update(el.id, { label: text });
+      return;
+    }
+    if (el.type === "wire" && this.editPart && typeof this.editPart === "object" && "tab" in this.editPart) {
+      const idx = this.editPart.tab;
+      const items = tabItemsOf(el).map((t) => ({ ...t }));
+      if (idx >= 0 && idx < items.length) {
+        items[idx] = { ...items[idx]!, label: text };
+        this.editTx.update(el.id, { tabItems: items, text: items.map((t) => t.label).join(", ") });
+      }
+      return;
+    }
+    if (el.type === "wire" && this.editPart && typeof this.editPart === "object" && "cell" in this.editPart) {
+      const { row, col } = this.editPart.cell;
+      const rows = tableRowsOf(el).map((r) => r.map((c) => ({ ...c })));
+      if (rows[row]?.[col]) {
+        rows[row]![col] = { ...rows[row]![col]!, text };
+        const patch: Record<string, unknown> = { tableRows: rows };
+        const linesCount = Math.max(1, text.split("\n").length);
+        const minRowH = linesCount * Math.ceil(el.font.size * LINE_HEIGHT) + 14;
+        const curRowH = el.h / rows.length;
+        if (minRowH > curRowH) patch.h = Math.ceil(minRowH * rows.length);
+        this.editTx.update(el.id, patch);
+      }
+      return;
+    }
     const patch: Record<string, unknown> = { text };
     if (el.type === "mindnode") {
       this.editTx.update(el.id, patch);
@@ -1967,9 +2300,23 @@ export class Editor {
     this.editTx.update(el.id, patch);
   }
 
+  /** Updates dropdown option rows during inline dropdown editing. */
+  setDropdownOptions(options: string[]) {
+    const el = this.editingId ? this.scene.get(this.editingId) : undefined;
+    if (!el || el.type !== "wire" || el.kind !== "dropdown") return;
+    const clean = options.length > 0 ? options : [""];
+    const patch = { dropdownOptions: clean, text: clean[0] ?? "" };
+    if (this.editTx) {
+      this.editTx.update(el.id, patch);
+    } else {
+      this.scene.transact("Edit dropdown options", (tx) => tx.update(el.id, patch), [el.id]);
+    }
+    this.notify();
+  }
+
   /**
    * Keys pressed in the text overlay. Mind map nodes: ↩ ends editing and adds a sibling,
-   * Tab adds a child (⇧↩ is a line break). Returns true when handled.
+   * Tab adds a child (⇧↩ is a line break). Tabs: ↩ adds a new tab and edits it.
    */
   editKey(e: {
     key: string;
@@ -1979,6 +2326,27 @@ export class Editor {
     altKey: boolean;
   }): boolean {
     const el = this.editingId ? this.scene.get(this.editingId) : undefined;
+    if (
+      el?.type === "wire" &&
+      this.editPart &&
+      typeof this.editPart === "object" &&
+      "tab" in this.editPart &&
+      e.key === "Enter" &&
+      !e.shiftKey
+    ) {
+      const id = el.id;
+      const curIdx = this.editPart.tab;
+      this.stopEditing();
+      const fresh = this.scene.get(id);
+      if (fresh?.type === "wire") {
+        const patch = addTabPatch(fresh, curIdx);
+        if (Object.keys(patch).length > 0) {
+          this.scene.transact("Add tab", (tx) => tx.update(id, patch), [id]);
+          this.startEditing(id, { tab: curIdx + 1 });
+        }
+      }
+      return true;
+    }
     if (!isMind(el)) return false;
     const mod = this.mac ? e.metaKey : e.ctrlKey;
     if (e.key === "Enter" && !e.shiftKey) {
@@ -2092,6 +2460,7 @@ export class Editor {
     this.editTx.commit(this.scene.get(id) ? [id] : selectAfter);
     this.editTx = null;
     this.editingId = null;
+    this.editPart = null;
     this.notify();
   }
 
@@ -2106,6 +2475,8 @@ export class Editor {
     colour: string;
     /** Faint hint shown while the text is empty ("Add text" in shapes and connector labels). */
     placeholder?: string;
+    /** When editing a dropdown, holds its option rows for the multi-row editor. */
+    dropdownOptions?: string[];
   } | null {
     const el = this.editingId ? this.scene.get(this.editingId) : undefined;
     if (!el || !hasText(el)) return null;
@@ -2154,9 +2525,85 @@ export class Editor {
         valign = "middle";
         break;
       case "wire": {
+        if (this.editPart === "label") {
+          const lr = wireLabelRect(el) ?? { x: el.x, y: el.y - 24, w: Math.max(el.w, 120), h: 20 };
+          box = lr;
+          font = { size: 13, bold: true, align: "left" };
+          valign = "middle";
+          colour = "#293845";
+          const tl = worldToScreenPt(this.camera, { x: box.x, y: box.y });
+          return {
+            box: { x: tl.x, y: tl.y, w: box.w * z, h: box.h * z },
+            font: { ...font, size: font.size * z },
+            valign,
+            text: el.label ?? "Label",
+            colour,
+            multiline: false,
+            placeholder: "Label",
+          };
+        }
+        if (
+          this.editPart &&
+          typeof this.editPart === "object" &&
+          "dropdown" in this.editPart &&
+          el.kind === "dropdown"
+        ) {
+          const tl = worldToScreenPt(this.camera, { x: el.x, y: el.y });
+          return {
+            box: { x: tl.x, y: tl.y, w: el.w * z, h: el.h * z },
+            font: { ...el.font, size: el.font.size * z },
+            valign: "middle",
+            text: el.text,
+            colour: "#293845",
+            multiline: false,
+            dropdownOptions: dropdownOptionsOf(el),
+          };
+        }
+        if (this.editPart && typeof this.editPart === "object" && "tab" in this.editPart) {
+          const items = tabItemsOf(el);
+          const idx = Math.max(0, Math.min(items.length - 1, this.editPart.tab));
+          const tr = tabRectAt(el, idx);
+          box = { x: tr.x + 6, y: tr.y + 4, w: Math.max(24, tr.w - 12), h: Math.max(18, tr.h - 8) };
+          font = { ...el.font, align: el.kind === "tabs-vertical" ? "left" : "center" };
+          valign = "middle";
+          colour = "#293845";
+          const tl = worldToScreenPt(this.camera, { x: box.x, y: box.y });
+          return {
+            box: { x: tl.x, y: tl.y, w: box.w * z, h: box.h * z },
+            font: { ...font, size: font.size * z },
+            valign,
+            text: items[idx]?.label ?? "Tab",
+            colour,
+            multiline: false,
+          };
+        }
+        if (
+          this.editPart &&
+          typeof this.editPart === "object" &&
+          "cell" in this.editPart &&
+          el.kind === "table"
+        ) {
+          const { row, col } = this.editPart.cell;
+          const rows = tableRowsOf(el);
+          const cell = rows[row]?.[col] ?? { text: "" };
+          const cr = tableCellRect(el, row, col);
+          box = { x: cr.x + 8, y: cr.y + 4, w: Math.max(24, cr.w - 16), h: Math.max(18, cr.h - 8) };
+          font = { size: el.font.size, bold: !!cell.bold, align: cell.align ?? "left" };
+          valign = "top";
+          colour = "#293845";
+          const tl = worldToScreenPt(this.camera, { x: box.x, y: box.y });
+          return {
+            box: { x: tl.x, y: tl.y, w: box.w * z, h: box.h * z },
+            font: { ...font, size: font.size * z },
+            valign,
+            text: cell.text,
+            colour,
+            multiline: true,
+          };
+        }
         const t = wireTextBox(el);
         box = el.kind === "link" ? { ...t.box, w: Math.max(t.box.w, 120) } : t.box;
-        font = el.kind === "tabs" || el.kind === "table" ? { ...el.font, align: "left" } : el.font;
+        font = el.font;
         valign = t.valign;
         colour = t.colour;
         break;
@@ -2180,7 +2627,9 @@ export class Editor {
       text: el.text,
       colour,
       multiline:
-        el.type !== "section" && el.type !== "frame" && !(el.type === "wire" && el.kind !== "textarea"),
+        el.type !== "section" &&
+        el.type !== "frame" &&
+        !(el.type === "wire" && el.kind !== "textarea" && el.kind !== "annotation"),
       placeholder: el.type === "shape" || el.type === "connector" ? "Add text" : undefined,
     };
   }
@@ -2194,12 +2643,11 @@ export class Editor {
   }
 
   setFont(patch: Partial<TextStyle>) {
-    if (!this.guard()) return;
     const els = this.scene
       .selected()
       .filter((e) => e.type === "shape" || e.type === "text" || e.type === "sticky" || e.type === "wire");
     if (els.length === 0) return;
-    this.scene.transact("Text style", (tx) =>
+    const apply = (tx: Transaction) =>
       els.forEach((e) => {
         const font = { ...(e as { font: TextStyle }).font, ...patch };
         const p: Record<string, unknown> = { font };
@@ -2211,8 +2659,14 @@ export class Editor {
             p.h = Math.max(e.h, Math.ceil(font.size * LINE_HEIGHT + 16));
         }
         tx.update(e.id, p);
-      }),
-    );
+      });
+    if (this.editTx) {
+      apply(this.editTx);
+      this.notify();
+      return;
+    }
+    if (!this.guard()) return;
+    this.scene.transact("Text style", apply);
   }
 
   selectAll() {
@@ -2328,9 +2782,14 @@ export class Editor {
   }
 
   updateSelected(label: string, patch: (e: BoardElement) => Partial<BoardElement>) {
-    if (!this.guard()) return;
     const sel = this.scene.selected();
     if (sel.length === 0) return;
+    if (this.editTx) {
+      sel.forEach((e) => this.editTx!.update(e.id, patch(e)));
+      this.notify();
+      return;
+    }
+    if (!this.guard()) return;
     this.scene.transact(label, (tx) => sel.forEach((e) => tx.update(e.id, patch(e))));
   }
 

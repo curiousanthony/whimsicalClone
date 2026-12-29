@@ -51,6 +51,11 @@
           ? Math.round(editor.selectionBounds()!.w) + " x " + Math.round(editor.selectionBounds()!.h)
           : null,
       editingId: editor.editingId,
+      editingPart:
+        editor.editPart && typeof editor.editPart === "object" && "dropdown" in editor.editPart
+          ? "text"
+          : editor.editPart,
+      tableTarget: editor.tableTarget,
       guides: editor.guides,
       targetId: editor.targetId,
       dotsFor: editor.isTransforming || editor.interactionKind === "marquee" ? null : editor.triggerHost,

@@ -45,16 +45,18 @@
     value = undefined,
     side = "left",
     showSideToggle = true,
+    allowTopSide = false,
     onSelect,
     onSideChange,
     onRemove,
     onClose,
   }: {
     value?: string;
-    side?: "left" | "right";
+    side?: "left" | "top" | "right";
     showSideToggle?: boolean;
+    allowTopSide?: boolean;
     onSelect: (name: string) => void;
-    onSideChange?: (side: "left" | "right") => void;
+    onSideChange?: (side: "left" | "top" | "right") => void;
     onRemove: () => void;
     onClose: () => void;
   } = $props();
@@ -220,16 +222,30 @@
         <div class="cb-lr-seg" role="radiogroup" aria-label="Icon position">
           <button
             class="cb-lr-btn"
-            class:active={side !== "right"}
+            class:active={side === "left"}
             type="button"
             role="radio"
-            aria-checked={side !== "right"}
+            aria-checked={side === "left"}
             title="Icon left"
             aria-label="Icon left"
             onclick={() => onSideChange?.("left")}
           >
             L
           </button>
+          {#if allowTopSide}
+            <button
+              class="cb-lr-btn"
+              class:active={side === "top"}
+              type="button"
+              role="radio"
+              aria-checked={side === "top"}
+              title="Icon top"
+              aria-label="Icon top"
+              onclick={() => onSideChange?.("top")}
+            >
+              T
+            </button>
+          {/if}
           <button
             class="cb-lr-btn"
             class:active={side === "right"}

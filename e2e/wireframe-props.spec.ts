@@ -144,7 +144,7 @@ test("button props: Whimsical dark bar, T text options, XS..XXL sizes, Fill/Outl
   expect(reloaded.variant).toBe("solid");
 });
 
-test("mobile tabs matches Whimsical: icons + labels, active tab selector, add/remove tabs, colour", async ({
+test("mobile tabs matches Whimsical: per-tab editing, Enter adds tab, icon placement, state, colour", async ({
   page,
 }) => {
   await newBoard(page);
@@ -157,125 +157,129 @@ test("mobile tabs matches Whimsical: icons + labels, active tab selector, add/re
 
   const bar = page.getByRole("toolbar", { name: "Selection" });
   await expect(bar).toBeVisible();
-  await expect(bar.getByRole("radio", { name: "Active tab 1" })).toHaveAttribute("aria-checked", "true");
+  await expect(bar.getByRole("button", { name: "Select size" })).toHaveText("S");
 
-  // Switch active tab to 3 (Alerts)
-  await bar.getByRole("radio", { name: "Active tab 3" }).click();
+  // Edit tab -> type "Home" -> Enter adds second tab -> type "Search"
+  await bar.getByRole("button", { name: "Edit tab" }).click();
+  await page.keyboard.type("Home");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("Search");
+  await bar.getByRole("button", { name: "Tab state" }).click();
+  await page.getByRole("menuitemradio", { name: "Selected" }).click();
+  await bar.getByRole("button", { name: "Finish editing" }).click();
+
   expect(
-    await page.evaluate(() => (window.__wc!.scene.selected()[0] as { activeTab?: number }).activeTab),
-  ).toBe(2);
-
-  // Add a 5th tab
-  await bar.getByRole("button", { name: "Add tab" }).click();
-  await expect(bar.getByRole("radio", { name: "Active tab 5" })).toBeVisible();
+    await page.evaluate(() =>
+      (window.__wc!.scene.selected()[0] as { tabItems?: { label: string }[] }).tabItems?.map((t) => t.label),
+    ),
+  ).toEqual(["Home", "Search"]);
 
   // Colour Purple
-  await bar.getByRole("button", { name: "Colour" }).click();
+  await bar.getByRole("button", { name: "Color" }).click();
   await page.getByRole("option", { name: "Purple", exact: true }).click();
 
   await page.screenshot({ path: "docs/media/wireframe-props/02-mobile-tabs-whimsical.png" });
-
-  // Remove a tab back to 4 and toggle icons off then on
-  await bar.getByRole("button", { name: "Remove tab" }).click();
-  await expect(bar.getByRole("radio", { name: "Active tab 5" })).toHaveCount(0);
-  const iconsBtn = bar.getByRole("button", { name: "Show icons" });
-  await iconsBtn.click();
-  await expect(iconsBtn).toHaveAttribute("aria-pressed", "false");
-  await iconsBtn.click();
-  await expect(iconsBtn).toHaveAttribute("aria-pressed", "true");
 });
 
-test("form & navigation props: input states, full input icon picker, dropdown open, checkbox/switch disabled, desktop & vertical tabs", async ({
+test("form & navigation props: input states + placeholder + label, dropdown rows, checkbox/radio/switch states, link, tabs, table, avatar, line, annotation", async ({
   page,
 }) => {
   await newBoard(page);
   await page.keyboard.press("w");
   const bar = page.getByRole("toolbar", { name: "Selection" });
 
-  // 1. Place Text input -> Error state + Search icon via IconPicker
+  // 1. Text input -> Add label + Error state + Placeholder toggle + Search icon
   await page.keyboard.press("p");
-  await page.mouse.click(340, 220);
-  await page.keyboard.press("Escape"); // stop text edit
-  await bar.getByRole("button", { name: "Component state" }).click();
+  await page.mouse.click(300, 200);
+  await page.keyboard.press("Escape");
+  await bar.getByRole("button", { name: "Add label" }).click();
+  await bar.getByRole("button", { name: "State" }).click();
+  await page.getByRole("menuitemcheckbox", { name: "Placeholder" }).click();
   await page.getByRole("menuitemradio", { name: "Error" }).click();
   await bar.getByRole("button", { name: "Add icon" }).click();
-  const picker1 = page.getByRole("dialog", { name: "Icon picker" });
-  await picker1.getByRole("option", { name: "search", exact: true }).click();
+  await page
+    .getByRole("dialog", { name: "Icon picker" })
+    .getByRole("option", { name: "search", exact: true })
+    .click();
   await page.keyboard.press("Escape");
   expect(
     await page.evaluate(() => {
-      const e = window.__wc!.scene.selected()[0] as { state?: string; icon?: string };
-      return { state: e.state, icon: e.icon };
+      const e = window.__wc!.scene.selected()[0] as {
+        state?: string;
+        icon?: string;
+        showLabel?: boolean;
+        placeholder?: boolean;
+      };
+      return { state: e.state, icon: e.icon, showLabel: e.showLabel, placeholder: e.placeholder };
     }),
-  ).toEqual({ state: "error", icon: "search" });
+  ).toEqual({ state: "error", icon: "search", showLabel: true, placeholder: false });
 
-  // 2. Place second Text input -> Focused state + Mail icon via search
-  await page.keyboard.press("p");
-  await page.mouse.click(340, 285);
-  await page.keyboard.press("Escape");
-  await bar.getByRole("button", { name: "Component state" }).click();
-  await page.getByRole("menuitemradio", { name: "Focused" }).click();
-  await bar.getByRole("button", { name: "Add icon" }).click();
-  const picker2 = page.getByRole("dialog", { name: "Icon picker" });
-  await picker2.getByLabel("Search icons").fill("mail");
-  await picker2.getByRole("option", { name: "mail", exact: true }).click();
-  await page.keyboard.press("Escape");
-
-  // 3. Place Dropdown -> Open menu
+  // 2. Dropdown -> multi-row option editor with Add option
   await page.keyboard.press("e");
   const panel = page.getByRole("region", { name: "components" });
   await panel.getByRole("button", { name: "Dropdown", exact: true }).click();
-  await page.mouse.click(340, 355);
-  await bar.getByRole("button", { name: "Open menu" }).click();
-  expect(await page.evaluate(() => (window.__wc!.scene.selected()[0] as { open?: boolean }).open)).toBe(true);
+  await page.mouse.click(300, 300);
+  await bar.getByRole("button", { name: "Edit options" }).click();
+  await page.keyboard.type("Alpha");
+  await page.getByTestId("dropdown-add-option").click();
+  await page.keyboard.type("Beta");
+  await page.keyboard.press("Escape");
+  expect(
+    await page.evaluate(
+      () => (window.__wc!.scene.selected()[0] as { dropdownOptions?: string[] }).dropdownOptions,
+    ),
+  ).toEqual(["Alpha", "Beta"]);
 
-  // 4. Place Checkbox -> Checked + Disabled
+  // 3. Checkbox -> editing toolbar State -> Indeterminate
   await page.keyboard.press("e");
   await panel.getByRole("button", { name: "Checkbox", exact: true }).click();
-  await page.mouse.click(640, 220);
-  await page.keyboard.press("Escape"); // stop text edit
-  await bar.getByRole("button", { name: "Checked" }).click();
-  await bar.getByRole("button", { name: "Disabled" }).click();
-  expect(
-    await page.evaluate(() => {
-      const e = window.__wc!.scene.selected()[0] as { checked: boolean; disabled?: boolean };
-      return { checked: e.checked, disabled: e.disabled };
-    }),
-  ).toEqual({ checked: true, disabled: true });
+  await page.mouse.click(620, 200);
+  await bar.getByRole("button", { name: "State" }).click();
+  await page.getByRole("menuitemradio", { name: "Indeterminate" }).click();
+  await bar.getByRole("button", { name: "Finish editing" }).click();
+  expect(await page.evaluate(() => (window.__wc!.scene.selected()[0] as { state?: string }).state)).toBe(
+    "indeterminate",
+  );
 
-  // 5. Place Switch -> Disabled
+  // 4. Switch -> Disabled (On)
   await page.keyboard.press("e");
   await panel.getByRole("button", { name: "Switch", exact: true }).click();
-  await page.mouse.click(640, 265);
-  await bar.getByRole("button", { name: "Disabled" }).click();
+  await page.mouse.click(620, 260);
+  await bar.getByRole("button", { name: "State" }).click();
+  await page.getByRole("menuitemradio", { name: "Disabled (On)" }).click();
+  expect(await page.evaluate(() => (window.__wc!.scene.selected()[0] as { state?: string }).state)).toBe(
+    "disabled-on",
+  );
 
-  // 6. Place Progress bar -> 80% + % label
+  // 5. Link -> Outline variant
   await page.keyboard.press("e");
-  await panel.getByRole("button", { name: "Progress bar", exact: true }).click();
-  await page.mouse.click(690, 315);
-  await bar.getByRole("button", { name: "Increase value" }).click();
-  await bar.getByRole("button", { name: "Increase value" }).click();
-  await bar.getByRole("button", { name: "Show percentage" }).click();
+  await panel.getByRole("button", { name: "Link", exact: true }).click();
+  await page.mouse.click(620, 320);
+  await bar.getByRole("radio", { name: "Outline" }).click();
+  expect(await page.evaluate(() => (window.__wc!.scene.selected()[0] as { variant?: string }).variant)).toBe(
+    "outline",
+  );
 
-  // 7. Place Desktop Tabs -> Active tab 2 + Blue
+  // 6. Tabs -> Horizontal/Vertical toggle
   await page.keyboard.press("e");
   await panel.getByRole("button", { name: "Tabs", exact: true }).click();
-  await page.mouse.click(740, 385);
-  await bar.getByRole("radio", { name: "Active tab 2" }).click();
-  await bar.getByRole("button", { name: "Colour" }).click();
-  await page.getByRole("option", { name: "Blue", exact: true }).click();
-  expect(
-    await page.evaluate(() => (window.__wc!.scene.selected()[0] as { activeTab?: number }).activeTab),
-  ).toBe(1);
+  await page.mouse.click(880, 220);
+  await bar.getByRole("radio", { name: "Vertical tabs" }).click();
+  expect(await page.evaluate(() => (window.__wc!.scene.selected()[0] as { kind?: string }).kind)).toBe(
+    "tabs-vertical",
+  );
 
-  // 8. Place Vertical Tabs -> Active tab 3
+  // 7. Table -> Contrasting header style
   await page.keyboard.press("e");
-  await panel.getByRole("button", { name: "Tabs, vertical", exact: true }).click();
-  await page.mouse.click(1040, 310);
-  await bar.getByRole("radio", { name: "Active tab 3" }).click();
+  await panel.getByRole("button", { name: "Table", exact: true }).click();
+  await page.mouse.click(880, 360);
+  await bar.getByRole("radio", { name: "Table with contrasting header" }).click();
+  expect(
+    await page.evaluate(() => (window.__wc!.scene.selected()[0] as { tableStyle?: string }).tableStyle),
+  ).toBe("contrasting-header");
 
-  // 9. Select the Error Text input so its bar is shown cleanly in the showcase screenshot
-  await page.mouse.click(340, 220);
+  // 8. Select the Error Text input for showcase screenshot
+  await page.mouse.click(300, 200);
   await expect(bar).toBeVisible();
   await page.screenshot({ path: "docs/media/wireframe-props/03-wireframe-form-props.png" });
 });
@@ -302,41 +306,70 @@ test("short components resize from the corner instead of starting a connector", 
   expect(after.find((e) => e.type === "wire")!.w).toBeLessThan(before.w - 20);
 });
 
-test("avatar initials can be edited, including emoji", async ({ page }) => {
+test("avatar and image support Change shape, Fill/Outline/Dash/Transparent, and Icon without text editing", async ({
+  page,
+}) => {
   await newBoard(page);
   await page.keyboard.press("w");
   await page.keyboard.press("v");
   await page.mouse.click(500, 300);
-  await page.keyboard.press("Escape");
-  const box = await page.evaluate(() => {
-    const el = window.__wc!.scene.ordered().find((e) => e.type === "wire")!;
-    return { x: el.x, y: el.y, w: el.w, h: el.h };
-  });
-  await page.mouse.dblclick(box.x + box.w / 2, box.y + box.h / 2);
-  await expect.poll(() => page.evaluate(() => window.__wc!.editingId)).not.toBeNull();
-  await page.keyboard.type("😀A");
-  await page.keyboard.press("Escape");
-  expect(await page.evaluate(() => (window.__wc!.scene.ordered()[0] as { text: string }).text)).toBe("😀A");
+  const bar = page.getByRole("toolbar", { name: "Selection" });
+  await bar.getByRole("button", { name: "Change shape" }).click();
+  await page.getByRole("option", { name: "Rectangle" }).click();
+  await bar.getByRole("radio", { name: "Dash" }).click();
+  // Enter does not open text editor on Avatar (matches Whimsical)
+  await page.keyboard.press("Enter");
+  expect(await page.evaluate(() => window.__wc!.editingId)).toBeNull();
+  expect(
+    await page.evaluate(() => {
+      const e = window.__wc!.scene.selected()[0] as { wireShape?: string; fillStyle?: string };
+      return { wireShape: e.wireShape, fillStyle: e.fillStyle };
+    }),
+  ).toEqual({ wireShape: "rect", fillStyle: "dash" });
 });
 
-test("table add/remove stops at its limits", async ({ page }) => {
+test("table + buttons append rows/columns and clicking a cell shows the cell toolbar", async ({ page }) => {
   await newBoard(page);
   await page.keyboard.press("w");
   await page.keyboard.press("e");
   const panel = page.getByRole("region", { name: "components" });
   await panel.getByRole("button", { name: "Table", exact: true }).click();
   await page.mouse.click(480, 320);
+
+  const pts = await page.evaluate(() => {
+    const ed = window.__wc!;
+    const rect = document.querySelector("canvas")!.getBoundingClientRect();
+    const el = ed.scene.selected()[0]!;
+    const toVp = (wx: number, wy: number) => ({
+      x: rect.left + wx * ed.camera.zoom + ed.camera.ox,
+      y: rect.top + wy * ed.camera.zoom + ed.camera.oy,
+    });
+    return {
+      addCol: toVp(el.x + el.w + 14, el.y + el.h / 2),
+      addRow: toVp(el.x + el.w / 2, el.y + el.h + 14),
+      cell: toVp(el.x + 25, el.y + 18),
+    };
+  });
+  await page.mouse.click(pts.addCol.x, pts.addCol.y);
+  const addRowPt = await page.evaluate(() => {
+    const ed = window.__wc!;
+    const rect = document.querySelector("canvas")!.getBoundingClientRect();
+    const el = ed.scene.selected()[0]!;
+    return {
+      x: rect.left + (el.x + el.w / 2) * ed.camera.zoom + ed.camera.ox,
+      y: rect.top + (el.y + el.h + 14) * ed.camera.zoom + ed.camera.oy,
+    };
+  });
+  await page.mouse.click(addRowPt.x, addRowPt.y);
+  const dims = await page.evaluate(() => {
+    const el = window.__wc!.scene.selected()[0] as { tableRows?: unknown[][] };
+    return { rows: el.tableRows?.length, cols: el.tableRows?.[0]?.length };
+  });
+  expect(dims).toEqual({ rows: 3, cols: 3 });
+
+  await page.mouse.click(pts.cell.x, pts.cell.y);
   const bar = page.getByRole("toolbar", { name: "Selection" });
-  for (let i = 0; i < 6; i++) {
-    const add = bar.getByRole("button", { name: "Add column" });
-    if (await add.isEnabled()) await add.click();
-  }
-  await expect(bar.getByRole("button", { name: "Add column" })).toBeDisabled();
-  for (let i = 0; i < 6; i++) {
-    const rm = bar.getByRole("button", { name: "Remove column" });
-    if (await rm.isEnabled()) await rm.click();
-  }
-  await expect(bar.getByRole("button", { name: "Remove column" })).toBeDisabled();
+  await expect(bar.getByRole("radio", { name: "Center horizontally" })).toBeVisible();
 });
 
 test("icon picker stays on screen when the selection is near the bottom", async ({ page }) => {
@@ -353,33 +386,6 @@ test("icon picker stays on screen when the selection is near the bottom", async 
   expect(box).not.toBeNull();
   expect(box!.y).toBeGreaterThanOrEqual(0);
   expect(box!.y + box!.height).toBeLessThanOrEqual(800);
-});
-
-test("an open dropdown menu stays clickable above a component placed under it", async ({ page }) => {
-  await newBoard(page);
-  await page.keyboard.press("w");
-  await page.keyboard.press("e");
-  const panel = page.getByRole("region", { name: "components" });
-  await panel.getByRole("button", { name: "Dropdown", exact: true }).click();
-  await page.mouse.click(420, 260);
-  await page.keyboard.press("Escape");
-  await page.keyboard.press("e");
-  await panel.getByRole("button", { name: "Progress bar", exact: true }).click();
-  await page.mouse.click(420, 380);
-  const dd = await page.evaluate(() => {
-    const el = window.__wc!.scene.ordered().find((e) => (e as { kind?: string }).kind === "dropdown")!;
-    return { id: el.id, x: el.x, y: el.y, w: el.w, h: el.h };
-  });
-  await page.mouse.click(dd.x + 30, dd.y + 16);
-  const bar = page.getByRole("toolbar", { name: "Selection" });
-  await bar.getByRole("button", { name: /Open menu/i }).click();
-  const pr = await page.evaluate(() => {
-    const el = window.__wc!.scene.ordered().find((e) => (e as { kind?: string }).kind === "progress")!;
-    return { y: el.y, h: el.h };
-  });
-  await page.mouse.click(dd.x + 40, pr.y + pr.h / 2);
-  const sel = await page.evaluate(() => window.__wc!.scene.selected().map((e) => e.id));
-  expect(sel).toEqual([dd.id]);
 });
 
 test("multi-selected buttons share size, style, colour and state", async ({ page }) => {

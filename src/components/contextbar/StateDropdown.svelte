@@ -10,6 +10,7 @@
     open = false,
     caption = "State",
     ariaLabel = "State",
+    footerToggle = undefined,
     onToggle,
     onSelect,
   }: {
@@ -18,6 +19,7 @@
     open?: boolean;
     caption?: string;
     ariaLabel?: string;
+    footerToggle?: { label: string; checked: boolean; onToggle: () => void };
     onToggle: () => void;
     onSelect: (id: string) => void;
   } = $props();
@@ -71,6 +73,25 @@
           <span>{opt.label}</span>
         </button>
       {/each}
+      {#if footerToggle}
+        <div class="cb-state-sep" role="separator"></div>
+        <button
+          class="cb-state-row"
+          type="button"
+          role="menuitemcheckbox"
+          aria-checked={footerToggle.checked}
+          onclick={() => footerToggle.onToggle()}
+        >
+          <span class="cb-state-check" aria-hidden="true">
+            {#if footerToggle.checked}
+              <svg viewBox="0 0 16 16" width="13" height="13">
+                <path d="M3 8.5l3.2 3.2L13 4.8" />
+              </svg>
+            {/if}
+          </span>
+          <span>{footerToggle.label}</span>
+        </button>
+      {/if}
     </div>
   {/if}
 </div>
@@ -189,6 +210,11 @@
     display: grid;
     place-items: center;
     flex-shrink: 0;
+  }
+  .cb-state-sep {
+    height: 1px;
+    background: rgba(255, 255, 255, 0.12);
+    margin: 4px 2px;
   }
   .cb-state-check svg {
     fill: none;

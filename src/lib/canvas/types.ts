@@ -168,8 +168,40 @@ export type WireKind = (typeof WIRE_KINDS)[number];
 
 export type WireButtonVariant = "solid" | "outline" | "text";
 export type WireSize = "xs" | "s" | "m" | "l" | "xl" | "xxl";
-export type WireState = "normal" | "disabled" | "focused" | "error";
+export type WireState =
+  | "normal"
+  | "disabled"
+  | "focused"
+  | "error"
+  | "selected"
+  | "indeterminate"
+  | "disabled-selected"
+  | "on"
+  | "off"
+  | "disabled-on";
 export type WireAvatarShape = "circle" | "square";
+export type WireShape = "rect" | "pill" | "circle";
+export type WireFillStyle = "fill" | "outline" | "dash" | "transparent";
+export type WireTableStyle =
+  "plain-header" | "contrasting-header" | "alternating-rows" | "without-header" | "filled-without-header";
+export type WireTabState = "normal" | "selected" | "disabled";
+export type WireIconSide = "left" | "top" | "right";
+
+export interface WireTabItem {
+  label: string;
+  icon?: string;
+  iconSide?: WireIconSide;
+  state?: WireTabState;
+}
+
+export interface WireTableCell {
+  text: string;
+  bold?: boolean;
+  align?: TextAlign;
+  color?: string;
+  fillStyle?: "fill" | "outline";
+  icon?: string;
+}
 
 /** Wireframe component (button, input, checkbox…). Drawn in greyscale, low fidelity on purpose. */
 export interface WireElement extends ElementBase {
@@ -183,29 +215,60 @@ export interface WireElement extends ElementBase {
   value: number;
   /** Disabled state for interactive wireframe components. */
   disabled?: boolean;
-  /** Visual state (normal, focused, error, disabled) for inputs, textareas, dropdowns, buttons. */
+  /** Visual state for interactive wireframe components. */
   state?: WireState;
-  /** Button style variant: solid, outline, or text (ghost/link). The only button-style field. */
+  /** Button / Link style variant: solid (Fill), outline, or text (Link). */
   variant?: WireButtonVariant;
-  /** Component size preset (S / M / L) for buttons and avatars. */
+  /** Component size preset (XS..XXL). */
   size?: WireSize;
-  /** Optional Lucide icon name (e.g. button icon or text input leading icon). */
+  /** Optional Lucide icon name. */
   icon?: string;
-  /** Icon placement on a button ("left" | "right"). */
+  /** Icon placement ("left" | "right"). */
   iconSide?: "left" | "right";
+  /** Optional separate label shown above the component when `showLabel` is true. */
+  label?: string;
+  /** Whether the separate label above the component is shown ("Add label" toggle). */
+  showLabel?: boolean;
+  /** Text input / Textarea placeholder styling (true = muted placeholder text, false = dark value text). */
+  placeholder?: boolean;
   /** Active tab index (0-based) for tabs, tabs-mobile, and tabs-vertical. */
   activeTab?: number;
-  /** Per-tab Lucide icon names for tabs-mobile. */
+  /** Per-tab structured items (supersedes comma-separated `text` / `tabIcons`). */
+  tabItems?: WireTabItem[];
+  /** Legacy per-tab Lucide icon names for tabs-mobile. */
   tabIcons?: string[];
-  /** Whether tabs-mobile displays icons above labels (default true). */
+  /** Legacy whether tabs-mobile displays icons above labels. */
   showIcons?: boolean;
   /** Dropdown expanded menu preview. */
   open?: boolean;
-  /** Comma-separated menu items for an expanded dropdown. */
+  /** Structured dropdown option rows (first row = displayed value; following rows = menu items). */
+  dropdownOptions?: string[];
+  /** Legacy comma-separated menu items for an expanded dropdown. */
   options?: string;
-  /** Avatar shape ("circle" | "square"). */
+  /** Legacy avatar shape ("circle" | "square"). */
   avatarShape?: WireAvatarShape;
-  /** Whether progress bar displays its percentage value. */
+  /** Shape for Avatar and Image ("rect" | "pill" | "circle"). */
+  wireShape?: WireShape;
+  /** Fill style for Avatar, Image, and Annotation. */
+  fillStyle?: WireFillStyle;
+  /** Table visual preset. */
+  tableStyle?: WireTableStyle;
+  /** Structured 2D table cells (rows × cols). */
+  tableRows?: WireTableCell[][];
+  /** Line endpoints relative to (x, y) for free-angle line dragging. */
+  p1?: Point;
+  p2?: Point;
+  /** Annotation: show bold number badge beside text. */
+  showNumber?: boolean;
+  /** Annotation number value (1-based). */
+  annotationNumber?: number;
+  /** Annotation: show author footer (default true; "Hide author" sets false). */
+  showAuthor?: boolean;
+  /** Annotation author display name. */
+  authorName?: string;
+  /** Annotation right-hand arrow tip offset relative to (x, y). */
+  arrowTarget?: Point;
+  /** Legacy: whether progress bar displays its percentage value. */
   showValue?: boolean;
 }
 

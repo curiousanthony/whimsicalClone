@@ -337,9 +337,11 @@ test("wireframe components get colour and prop controls, frames preview and land
   });
   await page.mouse.click(cbScreen.x + 30, cbScreen.y);
   await page.keyboard.press("Escape");
-  await expect(bar.getByRole("button", { name: "Colour" })).toBeVisible();
-  await expect(bar.getByRole("button", { name: "Checked" })).toBeVisible();
-  await bar.getByRole("button", { name: "Checked" }).click();
+  await expect(bar.getByRole("button", { name: "Color" })).toBeVisible();
+  await bar.getByRole("button", { name: "Edit text" }).click();
+  await bar.getByRole("button", { name: "State" }).click();
+  await page.getByRole("menuitemradio", { name: "Selected" }).click();
+  await bar.getByRole("button", { name: "Finish editing" }).click();
   expect(
     await page.evaluate(
       () =>
@@ -352,7 +354,7 @@ test("wireframe components get colour and prop controls, frames preview and land
         ).checked,
     ),
   ).toBe(true);
-  await bar.getByRole("button", { name: "Colour" }).click();
+  await bar.getByRole("button", { name: "Color" }).click();
   await page.getByRole("button", { name: "Add custom color" }).click();
   await page.getByLabel("Custom colour hex").fill("#e5484d");
   await page.getByRole("button", { name: "Save" }).click();

@@ -31,10 +31,16 @@
     IconVariant,
     Routing,
     TextStyle,
+    TextAlign,
     WireButtonVariant,
     WireElement,
+    WireFillStyle,
+    WireIconSide,
+    WireShape,
     WireSize,
     WireState,
+    WireTabState,
+    WireTableStyle,
     ShapeKind,
   } from "../lib/canvas/types";
   import { SHAPE_KINDS } from "../lib/canvas/types";
@@ -43,20 +49,22 @@
     DEVICE_LABELS,
     activeTabOf,
     addTabPatch,
-    avatarShapeOf,
-    avatarSizePatch,
     buttonIconPatch,
     buttonSizePatch,
     buttonVariant,
     isWireDisabled,
     removeTabPatch,
-    tabNamesOf,
-    cells,
+    tabItemsOf,
     tableColsPatch,
+    tableRowsOf,
     tableRowsPatch,
+    wireFillStyleOf,
     wireHasLabel,
+    wireShapeOf,
     wireSizeOf,
+    wireSizePatch,
     wireStateOf,
+    wireTableStyleOf,
   } from "../lib/canvas/wireframe";
 
   let { editor, version }: { editor: Editor; version: number } = $props();
@@ -67,6 +75,7 @@
   let arrowMenu = $state<"start" | "end" | null>(null);
   let wireIconOpen = $state(false);
   let wireStateOpen = $state(false);
+  let wireShapeOpen = $state(false);
   let sizeMenuOpen = $state(false);
   let textMode = $state(false);
   let textSizeOpen = $state(false);
@@ -80,6 +89,46 @@
     { id: "error", label: "Error" },
     { id: "disabled", label: "Disabled" },
   ] as const;
+  const CHECKBOX_STATE_OPTIONS = [
+    { id: "normal", label: "Normal" },
+    { id: "selected", label: "Selected" },
+    { id: "indeterminate", label: "Indeterminate" },
+    { id: "focused", label: "Focused" },
+    { id: "error", label: "Error" },
+    { id: "disabled", label: "Disabled" },
+    { id: "disabled-selected", label: "Disabled (S)" },
+  ] as const;
+  const RADIO_STATE_OPTIONS = [
+    { id: "normal", label: "Normal" },
+    { id: "selected", label: "Selected" },
+    { id: "focused", label: "Focused" },
+    { id: "error", label: "Error" },
+    { id: "disabled", label: "Disabled" },
+    { id: "disabled-selected", label: "Disabled (S)" },
+  ] as const;
+  const SWITCH_STATE_OPTIONS = [
+    { id: "on", label: "On" },
+    { id: "off", label: "Off" },
+    { id: "disabled", label: "Disabled" },
+    { id: "disabled-on", label: "Disabled (On)" },
+  ] as const;
+  const TAB_STATE_OPTIONS = [
+    { id: "normal", label: "Normal" },
+    { id: "selected", label: "Selected" },
+    { id: "disabled", label: "Disabled" },
+  ] as const;
+  const TABLE_STYLES: readonly { id: WireTableStyle; label: string }[] = [
+    { id: "plain-header", label: "Table with plain header" },
+    { id: "contrasting-header", label: "Table with contrasting header" },
+    { id: "alternating-rows", label: "Table with alternating rows" },
+    { id: "without-header", label: "Table without header" },
+    { id: "filled-without-header", label: "Filled table without header" },
+  ];
+  const WIRE_SHAPES: readonly { id: WireShape; label: string }[] = [
+    { id: "rect", label: "Rectangle" },
+    { id: "pill", label: "Rounded" },
+    { id: "circle", label: "Circle" },
+  ];
   const BUTTON_SIZE_OPTIONS = [
     { id: "xs", label: "XS" },
     { id: "s", label: "S" },
@@ -89,11 +138,6 @@
     { id: "xxl", label: "XXL" },
   ] as const;
   const TEXT_SIZE_OPTIONS = TEXT_SIZES_ALL.map((t) => ({ id: t.id, label: t.label }));
-  const WIRE_SIZES_LIST: [WireSize, string, string][] = [
-    ["s", "S", "Small"],
-    ["m", "M", "Medium"],
-    ["l", "L", "Large"],
-  ];
   function textSizeIdOf(px: number): string {
     let best: (typeof TEXT_SIZES_ALL)[number] = TEXT_SIZES_ALL[2];
     let dist = Infinity;
@@ -122,26 +166,67 @@
     moreOpen = false;
     wireIconOpen = false;
     wireStateOpen = false;
+    wireShapeOpen = false;
     sizeMenuOpen = false;
     textSizeOpen = false;
   }
   function setWireState(st: WireState) {
-    editor.updateSelected("Component state", () => ({
-      state: st,
-      disabled: st === "disabled",
-    }));
+    editor.updateSelected("Component state", () => {
+      const disabled = st === "disabled" || st === "disabled-selected" || st === "disabled-on";
+      const checked = st === "selected" || st === "disabled-selected" || st === "on" || st === "disabled-on";
+      return { state: st, disabled, checked };
+    });
     wireStateOpen = false;
   }
-  function toggleWireDisabled(w: WireElement) {
-    const next = !isWireDisabled(w);
-    editor.updateSelected("Disabled", () => ({
-      disabled: next,
-      state: next ? "disabled" : "normal",
+  function toggleAddLabel(w: WireElement) {
+    const next = !w.showLabel;
+    editor.updateSelected(next ? "Add label" : "Remove label", () => ({
+      showLabel: next,
+      label: next ? w.label || "Label" : w.label,
     }));
   }
-  function stepWireValue(w: WireElement, delta: number) {
-    const next = Math.round(Math.max(0, Math.min(1, w.value + delta)) * 10) / 10;
-    editor.updateSelected("Value", () => ({ value: next }));
+  function setWireSize(size: WireSize) {
+    editor.updateSelected("Size", (e) => (e.type === "wire" ? wireSizePatch(e, size) : {}));
+    sizeMenuOpen = false;
+  }
+  function updateActiveTab(
+    w: WireElement,
+    patch: Partial<{ icon?: string; iconSide?: WireIconSide; state?: WireTabState }>,
+  ) {
+    const idx =
+      editor.editPart && typeof editor.editPart === "object" && "tab" in editor.editPart
+        ? editor.editPart.tab
+        : activeTabOf(w);
+    const items = tabItemsOf(w).map((item, i) => {
+      if (patch.state === "selected") {
+        if (i === idx) return { ...item, ...patch, state: "selected" as const };
+        return item.state === "selected" ? { ...item, state: "normal" as const } : item;
+      }
+      return i === idx ? { ...item, ...patch } : item;
+    });
+    const nextActive = Math.max(
+      0,
+      items.findIndex((t) => t.state === "selected"),
+    );
+    editor.updateSelected("Tab style", () => ({ tabItems: items, activeTab: nextActive }));
+  }
+  function updateTableCell(
+    w: WireElement,
+    row: number,
+    col: number,
+    patch: Partial<{
+      bold?: boolean;
+      align?: TextAlign;
+      color?: string;
+      fillStyle?: "fill" | "outline";
+      icon?: string;
+    }>,
+  ) {
+    const rows = tableRowsOf(w).map((r) => r.map((c) => ({ ...c })));
+    if (rows[row]?.[col]) {
+      rows[row]![col] = { ...rows[row]![col]!, ...patch };
+      editor.updateSelected("Table cell", () => ({ tableRows: rows }));
+    }
   }
   let sub = $state<"copyas" | "arrange" | "align" | null>(null);
   const ARROWS: [Arrowhead, string][] = [
@@ -262,7 +347,8 @@
     const frame = only === "frame" ? (first as FrameElement) : null;
     const icon = only === "icon" ? (first as IconElement) : null;
     const mindIcon = only === "mindnode" && sel.some((e) => e.type === "mindnode" && !!e.icon);
-    if (editor.editingId) return null;
+    const editingWire = editor.editingId && wire && editor.editingId === wire.id;
+    if (editor.editingId && !editingWire) return null;
     return {
       colour,
       kind,
@@ -285,6 +371,9 @@
       mindIcon,
       size: fontEl?.font.size ?? null,
       fill: first.style.fill,
+      editingWire: !!editingWire,
+      editPart: editor.editPart,
+      tableTarget: editor.tableTarget,
     };
   });
 
@@ -317,12 +406,6 @@
     ["filled", "Filled"],
     ["outline", "Outline"],
   ];
-  const TOGGLES: Partial<Record<WireElement["kind"], string>> = {
-    button: "Filled",
-    checkbox: "Checked",
-    radio: "Selected",
-    switch: "On",
-  };
   function styleFor(c: (typeof PALETTE)[number], kind: ShapeStyleKind) {
     const s = applyStyleKind(c, kind);
     if (kind === "fill" && c.name === "White") s.fill = "#ffffff";
@@ -341,6 +424,7 @@
         arrowMenu ||
         wireIconOpen ||
         wireStateOpen ||
+        wireShapeOpen ||
         sizeMenuOpen ||
         textSizeOpen ||
         textMode)
@@ -364,6 +448,7 @@
         arrowMenu = null;
         wireIconOpen = false;
         wireStateOpen = false;
+        wireShapeOpen = false;
         sizeMenuOpen = false;
         sub = null;
       } else if (textMode) {
@@ -382,7 +467,13 @@
       !e.altKey &&
       e.key.toLowerCase() === "x" &&
       info?.wire &&
-      (info.wire.kind === "button" || info.wire.kind === "input")
+      (info.wire.kind === "button" ||
+        info.wire.kind === "link" ||
+        info.wire.kind === "input" ||
+        info.wire.kind === "textarea" ||
+        info.wire.kind === "avatar" ||
+        info.wire.kind === "image" ||
+        info.wire.kind === "annotation")
     ) {
       e.preventDefault();
       e.stopPropagation();
@@ -393,12 +484,16 @@
   }}
 />
 {#if info}
+  <!-- svelte-ignore a11y_interactive_supports_focus -->
   <div
     class="contextbar"
     style:top="{info.top}px"
     style:left="{info.left}px"
     role="toolbar"
     aria-label="Selection"
+    onmousedown={(e) => {
+      if ((e.target as HTMLElement).tagName !== "INPUT") e.preventDefault();
+    }}
   >
     {#if info.shapes}
       <button
@@ -590,7 +685,7 @@
         {/each}
       </div>
       <span class="csep"></span>
-    {:else if info.wire && info.wire.kind === "button"}
+    {:else if info.wire && (info.wire.kind === "button" || info.wire.kind === "link")}
       {@const wire = info.wire}
       {@const bv = buttonVariant(wire)}
       {@const bs = wireSizeOf(wire)}
@@ -676,10 +771,7 @@
             closeWirePopovers();
             sizeMenuOpen = next;
           }}
-          onSelect={(id) => {
-            editor.updateSelected("Button size", () => buttonSizePatch(wire, id as WireSize));
-            sizeMenuOpen = false;
-          }}
+          onSelect={(id) => setWireSize(id as WireSize)}
         />
         <span class="csep"></span>
         <div class="seg group" role="radiogroup" aria-label="Button style">
@@ -797,7 +889,8 @@
               side={wire.iconSide ?? "left"}
               showSideToggle={true}
               onSelect={(name) => editor.updateSelected("Button icon", () => buttonIconPatch(wire, name))}
-              onSideChange={(side) => editor.updateSelected("Icon side", () => ({ iconSide: side }))}
+              onSideChange={(side) =>
+                editor.updateSelected("Icon side", () => ({ iconSide: side === "right" ? "right" : "left" }))}
               onRemove={() => editor.updateSelected("Button icon", () => buttonIconPatch(wire, undefined))}
               onClose={() => (wireIconOpen = false)}
             />
@@ -826,116 +919,110 @@
       {/if}
     {:else if info.wire}
       {@const wire = info.wire}
-      {#if wireHasLabel(wire.kind)}
-        <button
-          class="cbtn txt big"
-          aria-label="Edit text"
-          title="Edit text"
-          onclick={() => editor.startEditing(wire.id)}
-        >
-          T
-        </button>
-      {/if}
-      <div class="pal-wrap">
-        <button
-          class="cbtn has-corner"
-          class:open={paletteOpen}
-          aria-label="Colour"
-          title="Colour"
-          onclick={() => {
-            const next = !paletteOpen;
-            closeWirePopovers();
-            paletteOpen = next;
-          }}
-        >
-          <span
-            class="swatch solid"
-            style:background={wireColour(wire)}
-            class:light-swatch={wireColour(wire).toLowerCase() === "#ffffff"}
-          ></span>
-          <span class="btn-corner" aria-hidden="true"></span>
-        </button>
-        {#if paletteOpen}
-          <ColorMenu
-            value={wireColour(wire)}
-            onSelect={(hex) => setWireColour(hex)}
-            onClose={() => (paletteOpen = false)}
-          />
-        {/if}
-      </div>
+      {@const ws = wireSizeOf(wire)}
+      {@const isEditingTab =
+        (wire.kind === "tabs" || wire.kind === "tabs-mobile" || wire.kind === "tabs-vertical") &&
+        info.editingWire &&
+        info.editPart &&
+        typeof info.editPart === "object" &&
+        "tab" in info.editPart}
+      {@const tableCell =
+        wire.kind === "table" && info.tableTarget?.id === wire.id && info.tableTarget.kind === "cell"
+          ? info.tableTarget
+          : null}
+      {@const tableRowOrCol =
+        wire.kind === "table" &&
+        info.tableTarget?.id === wire.id &&
+        (info.tableTarget.kind === "row" || info.tableTarget.kind === "col")
+          ? info.tableTarget
+          : null}
 
-      {#if wire.kind === "tabs" || wire.kind === "tabs-mobile" || wire.kind === "tabs-vertical"}
-        {@const names = tabNamesOf(wire)}
-        {@const activeIdx = activeTabOf(wire)}
-        <div class="seg group" role="radiogroup" aria-label="Active tab">
-          {#each names as name, idx (idx)}
-            <button
-              class="cbtn sm txt"
-              class:active={activeIdx === idx}
-              role="radio"
-              aria-checked={activeIdx === idx}
-              aria-label="Active tab {idx + 1}"
-              title={name}
-              onclick={() => editor.updateSelected("Active tab", () => ({ activeTab: idx }))}
-            >
-              {idx + 1}
-            </button>
-          {/each}
-        </div>
-        <div class="seg group" aria-label="Tab count">
-          <button
-            class="cbtn sm txt"
-            disabled={names.length <= 2}
-            aria-label="Remove tab"
-            title="Remove tab"
-            onclick={() => editor.updateSelected("Remove tab", () => removeTabPatch(wire))}
-          >
-            −
-          </button>
-          <button
-            class="cbtn sm txt"
-            disabled={names.length >= 6}
-            aria-label="Add tab"
-            title="Add tab"
-            onclick={() => editor.updateSelected("Add tab", () => addTabPatch(wire))}
-          >
-            +
-          </button>
-        </div>
-        {#if wire.kind === "tabs-mobile"}
-          <button
-            class="cbtn sm txt wide"
-            class:active={wire.showIcons !== false}
-            aria-pressed={wire.showIcons !== false}
-            aria-label="Show icons"
-            title="Toggle tab icons"
-            onclick={() =>
-              editor.updateSelected("Tab icons", () => ({ showIcons: wire.showIcons === false }))}
-          >
-            Icons
-          </button>
-        {/if}
-      {:else if wire.kind === "input" || wire.kind === "textarea"}
+      {#if wire.kind === "input" || wire.kind === "textarea"}
         {@const st = wireStateOf(wire)}
-        <StateDropdown
-          value={st}
-          options={WIRE_STATE_OPTIONS}
-          open={wireStateOpen}
-          ariaLabel="Component state"
-          onToggle={() => {
-            const next = !wireStateOpen;
-            closeWirePopovers();
-            wireStateOpen = next;
-          }}
-          onSelect={(id) => setWireState(id as WireState)}
-        />
-        {#if wire.kind === "input"}
+        {#if info.editingWire || textMode}
+          <button
+            class="cbtn"
+            aria-label="Finish editing"
+            title="Finish editing"
+            onclick={() => {
+              textMode = false;
+              editor.stopEditing();
+              closeWirePopovers();
+            }}
+          >
+            <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
+              <path d="M10.5 3.5L6 8l4.5 4.5" />
+            </svg>
+          </button>
+          <SizeStepper
+            value={textSizeIdOf(wire.font.size)}
+            options={TEXT_SIZE_OPTIONS}
+            open={textSizeOpen}
+            ariaLabel="Text size"
+            onToggle={() => {
+              const next = !textSizeOpen;
+              closeWirePopovers();
+              textSizeOpen = next;
+            }}
+            onSelect={(id) => {
+              const found = TEXT_SIZES_ALL.find((t) => t.id === id);
+              if (found) editor.setFont({ size: found.size });
+              textSizeOpen = false;
+            }}
+          />
+          {#if wire.kind === "textarea"}
+            <button
+              class="cbtn txt"
+              class:active={wire.font.bold}
+              aria-pressed={wire.font.bold}
+              aria-label="Bold"
+              title="Bold"
+              onclick={() => editor.setFont({ bold: !wire.font.bold })}
+            >
+              B
+            </button>
+          {/if}
+        {:else}
+          <button
+            class="cbtn txt big"
+            aria-label="Add text"
+            title="Add text (Enter)"
+            onclick={() => editor.startEditing(wire.id, "text")}
+          >
+            T
+          </button>
+          <SizeStepper
+            value={ws}
+            options={BUTTON_SIZE_OPTIONS}
+            open={sizeMenuOpen}
+            ariaLabel="Component size"
+            onToggle={() => {
+              const next = !sizeMenuOpen;
+              closeWirePopovers();
+              sizeMenuOpen = next;
+            }}
+            onSelect={(id) => setWireSize(id as WireSize)}
+          />
+          <span class="csep"></span>
+          <button
+            class="cbtn"
+            class:active={!!wire.showLabel}
+            aria-pressed={!!wire.showLabel}
+            aria-label="Add label"
+            title={wire.showLabel ? "Remove label" : "Add label"}
+            onclick={() => toggleAddLabel(wire)}
+          >
+            <svg viewBox="0 0 20 20" width="17" height="17" aria-hidden="true">
+              <path d="M4 5.5h6" stroke-width="2" />
+              <rect x="3.5" y="9" width="13" height="6.5" rx="2" />
+            </svg>
+          </button>
           <div class="pal-wrap">
             <button
               class="cbtn has-corner"
               class:open={wireIconOpen}
               aria-label={wire.icon ? "Change icon" : "Add icon"}
-              title={wire.icon ? "Change icon  ⇧X" : "Add icon  ⇧X"}
+              title={wire.icon ? "Change icon (⇧X)" : "Add icon (⇧X)"}
               aria-expanded={wireIconOpen}
               onclick={() => {
                 const next = !wireIconOpen;
@@ -966,220 +1053,1381 @@
               <IconPicker
                 value={wire.icon}
                 showSideToggle={false}
-                onSelect={(name) => editor.updateSelected("Input icon", () => ({ icon: name }))}
-                onRemove={() => editor.updateSelected("Input icon", () => ({ icon: undefined }))}
+                onSelect={(name) => editor.updateSelected("Icon", () => ({ icon: name }))}
+                onRemove={() => editor.updateSelected("Icon", () => ({ icon: undefined }))}
                 onClose={() => (wireIconOpen = false)}
               />
             {/if}
           </div>
+          <span class="csep"></span>
+          <StateDropdown
+            value={st}
+            options={WIRE_STATE_OPTIONS}
+            open={wireStateOpen}
+            ariaLabel="State"
+            footerToggle={{
+              label: "Placeholder",
+              checked: wire.placeholder !== false,
+              onToggle: () =>
+                editor.updateSelected("Placeholder", () => ({ placeholder: wire.placeholder === false })),
+            }}
+            onToggle={() => {
+              const next = !wireStateOpen;
+              closeWirePopovers();
+              wireStateOpen = next;
+            }}
+            onSelect={(id) => setWireState(id as WireState)}
+          />
         {/if}
       {:else if wire.kind === "dropdown"}
-        <button
-          class="cbtn sm txt wide"
-          class:active={!!wire.open && !isWireDisabled(wire)}
-          aria-pressed={!!wire.open && !isWireDisabled(wire)}
-          disabled={isWireDisabled(wire)}
-          aria-label="Open menu"
-          title="Preview open menu"
-          onclick={() => editor.updateSelected("Dropdown open", () => ({ open: !wire.open }))}
-        >
-          Open
-        </button>
-        <button
-          class="cbtn sm txt wide"
-          class:active={isWireDisabled(wire)}
-          aria-pressed={isWireDisabled(wire)}
-          aria-label="Disabled"
-          title="Disabled state"
-          onclick={() => toggleWireDisabled(wire)}
-        >
-          Disabled
-        </button>
-      {:else if TOGGLES[wire.kind]}
-        <button
-          class="cbtn sm txt wide"
-          class:active={wire.checked}
-          aria-pressed={wire.checked}
-          onclick={() => editor.updateSelected("Component state", () => ({ checked: !wire.checked }))}
-        >
-          {TOGGLES[wire.kind]}
-        </button>
-        <button
-          class="cbtn sm txt wide"
-          class:active={isWireDisabled(wire)}
-          aria-pressed={isWireDisabled(wire)}
-          aria-label="Disabled"
-          title="Disabled state"
-          onclick={() => toggleWireDisabled(wire)}
-        >
-          Disabled
-        </button>
-      {:else if wire.kind === "slider" || wire.kind === "progress"}
-        <div class="seg group" aria-label="Value">
+        {@const st = wireStateOf(wire)}
+        {#if info.editingWire}
           <button
-            class="cbtn sm txt"
-            disabled={wire.value <= 0}
-            aria-label="Decrease value"
-            title="−10%"
-            onclick={() => stepWireValue(wire, -0.1)}
+            class="cbtn"
+            aria-label="Finish editing"
+            title="Finish editing"
+            onclick={() => {
+              editor.stopEditing();
+              closeWirePopovers();
+            }}
           >
-            −
+            <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
+              <path d="M10.5 3.5L6 8l4.5 4.5" />
+            </svg>
           </button>
-          <span class="val-readout">{Math.round(wire.value * 100)}%</span>
+          <SizeStepper
+            value={textSizeIdOf(wire.font.size)}
+            options={TEXT_SIZE_OPTIONS}
+            open={textSizeOpen}
+            ariaLabel="Text size"
+            onToggle={() => {
+              const next = !textSizeOpen;
+              closeWirePopovers();
+              textSizeOpen = next;
+            }}
+            onSelect={(id) => {
+              const found = TEXT_SIZES_ALL.find((t) => t.id === id);
+              if (found) editor.setFont({ size: found.size });
+              textSizeOpen = false;
+            }}
+          />
           <button
-            class="cbtn sm txt"
-            disabled={wire.value >= 1}
-            aria-label="Increase value"
-            title="+10%"
-            onclick={() => stepWireValue(wire, 0.1)}
+            class="cbtn txt"
+            class:active={wire.font.bold}
+            aria-pressed={wire.font.bold}
+            aria-label="Bold"
+            title="Bold"
+            onclick={() => editor.setFont({ bold: !wire.font.bold })}
           >
-            +
-          </button>
-        </div>
-        {#if wire.kind === "slider"}
-          <button
-            class="cbtn sm txt wide"
-            class:active={isWireDisabled(wire)}
-            aria-pressed={isWireDisabled(wire)}
-            aria-label="Disabled"
-            title="Disabled state"
-            onclick={() => toggleWireDisabled(wire)}
-          >
-            Disabled
+            B
           </button>
         {:else}
           <button
-            class="cbtn sm txt wide"
-            class:active={!!wire.showValue}
-            aria-pressed={!!wire.showValue}
-            aria-label="Show percentage"
-            title="Show percentage label"
-            onclick={() => editor.updateSelected("Progress label", () => ({ showValue: !wire.showValue }))}
+            class="cbtn txt big"
+            aria-label="Edit options"
+            title="Edit options (Enter)"
+            onclick={() => editor.startEditing(wire.id, { dropdown: true })}
           >
-            %
+            T
+          </button>
+          <SizeStepper
+            value={ws}
+            options={BUTTON_SIZE_OPTIONS}
+            open={sizeMenuOpen}
+            ariaLabel="Component size"
+            onToggle={() => {
+              const next = !sizeMenuOpen;
+              closeWirePopovers();
+              sizeMenuOpen = next;
+            }}
+            onSelect={(id) => setWireSize(id as WireSize)}
+          />
+          <span class="csep"></span>
+          <button
+            class="cbtn"
+            class:active={!!wire.showLabel}
+            aria-pressed={!!wire.showLabel}
+            aria-label="Add label"
+            title={wire.showLabel ? "Remove label" : "Add label"}
+            onclick={() => toggleAddLabel(wire)}
+          >
+            <svg viewBox="0 0 20 20" width="17" height="17" aria-hidden="true">
+              <path d="M4 5.5h6" stroke-width="2" />
+              <rect x="3.5" y="9" width="13" height="6.5" rx="2" />
+            </svg>
+          </button>
+          <span class="csep"></span>
+          <StateDropdown
+            value={st}
+            options={WIRE_STATE_OPTIONS}
+            open={wireStateOpen}
+            ariaLabel="State"
+            onToggle={() => {
+              const next = !wireStateOpen;
+              closeWirePopovers();
+              wireStateOpen = next;
+            }}
+            onSelect={(id) => setWireState(id as WireState)}
+          />
+        {/if}
+      {:else if wire.kind === "checkbox" || wire.kind === "radio"}
+        {@const st = wireStateOf(wire)}
+        {#if info.editingWire || textMode}
+          <button
+            class="cbtn"
+            aria-label="Finish editing"
+            title="Finish editing"
+            onclick={() => {
+              textMode = false;
+              editor.stopEditing();
+              closeWirePopovers();
+            }}
+          >
+            <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
+              <path d="M10.5 3.5L6 8l4.5 4.5" />
+            </svg>
+          </button>
+          <SizeStepper
+            value={textSizeIdOf(wire.font.size)}
+            options={TEXT_SIZE_OPTIONS}
+            open={textSizeOpen}
+            ariaLabel="Text size"
+            onToggle={() => {
+              const next = !textSizeOpen;
+              closeWirePopovers();
+              textSizeOpen = next;
+            }}
+            onSelect={(id) => {
+              const found = TEXT_SIZES_ALL.find((t) => t.id === id);
+              if (found) editor.setFont({ size: found.size });
+              textSizeOpen = false;
+            }}
+          />
+          <button
+            class="cbtn txt"
+            class:active={wire.font.bold}
+            aria-pressed={wire.font.bold}
+            aria-label="Bold"
+            title="Bold"
+            onclick={() => editor.setFont({ bold: !wire.font.bold })}
+          >
+            B
+          </button>
+          <span class="csep"></span>
+          <StateDropdown
+            value={st}
+            options={wire.kind === "checkbox" ? CHECKBOX_STATE_OPTIONS : RADIO_STATE_OPTIONS}
+            open={wireStateOpen}
+            ariaLabel="State"
+            onToggle={() => {
+              const next = !wireStateOpen;
+              closeWirePopovers();
+              wireStateOpen = next;
+            }}
+            onSelect={(id) => setWireState(id as WireState)}
+          />
+        {:else}
+          <button
+            class="cbtn txt big"
+            aria-label="Edit text"
+            title="Edit text (Enter)"
+            onclick={() => {
+              closeWirePopovers();
+              textMode = true;
+              editor.startEditing(wire.id, "text");
+            }}
+          >
+            T
+          </button>
+          <SizeStepper
+            value={ws}
+            options={BUTTON_SIZE_OPTIONS}
+            open={sizeMenuOpen}
+            ariaLabel="Component size"
+            onToggle={() => {
+              const next = !sizeMenuOpen;
+              closeWirePopovers();
+              sizeMenuOpen = next;
+            }}
+            onSelect={(id) => setWireSize(id as WireSize)}
+          />
+          <span class="csep"></span>
+          <div class="pal-wrap">
+            <button
+              class="cbtn has-corner"
+              class:open={paletteOpen}
+              aria-label="Color"
+              title="Color"
+              onclick={() => {
+                const next = !paletteOpen;
+                closeWirePopovers();
+                paletteOpen = next;
+              }}
+            >
+              <span
+                class="swatch solid"
+                style:background={wireColour(wire)}
+                class:light-swatch={wireColour(wire).toLowerCase() === "#ffffff"}
+              ></span>
+              <span class="btn-corner" aria-hidden="true"></span>
+            </button>
+            {#if paletteOpen}
+              <ColorMenu
+                value={wireColour(wire)}
+                onSelect={(hex) => setWireColour(hex)}
+                onClose={() => (paletteOpen = false)}
+              />
+            {/if}
+          </div>
+          <button
+            class="cbtn"
+            class:active={!!wire.showLabel}
+            aria-pressed={!!wire.showLabel}
+            aria-label="Add label"
+            title={wire.showLabel ? "Remove label" : "Add label"}
+            onclick={() => toggleAddLabel(wire)}
+          >
+            <svg viewBox="0 0 20 20" width="17" height="17" aria-hidden="true">
+              <path d="M4 5.5h6" stroke-width="2" />
+              <rect x="3.5" y="9" width="13" height="6.5" rx="2" />
+            </svg>
           </button>
         {/if}
-      {:else if wire.kind === "avatar"}
-        {@const shape = avatarShapeOf(wire)}
-        {@const sz = wireSizeOf(wire)}
-        <div class="seg group" role="radiogroup" aria-label="Avatar shape">
+      {:else if wire.kind === "switch"}
+        {@const st = wireStateOf(wire)}
+        <SizeStepper
+          value={ws}
+          options={BUTTON_SIZE_OPTIONS}
+          open={sizeMenuOpen}
+          ariaLabel="Component size"
+          onToggle={() => {
+            const next = !sizeMenuOpen;
+            closeWirePopovers();
+            sizeMenuOpen = next;
+          }}
+          onSelect={(id) => setWireSize(id as WireSize)}
+        />
+        <span class="csep"></span>
+        <div class="pal-wrap">
           <button
-            class="cbtn sm txt wide"
-            class:active={shape === "circle"}
-            role="radio"
-            aria-checked={shape === "circle"}
-            aria-label="Circle"
-            onclick={() => editor.updateSelected("Avatar shape", () => ({ avatarShape: "circle" }))}
+            class="cbtn has-corner"
+            class:open={paletteOpen}
+            aria-label="Color"
+            title="Color"
+            onclick={() => {
+              const next = !paletteOpen;
+              closeWirePopovers();
+              paletteOpen = next;
+            }}
           >
-            Circle
+            <span
+              class="swatch solid"
+              style:background={wireColour(wire)}
+              class:light-swatch={wireColour(wire).toLowerCase() === "#ffffff"}
+            ></span>
+            <span class="btn-corner" aria-hidden="true"></span>
           </button>
-          <button
-            class="cbtn sm txt wide"
-            class:active={shape === "square"}
-            role="radio"
-            aria-checked={shape === "square"}
-            aria-label="Square"
-            onclick={() => editor.updateSelected("Avatar shape", () => ({ avatarShape: "square" }))}
-          >
-            Square
-          </button>
+          {#if paletteOpen}
+            <ColorMenu
+              value={wireColour(wire)}
+              onSelect={(hex) => setWireColour(hex)}
+              onClose={() => (paletteOpen = false)}
+            />
+          {/if}
         </div>
-        <div class="seg group" role="radiogroup" aria-label="Avatar size">
-          {#each WIRE_SIZES_LIST as [k, short, full] (k)}
+        <span class="csep"></span>
+        <StateDropdown
+          value={st}
+          options={SWITCH_STATE_OPTIONS}
+          open={wireStateOpen}
+          ariaLabel="State"
+          onToggle={() => {
+            const next = !wireStateOpen;
+            closeWirePopovers();
+            wireStateOpen = next;
+          }}
+          onSelect={(id) => setWireState(id as WireState)}
+        />
+      {:else if wire.kind === "slider" || wire.kind === "progress"}
+        {#if wire.showLabel}
+          <button
+            class="cbtn txt big"
+            aria-label="Edit label"
+            title="Edit label (Enter)"
+            onclick={() => editor.startEditing(wire.id, "label")}
+          >
+            T
+          </button>
+        {/if}
+        <SizeStepper
+          value={ws}
+          options={BUTTON_SIZE_OPTIONS}
+          open={sizeMenuOpen}
+          ariaLabel="Component size"
+          onToggle={() => {
+            const next = !sizeMenuOpen;
+            closeWirePopovers();
+            sizeMenuOpen = next;
+          }}
+          onSelect={(id) => setWireSize(id as WireSize)}
+        />
+        <span class="csep"></span>
+        <div class="pal-wrap">
+          <button
+            class="cbtn has-corner"
+            class:open={paletteOpen}
+            aria-label="Color"
+            title="Color"
+            onclick={() => {
+              const next = !paletteOpen;
+              closeWirePopovers();
+              paletteOpen = next;
+            }}
+          >
+            <span
+              class="swatch solid"
+              style:background={wireColour(wire)}
+              class:light-swatch={wireColour(wire).toLowerCase() === "#ffffff"}
+            ></span>
+            <span class="btn-corner" aria-hidden="true"></span>
+          </button>
+          {#if paletteOpen}
+            <ColorMenu
+              value={wireColour(wire)}
+              onSelect={(hex) => setWireColour(hex)}
+              onClose={() => (paletteOpen = false)}
+            />
+          {/if}
+        </div>
+        <button
+          class="cbtn"
+          class:active={!!wire.showLabel}
+          aria-pressed={!!wire.showLabel}
+          aria-label="Add label"
+          title={wire.showLabel ? "Remove label" : "Add label"}
+          onclick={() => toggleAddLabel(wire)}
+        >
+          <svg viewBox="0 0 20 20" width="17" height="17" aria-hidden="true">
+            <path d="M4 5.5h6" stroke-width="2" />
+            <rect x="3.5" y="9" width="13" height="6.5" rx="2" />
+          </svg>
+        </button>
+      {:else if wire.kind === "tabs" || wire.kind === "tabs-mobile" || wire.kind === "tabs-vertical"}
+        {#if isEditingTab}
+          {@const tabIdx = (info.editPart as { tab: number }).tab}
+          {@const items = tabItemsOf(wire)}
+          {@const curTab = items[tabIdx] ?? items[0]!}
+          <button
+            class="cbtn"
+            aria-label="Finish editing"
+            title="Finish editing"
+            onclick={() => {
+              editor.stopEditing();
+              closeWirePopovers();
+            }}
+          >
+            <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
+              <path d="M10.5 3.5L6 8l4.5 4.5" />
+            </svg>
+          </button>
+          <SizeStepper
+            value={textSizeIdOf(wire.font.size)}
+            options={TEXT_SIZE_OPTIONS}
+            open={textSizeOpen}
+            ariaLabel="Text size"
+            onToggle={() => {
+              const next = !textSizeOpen;
+              closeWirePopovers();
+              textSizeOpen = next;
+            }}
+            onSelect={(id) => {
+              const found = TEXT_SIZES_ALL.find((t) => t.id === id);
+              if (found) editor.setFont({ size: found.size });
+              textSizeOpen = false;
+            }}
+          />
+          <button
+            class="cbtn txt"
+            class:active={wire.font.bold}
+            aria-pressed={wire.font.bold}
+            aria-label="Bold"
+            title="Bold"
+            onclick={() => editor.setFont({ bold: !wire.font.bold })}
+          >
+            B
+          </button>
+          <span class="csep"></span>
+          <div class="pal-wrap">
             <button
-              class="cbtn sm txt"
-              class:active={sz === k}
-              role="radio"
-              aria-checked={sz === k}
-              aria-label={full}
-              title={full}
-              onclick={() => editor.updateSelected("Avatar size", () => avatarSizePatch(k))}
+              class="cbtn has-corner"
+              class:open={wireIconOpen}
+              aria-label={curTab.icon ? "Change icon" : "Add icon"}
+              title={curTab.icon ? "Change icon" : "Add icon"}
+              aria-expanded={wireIconOpen}
+              onclick={() => {
+                const next = !wireIconOpen;
+                closeWirePopovers();
+                wireIconOpen = next;
+              }}
             >
-              {short}
+              {#if curTab.icon}
+                <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true">
+                  {#each ICON_PATHS[curTab.icon] ?? [] as d (d)}
+                    <path {d} />
+                  {/each}
+                </svg>
+              {:else}
+                <svg viewBox="0 0 22 22" width="18" height="18" aria-hidden="true">
+                  <path
+                    d="M7 9.8C4.8 8.3 3.5 7 3.5 5.4a2 2 0 0 1 3.5-1.3A2 2 0 0 1 10.5 5.4c0 1.6-1.3 2.9-3.5 4.4Z"
+                  />
+                  <path d="M14 11.5V5.5l4-1v6" />
+                  <circle cx="12.7" cy="11.5" r="1.3" />
+                  <circle cx="16.7" cy="10.5" r="1.3" />
+                  <path d="M8.5 14.5a3 3 0 1 0 3.2 3.6 2.3 2.3 0 0 1-3.2-3.6Z" />
+                </svg>
+              {/if}
+              <span class="btn-corner" aria-hidden="true"></span>
+            </button>
+            {#if wireIconOpen}
+              <IconPicker
+                value={curTab.icon}
+                side={curTab.iconSide ?? (wire.kind === "tabs-mobile" ? "top" : "left")}
+                allowTopSide={wire.kind === "tabs-mobile"}
+                onSelect={(name) => updateActiveTab(wire, { icon: name })}
+                onSideChange={(side) => updateActiveTab(wire, { iconSide: side })}
+                onRemove={() => updateActiveTab(wire, { icon: undefined })}
+                onClose={() => (wireIconOpen = false)}
+              />
+            {/if}
+          </div>
+          <StateDropdown
+            value={curTab.state ?? "normal"}
+            options={TAB_STATE_OPTIONS}
+            open={wireStateOpen}
+            ariaLabel="Tab state"
+            onToggle={() => {
+              const next = !wireStateOpen;
+              closeWirePopovers();
+              wireStateOpen = next;
+            }}
+            onSelect={(id) => {
+              updateActiveTab(wire, { state: id as WireTabState });
+              wireStateOpen = false;
+            }}
+          />
+          <button
+            class="cbtn sm txt"
+            disabled={items.length >= 8}
+            aria-label="Add tab"
+            title="Add tab (Enter)"
+            onclick={() => {
+              const id = wire.id;
+              editor.stopEditing();
+              const fresh = editor.scene.get(id);
+              if (fresh?.type === "wire") {
+                editor.scene.transact("Add tab", (tx) => tx.update(id, addTabPatch(fresh, tabIdx)), [id]);
+                editor.startEditing(id, { tab: tabIdx + 1 });
+              }
+            }}
+          >
+            +
+          </button>
+          {#if items.length > 1}
+            <button
+              class="cbtn sm"
+              aria-label="Remove tab"
+              title="Remove tab"
+              onclick={() => {
+                const id = wire.id;
+                editor.stopEditing();
+                const fresh = editor.scene.get(id);
+                if (fresh?.type === "wire") {
+                  editor.scene.transact("Remove tab", (tx) => tx.update(id, removeTabPatch(fresh, tabIdx)), [
+                    id,
+                  ]);
+                }
+              }}
+            >
+              <Trash2 size={14} />
+            </button>
+          {/if}
+        {:else}
+          <button
+            class="cbtn txt big"
+            aria-label="Edit tab"
+            title="Edit tab (Enter)"
+            onclick={() => editor.startEditing(wire.id, { tab: activeTabOf(wire) })}
+          >
+            T
+          </button>
+          <SizeStepper
+            value={ws}
+            options={BUTTON_SIZE_OPTIONS}
+            open={sizeMenuOpen}
+            ariaLabel="Component size"
+            onToggle={() => {
+              const next = !sizeMenuOpen;
+              closeWirePopovers();
+              sizeMenuOpen = next;
+            }}
+            onSelect={(id) => setWireSize(id as WireSize)}
+          />
+          <span class="csep"></span>
+          <div class="seg" role="radiogroup" aria-label="Tabs orientation">
+            <button
+              class="cbtn sm"
+              class:active={wire.kind !== "tabs-vertical"}
+              role="radio"
+              aria-checked={wire.kind !== "tabs-vertical"}
+              aria-label="Horizontal tabs"
+              title="Horizontal tabs"
+              onclick={() => {
+                if (wire.kind === "tabs-vertical") {
+                  const count = tabItemsOf(wire).length;
+                  editor.updateSelected("Horizontal tabs", () => ({
+                    kind: "tabs",
+                    w: Math.max(84, count * 84),
+                    h: 48,
+                  }));
+                }
+              }}
+            >
+              <svg viewBox="0 0 18 18" width="16" height="16" aria-hidden="true">
+                <rect x="2" y="6" width="4" height="6" rx="1" />
+                <rect x="7" y="6" width="4" height="6" rx="1" />
+                <rect x="12" y="6" width="4" height="6" rx="1" />
+              </svg>
+            </button>
+            <button
+              class="cbtn sm"
+              class:active={wire.kind === "tabs-vertical"}
+              role="radio"
+              aria-checked={wire.kind === "tabs-vertical"}
+              aria-label="Vertical tabs"
+              title="Vertical tabs"
+              onclick={() => {
+                if (wire.kind !== "tabs-vertical") {
+                  const count = tabItemsOf(wire).length;
+                  editor.updateSelected("Vertical tabs", () => ({
+                    kind: "tabs-vertical",
+                    w: 140,
+                    h: Math.max(40, count * 40),
+                  }));
+                }
+              }}
+            >
+              <svg viewBox="0 0 18 18" width="16" height="16" aria-hidden="true">
+                <rect x="3" y="4" width="4" height="4" rx="1" />
+                <path d="M9.5 6h5.5" />
+                <rect x="3" y="10" width="4" height="4" rx="1" />
+                <path d="M9.5 12h5.5" />
+              </svg>
+            </button>
+          </div>
+          <span class="csep"></span>
+          <div class="pal-wrap">
+            <button
+              class="cbtn has-corner"
+              class:open={paletteOpen}
+              aria-label="Color"
+              title="Color"
+              onclick={() => {
+                const next = !paletteOpen;
+                closeWirePopovers();
+                paletteOpen = next;
+              }}
+            >
+              <span
+                class="swatch solid"
+                style:background={wireColour(wire)}
+                class:light-swatch={wireColour(wire).toLowerCase() === "#ffffff"}
+              ></span>
+              <span class="btn-corner" aria-hidden="true"></span>
+            </button>
+            {#if paletteOpen}
+              <ColorMenu
+                value={wireColour(wire)}
+                onSelect={(hex) => setWireColour(hex)}
+                onClose={() => (paletteOpen = false)}
+              />
+            {/if}
+          </div>
+        {/if}
+      {:else if wire.kind === "table"}
+        {#if tableCell}
+          {@const rows = tableRowsOf(wire)}
+          {@const curCell = rows[tableCell.row]?.[tableCell.col] ?? { text: "" }}
+          <button
+            class="cbtn"
+            aria-label="Back to table"
+            title="Select whole table"
+            onclick={() => {
+              editor.stopEditing();
+              editor.clearTableTarget();
+            }}
+          >
+            <svg viewBox="0 0 18 18" width="16" height="16" aria-hidden="true">
+              <rect x="2.5" y="3.5" width="13" height="11" rx="1.5" />
+              <path d="M2.5 8.5h13M9 3.5v11" />
+            </svg>
+          </button>
+          <span class="csep"></span>
+          <button
+            class="cbtn txt"
+            class:active={!!curCell.bold}
+            aria-pressed={!!curCell.bold}
+            aria-label="Bold"
+            title="Bold"
+            onclick={() => updateTableCell(wire, tableCell.row, tableCell.col, { bold: !curCell.bold })}
+          >
+            B
+          </button>
+          <div class="seg" role="radiogroup" aria-label="Cell alignment">
+            {#each [["left", "Align to left"], ["center", "Center horizontally"], ["right", "Align to right"]] as [al, lbl] (al)}
+              <button
+                class="cbtn sm"
+                class:active={(curCell.align ?? "left") === al}
+                role="radio"
+                aria-checked={(curCell.align ?? "left") === al}
+                aria-label={lbl}
+                title={lbl}
+                onclick={() =>
+                  updateTableCell(wire, tableCell.row, tableCell.col, { align: al as TextAlign })}
+              >
+                <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+                  {#if al === "left"}
+                    <path d="M2.5 4h11M2.5 8h7.5M2.5 12h9.5" />
+                  {:else if al === "center"}
+                    <path d="M2.5 4h11M4.2 8h7.6M3.2 12h9.6" />
+                  {:else}
+                    <path d="M2.5 4h11M6 8h7.5M4 12h9.5" />
+                  {/if}
+                </svg>
+              </button>
+            {/each}
+          </div>
+          <div class="pal-wrap">
+            <button
+              class="cbtn has-corner"
+              class:open={paletteOpen}
+              aria-label="Cell color"
+              title="Cell color"
+              onclick={() => {
+                const next = !paletteOpen;
+                closeWirePopovers();
+                paletteOpen = next;
+              }}
+            >
+              <span
+                class="swatch solid"
+                style:background={curCell.color ?? "#ffffff"}
+                class:light-swatch={(curCell.color ?? "#ffffff").toLowerCase() === "#ffffff"}
+              ></span>
+              <span class="btn-corner" aria-hidden="true"></span>
+            </button>
+            {#if paletteOpen}
+              <ColorMenu
+                value={curCell.color ?? "#ffffff"}
+                onSelect={(hex) => {
+                  updateTableCell(wire, tableCell.row, tableCell.col, { color: hex });
+                  paletteOpen = false;
+                }}
+                onClose={() => (paletteOpen = false)}
+              />
+            {/if}
+          </div>
+          <div class="seg" role="radiogroup" aria-label="Cell fill style">
+            <button
+              class="cbtn sm"
+              class:active={curCell.fillStyle === "fill"}
+              role="radio"
+              aria-checked={curCell.fillStyle === "fill"}
+              aria-label="Fill"
+              title="Fill"
+              onclick={() => updateTableCell(wire, tableCell.row, tableCell.col, { fillStyle: "fill" })}
+            >
+              <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+                <rect x="3" y="3" width="10" height="10" rx="2" fill="currentColor" stroke="none" />
+              </svg>
+            </button>
+            <button
+              class="cbtn sm"
+              class:active={curCell.fillStyle !== "fill"}
+              role="radio"
+              aria-checked={curCell.fillStyle !== "fill"}
+              aria-label="Outline"
+              title="Outline"
+              onclick={() => updateTableCell(wire, tableCell.row, tableCell.col, { fillStyle: "outline" })}
+            >
+              <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+                <rect
+                  x="3"
+                  y="3"
+                  width="10"
+                  height="10"
+                  rx="2"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.8"
+                />
+              </svg>
+            </button>
+          </div>
+          <div class="pal-wrap">
+            <button
+              class="cbtn has-corner"
+              class:open={wireIconOpen}
+              aria-label={curCell.icon ? "Change cell icon" : "Add icon"}
+              title="Add icon"
+              aria-expanded={wireIconOpen}
+              onclick={() => {
+                const next = !wireIconOpen;
+                closeWirePopovers();
+                wireIconOpen = next;
+              }}
+            >
+              {#if curCell.icon}
+                <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true">
+                  {#each ICON_PATHS[curCell.icon] ?? [] as d (d)}
+                    <path {d} />
+                  {/each}
+                </svg>
+              {:else}
+                <svg viewBox="0 0 22 22" width="18" height="18" aria-hidden="true">
+                  <path
+                    d="M7 9.8C4.8 8.3 3.5 7 3.5 5.4a2 2 0 0 1 3.5-1.3A2 2 0 0 1 10.5 5.4c0 1.6-1.3 2.9-3.5 4.4Z"
+                  />
+                  <path d="M14 11.5V5.5l4-1v6" />
+                  <circle cx="12.7" cy="11.5" r="1.3" />
+                  <circle cx="16.7" cy="10.5" r="1.3" />
+                  <path d="M8.5 14.5a3 3 0 1 0 3.2 3.6 2.3 2.3 0 0 1-3.2-3.6Z" />
+                </svg>
+              {/if}
+              <span class="btn-corner" aria-hidden="true"></span>
+            </button>
+            {#if wireIconOpen}
+              <IconPicker
+                value={curCell.icon}
+                showSideToggle={false}
+                onSelect={(name) => updateTableCell(wire, tableCell.row, tableCell.col, { icon: name })}
+                onRemove={() => updateTableCell(wire, tableCell.row, tableCell.col, { icon: undefined })}
+                onClose={() => (wireIconOpen = false)}
+              />
+            {/if}
+          </div>
+        {:else if tableRowOrCol}
+          <button
+            class="cbtn"
+            aria-label="Back to table"
+            title="Select whole table"
+            onclick={() => {
+              editor.clearTableTarget();
+            }}
+          >
+            <svg viewBox="0 0 18 18" width="16" height="16" aria-hidden="true">
+              <rect x="2.5" y="3.5" width="13" height="11" rx="1.5" />
+              <path d="M2.5 8.5h13M9 3.5v11" />
+            </svg>
+          </button>
+          <span class="csep"></span>
+          {#if tableRowOrCol.kind === "row"}
+            <button
+              class="cbtn sm txt wide"
+              aria-label="Insert row above"
+              title="Insert row above"
+              onclick={() =>
+                editor.updateSelected("Insert row above", () => tableRowsPatch(wire, 1, tableRowOrCol.row))}
+            >
+              + Above
+            </button>
+            <button
+              class="cbtn sm txt wide"
+              aria-label="Insert row below"
+              title="Insert row below"
+              onclick={() =>
+                editor.updateSelected("Insert row below", () =>
+                  tableRowsPatch(wire, 1, tableRowOrCol.row + 1),
+                )}
+            >
+              + Below
+            </button>
+            <button
+              class="cbtn sm"
+              disabled={tableRowsOf(wire).length <= 1}
+              aria-label="Remove row"
+              title="Remove row"
+              onclick={() => {
+                editor.updateSelected("Remove row", () => tableRowsPatch(wire, -1, tableRowOrCol.row));
+                editor.clearTableTarget();
+              }}
+            >
+              <Trash2 size={14} />
+            </button>
+          {:else}
+            <button
+              class="cbtn sm txt wide"
+              aria-label="Insert column left"
+              title="Insert column left"
+              onclick={() =>
+                editor.updateSelected("Insert column left", () => tableColsPatch(wire, 1, tableRowOrCol.col))}
+            >
+              + Left
+            </button>
+            <button
+              class="cbtn sm txt wide"
+              aria-label="Insert column right"
+              title="Insert column right"
+              onclick={() =>
+                editor.updateSelected("Insert column right", () =>
+                  tableColsPatch(wire, 1, tableRowOrCol.col + 1),
+                )}
+            >
+              + Right
+            </button>
+            <button
+              class="cbtn sm"
+              disabled={(tableRowsOf(wire)[0]?.length ?? 1) <= 1}
+              aria-label="Remove column"
+              title="Remove column"
+              onclick={() => {
+                editor.updateSelected("Remove column", () => tableColsPatch(wire, -1, tableRowOrCol.col));
+                editor.clearTableTarget();
+              }}
+            >
+              <Trash2 size={14} />
+            </button>
+          {/if}
+        {:else}
+          {@const ts = wireTableStyleOf(wire)}
+          <SizeStepper
+            value={ws}
+            options={BUTTON_SIZE_OPTIONS}
+            open={sizeMenuOpen}
+            ariaLabel="Text size"
+            onToggle={() => {
+              const next = !sizeMenuOpen;
+              closeWirePopovers();
+              sizeMenuOpen = next;
+            }}
+            onSelect={(id) => setWireSize(id as WireSize)}
+          />
+          <span class="csep"></span>
+          <div class="pal-wrap">
+            <button
+              class="cbtn has-corner"
+              class:open={paletteOpen}
+              aria-label="Header color"
+              title="Header color"
+              onclick={() => {
+                const next = !paletteOpen;
+                closeWirePopovers();
+                paletteOpen = next;
+              }}
+            >
+              <span
+                class="swatch solid"
+                style:background={wireColour(wire)}
+                class:light-swatch={wireColour(wire).toLowerCase() === "#ffffff"}
+              ></span>
+              <span class="btn-corner" aria-hidden="true"></span>
+            </button>
+            {#if paletteOpen}
+              <ColorMenu
+                value={wireColour(wire)}
+                onSelect={(hex) => setWireColour(hex)}
+                onClose={() => (paletteOpen = false)}
+              />
+            {/if}
+          </div>
+          <div class="seg" role="radiogroup" aria-label="Table style">
+            {#each TABLE_STYLES as opt (opt.id)}
+              <button
+                class="cbtn sm"
+                class:active={ts === opt.id}
+                role="radio"
+                aria-checked={ts === opt.id}
+                aria-label={opt.label}
+                title={opt.label}
+                onclick={() => editor.updateSelected("Table style", () => ({ tableStyle: opt.id }))}
+              >
+                <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
+                  {#if opt.id === "plain-header"}
+                    <rect x="2.5" y="3" width="11" height="10" rx="1.5" />
+                    <path d="M2.5 6.5h11" />
+                  {:else if opt.id === "contrasting-header"}
+                    <rect x="2.5" y="3" width="11" height="10" rx="1.5" />
+                    <rect x="2.5" y="3" width="11" height="3.5" rx="1" fill="currentColor" stroke="none" />
+                  {:else if opt.id === "alternating-rows"}
+                    <rect x="2.5" y="3" width="11" height="10" rx="1.5" />
+                    <rect x="2.5" y="3" width="11" height="3" fill="currentColor" stroke="none" />
+                    <path d="M2.5 9.5h11" />
+                  {:else if opt.id === "without-header"}
+                    <rect x="2.5" y="3" width="11" height="10" rx="1.5" />
+                  {:else}
+                    <rect x="2.5" y="3" width="11" height="10" rx="1.5" fill="currentColor" stroke="none" />
+                  {/if}
+                </svg>
+              </button>
+            {/each}
+          </div>
+        {/if}
+      {:else if wire.kind === "avatar" || wire.kind === "image"}
+        {@const shp = wireShapeOf(wire)}
+        {@const fs = wireFillStyleOf(wire)}
+        <div class="pal-wrap">
+          <button
+            class="cbtn has-corner"
+            class:open={wireShapeOpen}
+            aria-label="Change shape"
+            title="Change shape"
+            aria-expanded={wireShapeOpen}
+            onclick={() => {
+              const next = !wireShapeOpen;
+              closeWirePopovers();
+              wireShapeOpen = next;
+            }}
+          >
+            <svg viewBox="0 0 18 18" width="16" height="16" aria-hidden="true">
+              <path d="M4.5 3.5l2.5 2.5-2.5 2.5-2.5-2.5Z" />
+              <rect x="9.5" y="3.5" width="5.5" height="5.5" rx="1" />
+              <circle cx="6.5" cy="13" r="2.7" />
+            </svg>
+            <span class="btn-corner" aria-hidden="true"></span>
+          </button>
+          {#if wireShapeOpen}
+            <div class="cb-shape-pop" role="listbox" aria-label="Shape" use:keepOnScreen>
+              {#each WIRE_SHAPES as opt (opt.id)}
+                <button
+                  class="cb-shape-opt"
+                  class:active={shp === opt.id}
+                  role="option"
+                  aria-selected={shp === opt.id}
+                  aria-label={opt.label}
+                  title={opt.label}
+                  onclick={() => {
+                    editor.updateSelected("Shape", () => ({
+                      wireShape: opt.id,
+                      avatarShape: opt.id === "rect" ? "square" : "circle",
+                    }));
+                    wireShapeOpen = false;
+                  }}
+                >
+                  <svg viewBox="0 0 22 18" width="20" height="16" aria-hidden="true">
+                    {#if opt.id === "rect"}
+                      <rect x="2.5" y="3" width="17" height="12" rx="1.5" />
+                    {:else if opt.id === "pill"}
+                      <rect x="2.5" y="3" width="17" height="12" rx="6" />
+                    {:else}
+                      <circle cx="11" cy="9" r="6" />
+                    {/if}
+                  </svg>
+                </button>
+              {/each}
+            </div>
+          {/if}
+        </div>
+        <div class="pal-wrap">
+          <button
+            class="cbtn has-corner"
+            class:open={paletteOpen}
+            aria-label="Color"
+            title="Color"
+            onclick={() => {
+              const next = !paletteOpen;
+              closeWirePopovers();
+              paletteOpen = next;
+            }}
+          >
+            <span
+              class="swatch solid"
+              style:background={wireColour(wire)}
+              class:light-swatch={wireColour(wire).toLowerCase() === "#ffffff"}
+            ></span>
+            <span class="btn-corner" aria-hidden="true"></span>
+          </button>
+          {#if paletteOpen}
+            <ColorMenu
+              value={wireColour(wire)}
+              onSelect={(hex) => setWireColour(hex)}
+              onClose={() => (paletteOpen = false)}
+            />
+          {/if}
+        </div>
+        <div class="seg" role="radiogroup" aria-label="Fill style">
+          {#each [["fill", "Fill"], ["outline", "Outline"], ["dash", "Dash"], ["transparent", "Transparent"]] as [id, lbl] (id)}
+            <button
+              class="cbtn sm"
+              class:active={fs === id}
+              role="radio"
+              aria-checked={fs === id}
+              aria-label={lbl}
+              title={lbl}
+              onclick={() => editor.updateSelected("Fill style", () => ({ fillStyle: id as WireFillStyle }))}
+            >
+              <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+                {#if id === "fill"}
+                  <rect x="3" y="3" width="10" height="10" rx="2" fill="currentColor" stroke="none" />
+                {:else if id === "outline"}
+                  <rect
+                    x="3"
+                    y="3"
+                    width="10"
+                    height="10"
+                    rx="2"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.8"
+                  />
+                {:else if id === "dash"}
+                  <rect
+                    x="3"
+                    y="3"
+                    width="10"
+                    height="10"
+                    rx="2"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.6"
+                    stroke-dasharray="2.5 2"
+                  />
+                {:else}
+                  <rect x="3" y="3" width="4" height="4" fill="currentColor" stroke="none" opacity="0.85" />
+                  <rect x="9" y="3" width="4" height="4" fill="currentColor" stroke="none" opacity="0.3" />
+                  <rect x="3" y="9" width="4" height="4" fill="currentColor" stroke="none" opacity="0.3" />
+                  <rect x="9" y="9" width="4" height="4" fill="currentColor" stroke="none" opacity="0.85" />
+                {/if}
+              </svg>
             </button>
           {/each}
         </div>
-      {:else if wire.kind === "link"}
-        <button
-          class="cbtn sm txt wide"
-          class:active={isWireDisabled(wire)}
-          aria-pressed={isWireDisabled(wire)}
-          aria-label="Disabled"
-          title="Disabled state"
-          onclick={() => toggleWireDisabled(wire)}
-        >
-          Disabled
-        </button>
-      {:else if wire.kind === "table"}
-        <div class="seg group" aria-label="Columns">
-          <span class="val-readout">Cols</span>
+        <div class="pal-wrap">
           <button
-            class="cbtn sm txt"
-            disabled={cells(wire.text).length <= 1}
-            aria-label="Remove column"
-            title="Remove column"
-            onclick={() => editor.updateSelected("Remove column", () => tableColsPatch(wire, -1))}
+            class="cbtn has-corner"
+            class:open={wireIconOpen}
+            aria-label={wire.icon ? "Change icon" : "Add icon"}
+            title={wire.icon ? "Change icon (⇧X)" : "Add icon (⇧X)"}
+            aria-expanded={wireIconOpen}
+            onclick={() => {
+              const next = !wireIconOpen;
+              closeWirePopovers();
+              wireIconOpen = next;
+            }}
           >
-            −
+            {#if wire.icon}
+              <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true">
+                {#each ICON_PATHS[wire.icon] ?? [] as d (d)}
+                  <path {d} />
+                {/each}
+              </svg>
+            {:else}
+              <svg viewBox="0 0 22 22" width="18" height="18" aria-hidden="true">
+                <path
+                  d="M7 9.8C4.8 8.3 3.5 7 3.5 5.4a2 2 0 0 1 3.5-1.3A2 2 0 0 1 10.5 5.4c0 1.6-1.3 2.9-3.5 4.4Z"
+                />
+                <path d="M14 11.5V5.5l4-1v6" />
+                <circle cx="12.7" cy="11.5" r="1.3" />
+                <circle cx="16.7" cy="10.5" r="1.3" />
+                <path d="M8.5 14.5a3 3 0 1 0 3.2 3.6 2.3 2.3 0 0 1-3.2-3.6Z" />
+              </svg>
+            {/if}
+            <span class="btn-corner" aria-hidden="true"></span>
           </button>
-          <button
-            class="cbtn sm txt"
-            disabled={cells(wire.text).length >= 6}
-            aria-label="Add column"
-            title="Add column"
-            onclick={() => editor.updateSelected("Add column", () => tableColsPatch(wire, 1))}
-          >
-            +
-          </button>
-        </div>
-        <div class="seg group" aria-label="Rows">
-          <span class="val-readout">Rows</span>
-          <button
-            class="cbtn sm txt"
-            disabled={Math.max(2, Math.floor(wire.h / 36)) <= 2}
-            aria-label="Remove row"
-            title="Remove row"
-            onclick={() => editor.updateSelected("Remove row", () => tableRowsPatch(wire, -1))}
-          >
-            −
-          </button>
-          <button
-            class="cbtn sm txt"
-            disabled={Math.max(2, Math.floor(wire.h / 36)) >= 10}
-            aria-label="Add row"
-            title="Add row"
-            onclick={() => editor.updateSelected("Add row", () => tableRowsPatch(wire, 1))}
-          >
-            +
-          </button>
+          {#if wireIconOpen}
+            <IconPicker
+              value={wire.icon}
+              showSideToggle={false}
+              onSelect={(name) => editor.updateSelected("Icon", () => ({ icon: name }))}
+              onRemove={() => editor.updateSelected("Icon", () => ({ icon: undefined }))}
+              onClose={() => (wireIconOpen = false)}
+            />
+          {/if}
         </div>
       {:else if wire.kind === "line"}
-        <div class="seg group" role="radiogroup" aria-label="Line style">
+        <div class="seg" role="radiogroup" aria-label="Line style">
           <button
-            class="cbtn sm txt wide"
+            class="cbtn sm"
             class:active={wire.style.strokeStyle !== "dashed"}
             role="radio"
             aria-checked={wire.style.strokeStyle !== "dashed"}
-            aria-label="Solid"
+            aria-label="Outline"
+            title="Outline"
             onclick={() =>
               editor.updateSelected("Line style", (e) => ({ style: { ...e.style, strokeStyle: "solid" } }))}
           >
-            Solid
+            <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
+              <path d="M3 13L13 3" stroke-width="1.8" />
+            </svg>
           </button>
           <button
-            class="cbtn sm txt wide"
+            class="cbtn sm"
             class:active={wire.style.strokeStyle === "dashed"}
             role="radio"
             aria-checked={wire.style.strokeStyle === "dashed"}
-            aria-label="Dashed"
+            aria-label="Dash"
+            title="Dash"
             onclick={() =>
               editor.updateSelected("Line style", (e) => ({ style: { ...e.style, strokeStyle: "dashed" } }))}
           >
-            Dashed
+            <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
+              <path d="M3 13L13 3" stroke-width="1.8" stroke-dasharray="3 2.5" />
+            </svg>
           </button>
         </div>
+        <div class="pal-wrap">
+          <button
+            class="cbtn has-corner"
+            class:open={paletteOpen}
+            aria-label="Color"
+            title="Color"
+            onclick={() => {
+              const next = !paletteOpen;
+              closeWirePopovers();
+              paletteOpen = next;
+            }}
+          >
+            <span
+              class="swatch solid"
+              style:background={wireColour(wire)}
+              class:light-swatch={wireColour(wire).toLowerCase() === "#ffffff"}
+            ></span>
+            <span class="btn-corner" aria-hidden="true"></span>
+          </button>
+          {#if paletteOpen}
+            <ColorMenu
+              value={wireColour(wire)}
+              onSelect={(hex) => setWireColour(hex)}
+              onClose={() => (paletteOpen = false)}
+            />
+          {/if}
+        </div>
+      {:else if wire.kind === "annotation"}
+        {@const fs = wireFillStyleOf(wire)}
+        {#if info.editingWire || textMode}
+          <button
+            class="cbtn"
+            aria-label="Finish editing"
+            title="Finish editing"
+            onclick={() => {
+              textMode = false;
+              editor.stopEditing();
+              closeWirePopovers();
+            }}
+          >
+            <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
+              <path d="M10.5 3.5L6 8l4.5 4.5" />
+            </svg>
+          </button>
+          <SizeStepper
+            value={textSizeIdOf(wire.font.size)}
+            options={TEXT_SIZE_OPTIONS}
+            open={textSizeOpen}
+            ariaLabel="Text size"
+            onToggle={() => {
+              const next = !textSizeOpen;
+              closeWirePopovers();
+              textSizeOpen = next;
+            }}
+            onSelect={(id) => {
+              const found = TEXT_SIZES_ALL.find((t) => t.id === id);
+              if (found) editor.setFont({ size: found.size });
+              textSizeOpen = false;
+            }}
+          />
+          <button
+            class="cbtn txt"
+            class:active={wire.font.bold}
+            aria-pressed={wire.font.bold}
+            aria-label="Bold"
+            title="Bold"
+            onclick={() => editor.setFont({ bold: !wire.font.bold })}
+          >
+            B
+          </button>
+        {:else}
+          <button
+            class="cbtn txt big"
+            aria-label="Add text"
+            title="Add text (Enter)"
+            onclick={() => editor.startEditing(wire.id, "text")}
+          >
+            T
+          </button>
+          <SizeStepper
+            value={ws}
+            options={BUTTON_SIZE_OPTIONS}
+            open={sizeMenuOpen}
+            ariaLabel="Component size"
+            onToggle={() => {
+              const next = !sizeMenuOpen;
+              closeWirePopovers();
+              sizeMenuOpen = next;
+            }}
+            onSelect={(id) => setWireSize(id as WireSize)}
+          />
+          <span class="csep"></span>
+          <button
+            class="cbtn txt"
+            class:active={!!wire.showNumber}
+            aria-pressed={!!wire.showNumber}
+            aria-label="Show Annotation Number"
+            title="Show Annotation Number"
+            onclick={() =>
+              editor.updateSelected("Annotation number", () => ({ showNumber: !wire.showNumber }))}
+          >
+            #
+          </button>
+          <button
+            class="cbtn"
+            class:active={wire.showAuthor === false}
+            aria-pressed={wire.showAuthor === false}
+            aria-label={wire.showAuthor === false ? "Show author" : "Hide author"}
+            title={wire.showAuthor === false ? "Show author" : "Hide author"}
+            onclick={() =>
+              editor.updateSelected("Toggle author", () => ({ showAuthor: wire.showAuthor === false }))}
+          >
+            <svg viewBox="0 0 18 18" width="16" height="16" aria-hidden="true">
+              <circle cx="7.5" cy="6" r="2.5" />
+              <path d="M3 14.5c0-2.5 2-4 4.5-4s4.5 1.5 4.5 4" />
+              <path d="M13 11.5l2.5-2.5 1 1-2.5 2.5-1.5.5Z" />
+            </svg>
+          </button>
+          <div class="pal-wrap">
+            <button
+              class="cbtn has-corner"
+              class:open={wireIconOpen}
+              aria-label={wire.icon ? "Change icon" : "Add icon"}
+              title={wire.icon ? "Change icon (⇧X)" : "Add icon (⇧X)"}
+              aria-expanded={wireIconOpen}
+              onclick={() => {
+                const next = !wireIconOpen;
+                closeWirePopovers();
+                wireIconOpen = next;
+              }}
+            >
+              {#if wire.icon}
+                <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true">
+                  {#each ICON_PATHS[wire.icon] ?? [] as d (d)}
+                    <path {d} />
+                  {/each}
+                </svg>
+              {:else}
+                <svg viewBox="0 0 22 22" width="18" height="18" aria-hidden="true">
+                  <path
+                    d="M7 9.8C4.8 8.3 3.5 7 3.5 5.4a2 2 0 0 1 3.5-1.3A2 2 0 0 1 10.5 5.4c0 1.6-1.3 2.9-3.5 4.4Z"
+                  />
+                  <path d="M14 11.5V5.5l4-1v6" />
+                  <circle cx="12.7" cy="11.5" r="1.3" />
+                  <circle cx="16.7" cy="10.5" r="1.3" />
+                  <path d="M8.5 14.5a3 3 0 1 0 3.2 3.6 2.3 2.3 0 0 1-3.2-3.6Z" />
+                </svg>
+              {/if}
+              <span class="btn-corner" aria-hidden="true"></span>
+            </button>
+            {#if wireIconOpen}
+              <IconPicker
+                value={wire.icon}
+                showSideToggle={false}
+                onSelect={(name) => editor.updateSelected("Icon", () => ({ icon: name }))}
+                onRemove={() => editor.updateSelected("Icon", () => ({ icon: undefined }))}
+                onClose={() => (wireIconOpen = false)}
+              />
+            {/if}
+          </div>
+          <div class="pal-wrap">
+            <button
+              class="cbtn has-corner"
+              class:open={paletteOpen}
+              aria-label="Color"
+              title="Color"
+              onclick={() => {
+                const next = !paletteOpen;
+                closeWirePopovers();
+                paletteOpen = next;
+              }}
+            >
+              <span
+                class="swatch solid"
+                style:background={wireColour(wire)}
+                class:light-swatch={wireColour(wire).toLowerCase() === "#ffffff"}
+              ></span>
+              <span class="btn-corner" aria-hidden="true"></span>
+            </button>
+            {#if paletteOpen}
+              <ColorMenu
+                value={wireColour(wire)}
+                onSelect={(hex) => setWireColour(hex)}
+                onClose={() => (paletteOpen = false)}
+              />
+            {/if}
+          </div>
+          <div class="seg" role="radiogroup" aria-label="Annotation fill style">
+            <button
+              class="cbtn sm"
+              class:active={fs === "fill"}
+              role="radio"
+              aria-checked={fs === "fill"}
+              aria-label="Fill"
+              title="Fill"
+              onclick={() => editor.updateSelected("Fill style", () => ({ fillStyle: "fill" }))}
+            >
+              <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+                <rect x="3" y="3" width="10" height="10" rx="2" fill="currentColor" stroke="none" />
+              </svg>
+            </button>
+            <button
+              class="cbtn sm"
+              class:active={fs !== "fill"}
+              role="radio"
+              aria-checked={fs !== "fill"}
+              aria-label="Outline"
+              title="Outline"
+              onclick={() => editor.updateSelected("Fill style", () => ({ fillStyle: "outline" }))}
+            >
+              <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+                <rect
+                  x="3"
+                  y="3"
+                  width="10"
+                  height="10"
+                  rx="2"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.8"
+                />
+              </svg>
+            </button>
+          </div>
+        {/if}
+      {:else}
+        <div class="pal-wrap">
+          <button
+            class="cbtn has-corner"
+            class:open={paletteOpen}
+            aria-label="Color"
+            title="Color"
+            onclick={() => {
+              const next = !paletteOpen;
+              closeWirePopovers();
+              paletteOpen = next;
+            }}
+          >
+            <span
+              class="swatch solid"
+              style:background={wireColour(wire)}
+              class:light-swatch={wireColour(wire).toLowerCase() === "#ffffff"}
+            ></span>
+            <span class="btn-corner" aria-hidden="true"></span>
+          </button>
+          {#if paletteOpen}
+            <ColorMenu
+              value={wireColour(wire)}
+              onSelect={(hex) => setWireColour(hex)}
+              onClose={() => (paletteOpen = false)}
+            />
+          {/if}
+        </div>
       {/if}
-      <span class="csep"></span>
     {:else if info.icon}
       {@const icon = info.icon}
       <div class="pal-wrap">
@@ -1480,14 +2728,14 @@
       </div>
       <span class="csep"></span>
     {/if}
-    {#if !(info.wire?.kind === "button" && textMode)}
+    {#if !(info.wire && (textMode || info.editingWire || (info.wire.kind === "table" && info.tableTarget)))}
       <span class="csep"></span>
       <button class="cbtn" aria-label="Duplicate" title="Duplicate  ⌘D" onclick={() => editor.duplicate()}>
         <Copy size={16} />
       </button>
     {/if}
-    {#if info.wire?.kind === "button" && textMode}
-      <!-- Button Text Options bar has no trailing actions -->
+    {#if info.wire && (textMode || info.editingWire) && info.wire.kind !== "table"}
+      <!-- Wireframe editing toolbar has no trailing actions -->
     {:else if info.shapes || info.conn || info.wire}
       <span class="csep"></span>
       <div class="pal-wrap">
@@ -2181,5 +3429,47 @@
     color: var(--cb-muted);
     opacity: 0.4;
     pointer-events: none;
+  }
+  .cb-shape-pop {
+    position: absolute;
+    top: calc(100% + 10px);
+    left: 50%;
+    transform: translateX(-50%);
+    padding: 5px;
+    border-radius: 9px;
+    background: var(--cb-bg, #293744);
+    box-shadow:
+      0 12px 32px rgba(10, 18, 26, 0.48),
+      0 0 0 1px rgba(255, 255, 255, 0.06);
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    z-index: 30;
+  }
+  .cb-shape-pop.up {
+    top: auto;
+    bottom: calc(100% + 10px);
+  }
+  .cb-shape-opt {
+    width: 34px;
+    height: 30px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: #ffffff;
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+  }
+  .cb-shape-opt:hover {
+    background: var(--cb-hover, #3a4a59);
+  }
+  .cb-shape-opt.active {
+    background: var(--cb-active, #2987d7);
+  }
+  .cb-shape-opt svg {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
   }
 </style>

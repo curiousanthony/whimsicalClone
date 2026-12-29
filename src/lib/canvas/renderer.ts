@@ -8,7 +8,20 @@ import type { Guide } from "./snapping";
 import { MIND_PAD, MIND_STUB, mindIconSpace, mindToggle } from "./mindmap";
 import { drawIcon } from "./icons";
 import { drawStroke } from "./strokes";
-import { FRAME_TITLE, drawFrame, drawWire, wireVisualRect } from "./wireframe";
+import {
+  FRAME_TITLE,
+  annotationArrowTip,
+  drawFrame,
+  drawWire,
+  lineEndpointsOf,
+  progressHandlePos,
+  tabRectAt,
+  tableAddColPos,
+  tableAddRowPos,
+  tableCellRect,
+  tableRowsOf,
+  wireVisualRect,
+} from "./wireframe";
 import type {
   StrokeElement,
   Arrowhead,
@@ -62,6 +75,14 @@ export interface RenderState {
   background?: string | null;
   /** Element whose text is being edited in the HTML overlay (its text is not painted). */
   editingId?: ElementId | null;
+  /** Sub-part of a wireframe element currently being edited. */
+  editingPart?: "text" | "label" | { tab: number } | { cell: { row: number; col: number } } | null;
+  /** Selected table cell / row / column when a wireframe table is active. */
+  tableTarget?:
+    | { id: ElementId; kind: "cell"; row: number; col: number }
+    | { id: ElementId; kind: "row"; row: number }
+    | { id: ElementId; kind: "col"; col: number }
+    | null;
   guides?: Guide[];
   /** Stroke being drawn right now. */
   liveStroke?: StrokeElement | null;
@@ -117,7 +138,7 @@ export function renderScene(ctx: CanvasRenderingContext2D, s: RenderState): Rend
       continue;
     }
     jumpScene = s.elements;
-    drawElement(ctx, el, c.zoom, id === s.editingId);
+    drawElement(ctx, el, c.zoom, id === s.editingId, id === s.editingId ? s.editingPart : null);
     drawn++;
   }
   // Open dropdown menus extend below the control and should stay readable above elements placed there.
@@ -150,7 +171,22 @@ export function renderScene(ctx: CanvasRenderingContext2D, s: RenderState): Rend
   }
   if (s.hoverId && !s.selection?.has(s.hoverId)) {
     const el = s.elements[s.hoverId];
-    if (el) mindOrOutline(ctx, c, el, COLORS.accent, 1.5);
+    if (el?.type === "wire" && el.kind === "line") {
+      const { p1, p2 } = lineEndpointsOf(el);
+      const sp1 = worldToScreen(c, p1);
+      const sp2 = worldToScreen(c, p2);
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(sp1.x, sp1.y);
+      ctx.lineTo(sp2.x, sp2.y);
+      ctx.strokeStyle = "rgba(41, 135, 215, 0.7)";
+      ctx.lineWidth = 2.5;
+      ctx.lineCap = "round";
+      ctx.stroke();
+      ctx.restore();
+    } else if (el) {
+      mindOrOutline(ctx, c, el, "rgba(41, 135, 215, 0.7)", 1.5);
+    }
   }
   // an open mind map node with children shows its fold ring while hovered or selected
   for (const id of new Set([s.hoverId, ...(s.selection?.size === 1 ? s.selection : [])])) {
@@ -173,6 +209,28 @@ export function renderScene(ctx: CanvasRenderingContext2D, s: RenderState): Rend
     : [];
   if (sel.length === 1 && sel[0]!.type === "connector") {
     drawConnectorSelection(ctx, c, sel[0]!);
+  } else if (sel.length === 1 && sel[0]!.type === "wire" && sel[0]!.kind === "line") {
+    const el = sel[0]!;
+    const { p1, p2 } = lineEndpointsOf(el);
+    const sp1 = worldToScreen(c, p1);
+    const sp2 = worldToScreen(c, p2);
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(sp1.x, sp1.y);
+    ctx.lineTo(sp2.x, sp2.y);
+    ctx.strokeStyle = COLORS.accent;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    for (const pt of [sp1, sp2]) {
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y, 5, 0, Math.PI * 2);
+      ctx.fillStyle = "#ffffff";
+      ctx.fill();
+      ctx.strokeStyle = COLORS.accent;
+      ctx.lineWidth = 1.75;
+      ctx.stroke();
+    }
+    ctx.restore();
   } else if (sel.length > 0) {
     let minX = Infinity,
       minY = Infinity,
@@ -211,6 +269,120 @@ export function renderScene(ctx: CanvasRenderingContext2D, s: RenderState): Rend
         ctx.textBaseline = "middle";
         ctx.fillText(label, lx + lw / 2, ly + lh / 2 + 0.5);
       }
+    }
+  }
+  if (sel.length === 1 && sel[0]!.type === "wire" && !sel[0]!.locked) {
+    const wel = sel[0]!;
+    if (wel.kind === "progress") {
+      const hp = worldToScreen(c, progressHandlePos(wel));
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(hp.x, hp.y, 4.5, 0, Math.PI * 2);
+      ctx.fillStyle = "#ffffff";
+      ctx.fill();
+      ctx.strokeStyle = COLORS.accent;
+      ctx.lineWidth = 1.75;
+      ctx.stroke();
+      ctx.restore();
+    } else if (wel.kind === "annotation") {
+      const tip = worldToScreen(c, annotationArrowTip(wel));
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(tip.x, tip.y, 4.5, 0, Math.PI * 2);
+      ctx.fillStyle = "#ffffff";
+      ctx.fill();
+      ctx.strokeStyle = COLORS.accent;
+      ctx.lineWidth = 1.75;
+      ctx.stroke();
+      ctx.restore();
+    } else if (wel.kind === "table") {
+      const rows = tableRowsOf(wel);
+      const rCount = rows.length;
+      const cCount = rows[0]?.length ?? 2;
+      ctx.save();
+      for (let ci = 0; ci < cCount; ci++) {
+        const cr = worldRectToScreen(c, tableCellRect(wel, 0, ci));
+        const mx = cr.x + cr.w / 2;
+        const my = cr.y - 10;
+        const active =
+          s.tableTarget?.id === wel.id && s.tableTarget.kind === "col" && s.tableTarget.col === ci;
+        ctx.strokeStyle = active ? "#1d4ed8" : COLORS.accent;
+        ctx.lineWidth = active ? 2 : 1.4;
+        for (const dx of [-3, 0, 3]) {
+          ctx.beginPath();
+          ctx.moveTo(mx + dx, my - 3);
+          ctx.lineTo(mx + dx, my + 3);
+          ctx.stroke();
+        }
+      }
+      for (let ri = 0; ri < rCount; ri++) {
+        const rr = worldRectToScreen(c, tableCellRect(wel, ri, 0));
+        const mx = rr.x - 10;
+        const my = rr.y + rr.h / 2;
+        const active =
+          s.tableTarget?.id === wel.id && s.tableTarget.kind === "row" && s.tableTarget.row === ri;
+        ctx.strokeStyle = active ? "#1d4ed8" : COLORS.accent;
+        ctx.lineWidth = active ? 2 : 1.4;
+        for (const dy of [-3, 0, 3]) {
+          ctx.beginPath();
+          ctx.moveTo(mx - 3, my + dy);
+          ctx.lineTo(mx + 3, my + dy);
+          ctx.stroke();
+        }
+      }
+      for (const pt of [worldToScreen(c, tableAddColPos(wel)), worldToScreen(c, tableAddRowPos(wel))]) {
+        ctx.strokeStyle = COLORS.accent;
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.moveTo(pt.x - 4, pt.y);
+        ctx.lineTo(pt.x + 4, pt.y);
+        ctx.moveTo(pt.x, pt.y - 4);
+        ctx.lineTo(pt.x, pt.y + 4);
+        ctx.stroke();
+      }
+      if (s.tableTarget && s.tableTarget.id === wel.id) {
+        if (s.tableTarget.kind === "cell") {
+          const cr = worldRectToScreen(c, tableCellRect(wel, s.tableTarget.row, s.tableTarget.col));
+          strokeScreenRect(ctx, cr, COLORS.accent, 2);
+        } else if (s.tableTarget.kind === "row") {
+          const first = worldRectToScreen(c, tableCellRect(wel, s.tableTarget.row, 0));
+          const last = worldRectToScreen(c, tableCellRect(wel, s.tableTarget.row, cCount - 1));
+          strokeScreenRect(
+            ctx,
+            { x: first.x, y: first.y, w: last.x + last.w - first.x, h: first.h },
+            COLORS.accent,
+            2,
+          );
+        } else if (s.tableTarget.kind === "col") {
+          const first = worldRectToScreen(c, tableCellRect(wel, 0, s.tableTarget.col));
+          const last = worldRectToScreen(c, tableCellRect(wel, rCount - 1, s.tableTarget.col));
+          strokeScreenRect(
+            ctx,
+            { x: first.x, y: first.y, w: first.w, h: last.y + last.h - first.y },
+            COLORS.accent,
+            2,
+          );
+        }
+      }
+      ctx.restore();
+    } else if (
+      (wel.kind === "tabs" || wel.kind === "tabs-mobile" || wel.kind === "tabs-vertical") &&
+      s.editingId === wel.id &&
+      s.editingPart &&
+      typeof s.editingPart === "object" &&
+      "tab" in s.editingPart
+    ) {
+      const tr = worldRectToScreen(c, tabRectAt(wel, s.editingPart.tab));
+      strokeScreenRect(ctx, tr, COLORS.accent, 2);
+      const wb = worldRectToScreen(c, wel);
+      const px = wel.kind === "tabs-vertical" ? wb.x + wb.w / 2 : wb.x + wb.w + 4;
+      const py = wel.kind === "tabs-vertical" ? wb.y + wb.h + 4 : wb.y + wb.h / 2;
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(px, py, 5, 0, Math.PI * 2);
+      ctx.fillStyle = COLORS.accent;
+      ctx.fill();
+      ctx.restore();
     }
   }
   // a selected section's title tab gets the blue selection outline too (Whimsical 10a-section-selected)
@@ -355,7 +527,13 @@ function drawGrid(ctx: CanvasRenderingContext2D, c: Camera, width: number, heigh
   ctx.globalAlpha = 1;
 }
 
-export function drawElement(ctx: CanvasRenderingContext2D, el: BoardElement, zoom: number, editing = false) {
+export function drawElement(
+  ctx: CanvasRenderingContext2D,
+  el: BoardElement,
+  zoom: number,
+  editing = false,
+  editingPart?: "text" | "label" | { tab: number } | { cell: { row: number; col: number } } | null,
+) {
   const rot = el.type === "shape" ? (el.rotation ?? 0) : 0;
   if (rot) {
     // rotated shapes: draw in the unrotated local box around the same centre
@@ -395,7 +573,7 @@ export function drawElement(ctx: CanvasRenderingContext2D, el: BoardElement, zoo
       drawMindNode(ctx, el, zoom, editing);
       break;
     case "wire":
-      drawWire(ctx, el, zoom, editing);
+      drawWire(ctx, el, zoom, editing, editingPart);
       break;
     case "frame":
       drawFrame(ctx, el, zoom, editing);
