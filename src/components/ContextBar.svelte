@@ -3,6 +3,7 @@
   import { cssZoomRatio, toCssPx, uiZoomTick } from "../lib/uiZoom";
   import { BringToFront, SendToBack, Group, Ungroup, Lock, LockOpen, Trash2, X } from "@lucide/svelte";
   import type { Editor } from "../lib/canvas/editor";
+  import { flatten } from "../lib/canvas/connectors";
   import { isMac } from "../lib/platform";
   import {
     PALETTE,
@@ -338,7 +339,7 @@
     const scaled = zrV !== 1 && !!barEl;
     const barH = scaled ? barEl!.offsetHeight * zrV : 42;
     const gap = 28;
-    const top = mindOnly
+    let top = mindOnly
       ? map.y + map.h + gap <= editor.viewport.h - (scaled ? barH + 22 : 64)
         ? map.y + map.h + gap
         : Math.max(56, map.y - (scaled ? barH + 22 : 64))
@@ -349,10 +350,88 @@
     // narrower in viewport pixels, so centre it on its measured width instead.
     const zr = (void $uiZoomTick, cssZoomRatio());
     const barW = zr !== 1 && barEl ? barEl.offsetWidth * zr : 460;
-    const left =
+    let left =
       zr !== 1 && barEl
         ? Math.max(80, Math.min(editor.viewport.w - barW - 60, b.x + b.w / 2 - barW / 2))
         : Math.max(80, Math.min(editor.viewport.w - 560, b.x + b.w / 2 - 230));
+    // Keep an upward connection and its arrowhead visible: move the bar when it would hide
+    // the preview or the existing connector above the selected element.
+    if (!mindOnly && sel.length === 1 && first.type !== "connector" && top < b.y) {
+      const activeConnection = editor.activeQuickConnection();
+      const connections: ConnectorElement[] =
+        activeConnection && activeConnection.start.id === first.id ? [activeConnection] : [];
+      for (const id of editor.scene.connectorsOf(first.id)) {
+        const con = editor.scene.get(id);
+        if (con?.type === "connector" && con.start.id !== con.end.id) connections.push(con);
+      }
+      const cam = editor.camera;
+      const height = (barEl?.offsetHeight || 42) * zrV;
+      const covered = (l: number, t: number, con: ConnectorElement) => {
+        const minX = l - 4,
+          maxX = l + barW + 4,
+          minY = t - 4,
+          maxY = t + height + 4;
+        const pts = flatten(con).map((p) => ({ x: p.x * cam.zoom + cam.ox, y: p.y * cam.zoom + cam.oy }));
+        for (let k = 1; k < pts.length; k++) {
+          const p = pts[k - 1]!,
+            q = pts[k]!;
+          if (Math.max(p.x, q.x) < minX || Math.min(p.x, q.x) > maxX) continue;
+          if (Math.max(p.y, q.y) < minY || Math.min(p.y, q.y) > maxY) continue;
+          // Quick-add connectors are elbow routes made of horizontal and vertical segments.
+          // For other routes, require the diagonal to cross the bar as well.
+          if (p.x === q.x || p.y === q.y) return true;
+          const slope = (q.y - p.y) / (q.x - p.x);
+          const x1 = Math.max(minX, Math.min(p.x, q.x));
+          const x2 = Math.min(maxX, Math.max(p.x, q.x));
+          const y1 = p.y + slope * (x1 - p.x);
+          const y2 = p.y + slope * (x2 - p.x);
+          if (Math.max(y1, y2) >= minY && Math.min(y1, y2) <= maxY) return true;
+        }
+        return false;
+      };
+      const upward = connections.filter(
+        (con) => con.start.id === first.id && con.start.side === "top" && con.end.id !== null,
+      );
+      if (upward.some((con) => covered(left, top, con))) {
+        const candidates = [{ left, top: b.y + b.h + gap }];
+        for (const con of upward) {
+          const target = con.end.id ? editor.scene.get(con.end.id) : undefined;
+          if (target)
+            candidates.push({
+              left,
+              top: target.y * cam.zoom + cam.oy - height - gap,
+            });
+        }
+        const middle = b.y + b.h / 2 - height / 2;
+        candidates.push({ left: b.x + b.w + gap, top: middle }, { left: b.x - barW - gap, top: middle });
+        // Side positions must leave room for the whole bar on screen.
+        const visible = candidates.filter(
+          (p) =>
+            p.top >= 56 &&
+            p.top + height <= editor.viewport.h - 22 &&
+            p.left >= 60 &&
+            p.left + barW <= editor.viewport.w - 12,
+        );
+        const score = (p: { left: number; top: number }) =>
+          connections.reduce(
+            (n, con) => n + (covered(p.left, p.top, con) ? (con === activeConnection ? 10 : 1) : 0),
+            0,
+          );
+        let best: { left: number; top: number } | undefined;
+        let bestScore = Infinity;
+        for (const p of visible) {
+          const n = score(p);
+          if (n < bestScore) {
+            best = p;
+            bestScore = n;
+          }
+        }
+        if (best) {
+          top = best.top;
+          left = best.left;
+        }
+      }
+    }
     const types = new Set(sel.map((e) => e.type));
     const only = types.size === 1 ? first.type : null;
     const conn = only === "connector" ? (first as ConnectorElement) : null;

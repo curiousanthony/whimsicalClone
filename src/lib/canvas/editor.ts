@@ -36,6 +36,7 @@ import {
   projectOntoPolyline,
 } from "./connectors";
 import { snapSpacing, snapToObjects, type Guide } from "./snapping";
+import { directionalRect, findQuickAddTarget, OPPOSITE_SIDE, quickAddConnector } from "./quickAdd";
 import {
   DEVICE_LABELS,
   DEVICE_SIZES,
@@ -243,6 +244,8 @@ type Interaction =
       from: { id: ElementId | null; side: Side | null; x: number; y: number };
       /** Started on a connection dot: a click without drag quick-adds a shape on that side. */
       dot: Side | null;
+      /** Existing element the quick-add handle pointed to when the gesture began. */
+      suggested?: ElementId | null;
     }
   | { kind: "endpoint"; tx: Transaction; id: ElementId; which: "start" | "end" }
   | {
@@ -421,6 +424,8 @@ export class Editor {
   /** Element showing connection dots, and the dot under the pointer. */
   dotsFor: ElementId | null = null;
   hoverDot: Side | null = null;
+  /** After connecting to an existing element, keep the result visible until the pointer leaves. */
+  private dismissedQuickPreview: { id: ElementId; side: Side; revision: number } | null = null;
   /** Drop target while dragging a connector end. */
   targetId: ElementId | null = null;
   hoverHandle: Handle | null = null;
@@ -869,12 +874,36 @@ export class Editor {
    * Hovering a quick-add trigger (Whimsical): a gray preview arrow plus a ghost of the shape a click
    * would add, straight ahead or in the next free tree-branch slot.
    */
-  quickAddPreview(): { connector: ConnectorElement; ghost: BoardElement | null; branched: boolean } | null {
+  quickAddPreview(): {
+    connector: ConnectorElement;
+    ghost: BoardElement | null;
+    branched: boolean;
+    target?: BoardElement;
+  } | null {
     if (this.interaction.kind !== "idle" || !this.hoverDot || this.tool !== "select") return null;
     const host = this.triggerHost;
     const src = host ? this.scene.get(host) : undefined;
     if (!src || !isConnectable(src)) return null;
     const side = this.hoverDot;
+    const dismissed = this.dismissedQuickPreview;
+    if (
+      dismissed &&
+      dismissed.id === src.id &&
+      dismissed.side === side &&
+      dismissed.revision === this.scene.revision
+    )
+      return null;
+    const target = findQuickAddTarget(src, side, this.scene.ordered());
+    if (target) {
+      const base = withDefaultStyle(quickAddConnector(src, target, side));
+      const connector = {
+        ...base,
+        id: "__quick_preview",
+        style: { ...base.style, stroke: "#a9b6c2" },
+        ...connectorLayout(base, this.scene.data.elements),
+      } as ConnectorElement;
+      return { connector, ghost: null, branched: false, target };
+    }
     const plan = this.quickAddPlan(src, side);
     const copy = cloneElements([src], 0, 0)[0]!;
     const ghost = {
@@ -897,6 +926,18 @@ export class Editor {
       ...connectorLayout(base, els),
     } as ConnectorElement;
     return { connector, ghost, branched: plan.branched };
+  }
+
+  /** Connection previewed or dragged toward an existing element by a quick-add handle. */
+  activeQuickConnection(): ConnectorElement | null {
+    const i = this.interaction;
+    const c =
+      i.kind === "connect" && i.dot && i.id && i.suggested
+        ? this.scene.get(i.id)
+        : this.quickAddPreview()?.connector;
+    if (!c || c.type !== "connector") return null;
+    if (c.end.id === "__quick_ghost") return null;
+    return c;
   }
 
   /** Element whose quick-add triggers are drawn: the single selected shape, else the hovered one. */
@@ -1231,6 +1272,7 @@ export class Editor {
         id: null,
         from: { id: el.id, side: dot, x: world.x, y: world.y },
         dot,
+        suggested: findQuickAddTarget(el, dot, this.scene.ordered())?.id ?? null,
       };
       return this.notify();
     }
@@ -1370,6 +1412,11 @@ export class Editor {
         const dotsFor = handle || inkTool ? null : this.dotsTarget(screen, world);
         if (dotsFor !== this.dotsFor) this.dotsFor = dotsFor;
         const hoverDot = dotsFor ? this.dotAt(screen) : null;
+        if (
+          this.dismissedQuickPreview &&
+          (hoverDot !== this.dismissedQuickPreview.side || dotsFor !== this.dismissedQuickPreview.id)
+        )
+          this.dismissedQuickPreview = null;
         const hover =
           this.tool === "select" && !inkTool && !handle && !hoverDot
             ? (this.hitTest(world)?.id ?? this.mindToggleAt(world))
@@ -1667,8 +1714,10 @@ export class Editor {
         if (!i.tx) {
           // click on a quick-add trigger: add a connected copy on that side and type into it
           if (i.dot && i.from.id) {
+            const before = this.scene.get(i.from.id);
+            const existing = before ? findQuickAddTarget(before, i.dot, this.scene.ordered()) : null;
             const added = this.quickAdd(i.from.id, i.dot);
-            if (added && hasText(added) && added.type !== "sticky") editAfter = added.id;
+            if (added && !existing && hasText(added) && added.type !== "sticky") editAfter = added.id;
           }
           break;
         }
@@ -2055,6 +2104,23 @@ export class Editor {
     // skip the connector being drawn: its own end sits under the pointer
     const target = this.dropTarget(world, i.id);
     const valid = target && target.id !== i.from.id ? target : null;
+    const src = i.from.id ? this.scene.get(i.from.id) : undefined;
+    const suggested = i.suggested ? this.scene.get(i.suggested) : undefined;
+    if (src && suggested && i.dot) {
+      const p = directionalRect(src, { ...world, w: 0, h: 0 }, i.dot);
+      const t = directionalRect(src, suggested, i.dot);
+      const span = i.dot === "top" || i.dot === "bottom" ? src.w : src.h;
+      const inGap = p.x >= 0 && p.x <= t.x + 1 && p.y >= Math.min(0, t.y) && p.y <= Math.max(span, t.y + t.h);
+      // Dragging toward the previewed target keeps that preview until release.
+      // Dropping on another element still connects to the element the user chose.
+      if (valid?.id === suggested.id || (!valid && (!target || target.id === src.id) && inGap)) {
+        this.targetId = suggested.id;
+        i.tx.update(i.id!, {
+          end: { id: suggested.id, side: OPPOSITE_SIDE[i.dot], x: suggested.x, y: suggested.y },
+        });
+        return;
+      }
+    }
     this.targetId = valid?.id ?? null;
     i.tx.update(i.id!, {
       end: valid
@@ -2182,6 +2248,14 @@ export class Editor {
     const src = this.scene.get(id);
     if (!src || !isConnectable(src)) return null;
     const sticky = src.type === "sticky";
+    const target = findQuickAddTarget(src, side, this.scene.ordered());
+    if (target) {
+      const connector = withDefaultStyle(quickAddConnector(src, target, side));
+      // Keep the source selected and leave the existing target's text untouched.
+      this.scene.transact("Add connector", (tx) => tx.add(connector), [src.id]);
+      this.dismissedQuickPreview = { id: src.id, side, revision: this.scene.revision };
+      return target;
+    }
     const plan = this.quickAddPlan(src, side);
     const x = plan.x;
     const y = plan.y;
