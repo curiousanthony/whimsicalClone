@@ -63,7 +63,7 @@ Press `?` inside any board to open the in-app shortcut sheet, or `⌘K` for the 
 | `⌘C` / `⌘X` / `⌘V` | Copy / Cut / Paste |
 | `⌘D` | Duplicate |
 | `⌥` + drag | Duplicate while dragging |
-| `⌥` + `Arrow` | Quick-add connected shape in that direction |
+| `⌥` + `Arrow` | Quick-add: connect to an existing shape in that direction, or create a connected shape ([rules](quick-add.md)) |
 | `⌘A` | Select all |
 | `Backspace` / `Delete` | Delete selection |
 | `⌘⇧C` | Copy selection as PNG |

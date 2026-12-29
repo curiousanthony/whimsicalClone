@@ -58,6 +58,7 @@
       tableTarget: editor.tableTarget,
       guides: editor.guides,
       targetId: editor.targetId,
+      dropContainerId: editor.dropContainerId,
       dotsFor: editor.isTransforming || editor.interactionKind === "marquee" ? null : editor.triggerHost,
       hoverDot: editor.hoverDot,
       hoverTabEnd: editor.hoverTabEnd,
