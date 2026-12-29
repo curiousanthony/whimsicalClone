@@ -113,7 +113,8 @@ export class Library {
     const lib = new Library(fs, await fs.appDataDir());
     await lib.loadIndex();
     for (const d of [lib.libraryDir, lib.backupDir, lib.root]) await fs.cleanupTemp(d).catch(() => 0);
-    await lib.discardAbandonedNewBoards();
+    // cleanup trouble must never keep the library (and the Home screen) from loading
+    await lib.discardAbandonedNewBoards().catch(() => {});
     return lib;
   }
 
@@ -164,11 +165,29 @@ export class Library {
       return [];
     }
   }
+  private untouchedDirty = false;
+  private untouchedRetry: ReturnType<typeof setTimeout> | null = null;
+  /**
+   * Writes untouched.json. A failed write stays pending and is retried, so a "kept" board is not
+   * deleted on the next launch just because clearing its marker failed once.
+   */
   private saveUntouched(): Promise<void> {
-    const snapshot = JSON.stringify([...this.untouched]);
-    this.untouchedWrite = this.untouchedWrite.then(() =>
-      this.fs.writeTextAtomic(this.untouchedPath, snapshot).catch(() => {}),
-    );
+    this.untouchedDirty = true;
+    this.untouchedWrite = this.untouchedWrite.then(async () => {
+      if (!this.untouchedDirty) return;
+      const snapshot = JSON.stringify([...this.untouched]);
+      try {
+        await this.fs.writeTextAtomic(this.untouchedPath, snapshot);
+        this.untouchedDirty = false;
+      } catch {
+        if (!this.untouchedRetry) {
+          this.untouchedRetry = setTimeout(() => {
+            this.untouchedRetry = null;
+            if (this.untouchedDirty) void this.saveUntouched();
+          }, 2000);
+        }
+      }
+    });
     return this.untouchedWrite;
   }
   /** Remember a board just made with "New board" (call right after createBoard). */
@@ -203,10 +222,15 @@ export class Library {
       }
       discard = !!data && data.order.length === 0 && Object.keys(data.elements).length === 0;
     }
+    if (!discard || !e) {
+      this.untouched.delete(id);
+      await this.saveUntouched();
+      return false;
+    }
+    // keep the marker on disk until the deletion is complete, so a crash midway is finished on next launch
+    await this.deleteForever(id);
     this.untouched.delete(id);
     await this.saveUntouched();
-    if (!discard || !e) return false;
-    await this.deleteForever(id);
     // the previous index is kept as index.json.bak: rewrite it too, so no trace of the board is left
     await this.saveIndex();
     return true;

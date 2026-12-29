@@ -114,13 +114,19 @@
     // ...placed under the whole map (or above it when there is no room below).
     const map = mindOnly ? (editor.mindMapScreenBounds() ?? b) : b;
     // clear of the whole map, so the bar never covers sibling branches: below it, or above it
+    // With CSS zoom (browser build) the bar is taller or shorter in viewport pixels: use its measured
+    // height so it keeps the same gap and stays on screen. At 100% the original offsets are kept.
+    const zrV = (void $uiZoomTick, cssZoomRatio());
+    const scaled = zrV !== 1 && !!barEl;
+    const barH = scaled ? barEl!.offsetHeight * zrV : 42;
+    const gap = 28;
     const top = mindOnly
-      ? map.y + map.h + 28 <= editor.viewport.h - 64
-        ? map.y + map.h + 28
-        : Math.max(56, map.y - 64)
-      : b.y - 70 >= 56
-        ? b.y - 70
-        : Math.min(b.y + b.h + 28, editor.viewport.h - 64);
+      ? map.y + map.h + gap <= editor.viewport.h - (scaled ? barH + 22 : 64)
+        ? map.y + map.h + gap
+        : Math.max(56, map.y - (scaled ? barH + 22 : 64))
+      : b.y - (scaled ? barH + gap : 70) >= 56
+        ? b.y - (scaled ? barH + gap : 70)
+        : Math.min(b.y + b.h + gap, editor.viewport.h - (scaled ? barH + 22 : 64));
     // The 400px-wide assumption holds at 100%; with CSS zoom (browser build) the bar is wider or
     // narrower in viewport pixels, so centre it on its measured width instead.
     const zr = (void $uiZoomTick, cssZoomRatio());

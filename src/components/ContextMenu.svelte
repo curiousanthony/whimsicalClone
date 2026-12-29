@@ -114,7 +114,9 @@
     const r = node.getBoundingClientRect();
     const dy = Math.max(0, r.bottom - (window.innerHeight - 8));
     const dx = r.right > window.innerWidth - 8 ? -(r.width + (node.parentElement?.offsetWidth ?? 0)) : 0;
-    if (dx || dy) node.style.transform = "translate(" + dx + "px, " + -dy + "px)";
+    if (dx || dy)
+      node.style.transform =
+        "translate(" + toCssPx(dx, $uiZoomTick) + "px, " + toCssPx(-dy, $uiZoomTick) + "px)";
   }
   /** One chip per key, as Whimsical shows them: "⌥⌘C" → ⌥ ⌘ C, "Ctrl+Alt+C" → Ctrl Alt C. */
   function chips(k: string): string[] {
@@ -452,6 +454,7 @@
   let menu: HTMLElement | undefined = $state();
   let pos = $state(untrack(() => ({ x, y })));
   $effect(() => {
+    void $uiZoomTick; // the menu grows or shrinks with UI zoom: fit it again
     if (!menu) return;
     const r = menu.getBoundingClientRect();
     pos = {

@@ -73,25 +73,71 @@
     menuCursor = null;
   }
   /** Moves a cursor-placed menu to <body>, so no scrolling or filtered ancestor can clip or offset it. */
-  function portal(node: HTMLElement) {
-    if (menuCursor) document.body.appendChild(node);
+  function portal(node: HTMLElement, _at: { x: number; y: number } | null) {
+    const home = node.parentElement;
+    const place = (_next: { x: number; y: number } | null = _at) => {
+      void _next;
+      if (menuCursor) {
+        if (node.parentElement !== document.body) document.body.appendChild(node);
+      } else if (home && node.parentElement !== home) {
+        // back to the "…" menu anchored to the card
+        home.appendChild(node);
+      }
+    };
+    place();
     return {
+      update: place,
       destroy() {
         node.remove();
       },
     };
   }
   /** Keeps a cursor-placed menu fully inside the window. */
+  let cursorMenuEl = $state<HTMLElement | null>(null);
+  /** "…" menu on a card near the bottom of the window opens upward instead of running off-screen. */
   function placeAtCursor(node: HTMLElement) {
-    const c = menuCursor;
-    if (!c) return;
-    const r = node.getBoundingClientRect();
-    const pad = 8;
-    menuPos = {
-      x: Math.max(pad, Math.min(c.x, window.innerWidth - r.width - pad)),
-      y: Math.max(pad, Math.min(c.y, window.innerHeight - r.height - pad)),
+    cursorMenuEl = node;
+    return {
+      destroy() {
+        if (cursorMenuEl === node) cursorMenuEl = null;
+      },
     };
   }
+  // Re-clamp whenever the cursor, the menu size (e.g. "Move to folder" expands) or the window changes.
+  $effect(() => {
+    const c = menuCursor;
+    const node = cursorMenuEl;
+    void moveFor;
+    void $uiZoomTick;
+    if (!node) return;
+    if (!c) {
+      const fit = () => {
+        node.classList.remove("up");
+        const r = node.getBoundingClientRect();
+        const up = r.bottom > window.innerHeight - 8 && r.height + 8 < r.top;
+        node.classList.toggle("up", up);
+      };
+      fit();
+      const ro = new ResizeObserver(fit);
+      ro.observe(node);
+      return () => ro.disconnect();
+    }
+    const clamp = () => {
+      const r = node.getBoundingClientRect();
+      const pad = 8;
+      const x = Math.max(pad, Math.min(c.x, window.innerWidth - r.width - pad));
+      const y = Math.max(pad, Math.min(c.y, window.innerHeight - r.height - pad));
+      if (x !== menuPos.x || y !== menuPos.y) menuPos = { x, y };
+    };
+    clamp();
+    const ro = new ResizeObserver(clamp);
+    ro.observe(node);
+    window.addEventListener("resize", clamp);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener("resize", clamp);
+    };
+  });
   let moveFor = $state<string | null>(null);
   let infoFor = $state<string | null>(null);
   let renaming = $state<string | null>(null);
@@ -520,7 +566,7 @@
                 class:at-cursor={!!menuCursor}
                 style:left={menuCursor ? `${toCssPx(menuPos.x, $uiZoomTick)}px` : undefined}
                 style:top={menuCursor ? `${toCssPx(menuPos.y, $uiZoomTick)}px` : undefined}
-                use:portal
+                use:portal={menuCursor}
                 use:placeAtCursor
                 role="menu"
                 tabindex="-1"
@@ -1030,6 +1076,10 @@
     z-index: 30;
     display: flex;
     flex-direction: column;
+  }
+  .menu.up {
+    top: auto;
+    bottom: 30px;
   }
   .menu.at-cursor {
     position: fixed;

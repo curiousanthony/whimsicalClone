@@ -88,16 +88,31 @@ async fn fs_cleanup_temp(dir: String) -> Result<usize, String> {
 
 /// "Show in Finder": opens Finder with the board file selected. If the file is gone (moved or deleted),
 /// opens the folder it was in instead.
+///
+/// Async, and the existence checks run on a helper thread with a timeout: a board saved on a NAS that
+/// stopped responding must not freeze the window (same approach as `fs_status`).
 #[tauri::command]
-fn reveal_in_finder(path: String) -> Result<(), String> {
+async fn reveal_in_finder(path: String) -> Result<(), String> {
     let p = PathBuf::from(&path);
+    let probe = p.clone();
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let exists = probe.exists();
+        let parent = probe.parent().map(|d| d.exists()).unwrap_or(false);
+        let _ = tx.send((exists, parent));
+    });
+    // On timeout the volume is not answering: still ask Finder to reveal it rather than block here.
+    let (exists, parent) = tauri::async_runtime::spawn_blocking(move || rx.recv_timeout(Duration::from_secs(3)))
+        .await
+        .map_err(|e| format!("Io: {e}"))?
+        .unwrap_or((true, true));
     #[cfg(target_os = "macos")]
     {
         let mut cmd = std::process::Command::new("open");
-        if p.exists() {
+        if exists {
             cmd.arg("-R").arg(&p);
-        } else if let Some(dir) = p.parent().filter(|d| d.exists()) {
-            cmd.arg(dir);
+        } else if parent {
+            cmd.arg(p.parent().unwrap_or(&p));
         } else {
             return Err(format!("NotFound: {path}"));
         }
@@ -105,10 +120,15 @@ fn reveal_in_finder(path: String) -> Result<(), String> {
     }
     #[cfg(not(target_os = "macos"))]
     {
-        let dir = if p.is_dir() { Some(p.clone()) } else { p.parent().map(|d| d.to_path_buf()) };
+        let _ = exists;
+        let dir = p.parent().map(|d| d.to_path_buf());
         match dir {
-            Some(d) => std::process::Command::new("xdg-open").arg(d).spawn().map(|_| ()).map_err(|e| format!("Io: {e}")),
-            None => Err(format!("NotFound: {path}")),
+            Some(d) if parent => std::process::Command::new("xdg-open")
+                .arg(d)
+                .spawn()
+                .map(|_| ())
+                .map_err(|e| format!("Io: {e}")),
+            _ => Err(format!("NotFound: {path}")),
         }
     }
 }

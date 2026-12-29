@@ -67,7 +67,9 @@
         const { getCurrentWindow } = await import("@tauri-apps/api/window");
         // flush the open board before the window closes (⌘Q / red button)
         unlisten = await getCurrentWindow().onCloseRequested(async () => {
-          if (open) await leaveBoard(open);
+          await serialize(async () => {
+            if (open) await leaveBoard(open);
+          });
         });
       }
     })();
@@ -117,7 +119,11 @@
     }
   }
 
-  async function openBoard(id: string, opts: { fresh?: boolean } = {}) {
+  function openBoard(id: string, opts: { fresh?: boolean } = {}) {
+    return serialize(() => openBoardNow(id, opts));
+  }
+
+  async function openBoardNow(id: string, opts: { fresh?: boolean } = {}) {
     if (!lib) return;
     // opening another board leaves the current one (normally boards are opened from Home)
     if (open && open.entry.id !== id) {
@@ -147,7 +153,22 @@
     }
   }
 
+  /**
+   * Board transitions (open, new, back to Home) run one after another, so a board can't be reopened
+   * while the previous visit is still being closed and possibly discarded.
+   */
+  let transition: Promise<unknown> = Promise.resolve();
+  function serialize<T>(fn: () => Promise<T>): Promise<T> {
+    const next = transition.then(fn, fn);
+    transition = next.catch(() => {});
+    return next;
+  }
+
   async function goHome() {
+    await serialize(leaveToHome);
+  }
+
+  async function leaveToHome() {
     if (!open) return;
     const o = open;
     open = null;
@@ -163,12 +184,13 @@
 
   const actions: HomeActions = {
     open: (id) => void openBoard(id),
-    newBoard: async (folderId) => {
-      if (!lib) return;
-      const e = await lib.createBoard({ folderId });
-      await lib.markNewBoard(e.id);
-      await openBoard(e.id, { fresh: true });
-    },
+    newBoard: (folderId) =>
+      void serialize(async () => {
+        if (!lib) return;
+        const e = await lib.createBoard({ folderId });
+        await lib.markNewBoard(e.id);
+        await openBoardNow(e.id, { fresh: true });
+      }),
     saveAs: async (id) => {
       const e = lib?.get(id);
       if (!lib || !e) return;
