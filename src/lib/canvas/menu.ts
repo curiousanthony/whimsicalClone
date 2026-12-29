@@ -378,13 +378,16 @@ export function pasteAsMindMap(editor: Editor, text: string, at: Point): number 
 
 /** Reverse direction: swaps a connector's ends (and its arrowheads stay where they point). */
 export function reverseConnectors(editor: Editor) {
-  editor.updateSelected("Reverse direction", (e) =>
+  editor.updateSelected("Swap endpoints", (e) =>
     e.type === "connector"
       ? ({
-          start: e.end,
-          end: e.start,
           arrowStart: e.arrowEnd,
           arrowEnd: e.arrowStart,
+          arrowStartLast:
+            e.arrowEndLast ?? (e.arrowEnd !== "none" && e.arrowEnd !== "triangle" ? e.arrowEnd : undefined),
+          arrowEndLast:
+            e.arrowStartLast ??
+            (e.arrowStart !== "none" && e.arrowStart !== "triangle" ? e.arrowStart : undefined),
         } as Partial<BoardElement>)
       : {},
   );

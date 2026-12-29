@@ -1,12 +1,29 @@
 <script lang="ts">
-  import { ICON_PATHS } from "../../lib/canvas/icon-data";
+  import type { IconVariant } from "../../lib/canvas/types";
   import {
     DEFAULT_RECENT_ICONS,
     WHIMSICAL_ICON_CATEGORIES,
     hasIcon,
     iconLabel,
+    iconPaths,
     searchIcons,
   } from "../../lib/canvas/icons";
+
+  const MULTI_COLORS = [
+    "#E85D5D",
+    "#2987D7",
+    "#26AFA0",
+    "#E8843C",
+    "#7B5CF3",
+    "#D654A8",
+    "#F0C54F",
+    "#3AA14B",
+  ];
+  function multiColorFor(name: string): string {
+    let h = 0;
+    for (let i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) | 0;
+    return MULTI_COLORS[Math.abs(h) % MULTI_COLORS.length]!;
+  }
 
   const RECENT_KEY = "whimsy:recent-icons";
 
@@ -46,8 +63,11 @@
     side = "left",
     showSideToggle = true,
     allowTopSide = false,
+    showVariantToggle = false,
+    variant = "outline",
     onSelect,
     onSideChange,
+    onVariantChange,
     onRemove,
     onClose,
   }: {
@@ -55,8 +75,11 @@
     side?: "left" | "top" | "right";
     showSideToggle?: boolean;
     allowTopSide?: boolean;
-    onSelect: (name: string) => void;
+    showVariantToggle?: boolean;
+    variant?: IconVariant;
+    onSelect: (name: string, variant?: IconVariant) => void;
     onSideChange?: (side: "left" | "top" | "right") => void;
+    onVariantChange?: (v: IconVariant) => void;
     onRemove: () => void;
     onClose: () => void;
   } = $props();
@@ -81,7 +104,7 @@
     const next = [name, ...recents.filter((n) => n !== name)].slice(0, 6);
     recents = next;
     saveRecents(next);
-    onSelect(name);
+    onSelect(name, variant);
   }
 
   function handleRemove() {
@@ -152,6 +175,74 @@
         e.stopPropagation();
       }}
     />
+    {#if showVariantToggle}
+      <div class="cb-var-seg" role="radiogroup" aria-label="Icon style">
+        <button
+          type="button"
+          class="cb-var-btn"
+          class:active={variant === "colour"}
+          role="radio"
+          aria-checked={variant === "colour"}
+          aria-label="Multicolor"
+          title="Multicolor"
+          onclick={() => onVariantChange?.("colour")}
+        >
+          <svg viewBox="0 0 14 14" width="14" height="14" aria-hidden="true">
+            <rect x="1.5" y="1.5" width="5.5" height="5.5" rx="1" fill="#e5484d" stroke="none" />
+            <rect x="7" y="1.5" width="5.5" height="5.5" rx="1" fill="#f0c54f" stroke="none" />
+            <rect x="1.5" y="7" width="5.5" height="5.5" rx="1" fill="#2987d7" stroke="none" />
+            <rect x="7" y="7" width="5.5" height="5.5" rx="1" fill="#26afa0" stroke="none" />
+            <rect
+              x="1.5"
+              y="1.5"
+              width="11"
+              height="11"
+              rx="2"
+              fill="none"
+              stroke="#ffffff"
+              stroke-width="1.2"
+            />
+          </svg>
+        </button>
+        <button
+          type="button"
+          class="cb-var-btn"
+          class:active={variant === "filled"}
+          role="radio"
+          aria-checked={variant === "filled"}
+          aria-label="Fill"
+          title="Fill"
+          onclick={() => onVariantChange?.("filled")}
+        >
+          <svg viewBox="0 0 14 14" width="14" height="14" aria-hidden="true">
+            <rect x="2" y="2" width="10" height="10" rx="2" fill="#ffffff" stroke="none" />
+          </svg>
+        </button>
+        <button
+          type="button"
+          class="cb-var-btn"
+          class:active={variant === "outline"}
+          role="radio"
+          aria-checked={variant === "outline"}
+          aria-label="Outline"
+          title="Outline"
+          onclick={() => onVariantChange?.("outline")}
+        >
+          <svg viewBox="0 0 14 14" width="14" height="14" aria-hidden="true">
+            <rect
+              x="2.2"
+              y="2.2"
+              width="9.6"
+              height="9.6"
+              rx="1.8"
+              fill="none"
+              stroke="#ffffff"
+              stroke-width="1.5"
+            />
+          </svg>
+        </button>
+      </div>
+    {/if}
   </div>
 
   <div class="cb-picker-body">
@@ -173,9 +264,25 @@
               aria-label={name}
               onclick={() => chooseIcon(name)}
             >
-              <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
-                {#each ICON_PATHS[name] ?? [] as d (d)}
-                  <path {d} />
+              <svg
+                viewBox="0 0 24 24"
+                width="20"
+                height="20"
+                aria-hidden="true"
+                style:color={showVariantToggle && variant === "colour" ? multiColorFor(name) : undefined}
+              >
+                {#each iconPaths(name) as p (p.d)}
+                  <path
+                    d={p.d}
+                    fill={showVariantToggle && p.closed
+                      ? variant === "filled"
+                        ? "currentColor"
+                        : variant === "colour"
+                          ? "currentColor"
+                          : "none"
+                      : "none"}
+                    fill-opacity={showVariantToggle && variant === "colour" && p.closed ? 0.35 : 1}
+                  />
                 {/each}
               </svg>
             </button>
@@ -197,9 +304,25 @@
             aria-label={name}
             onclick={() => chooseIcon(name)}
           >
-            <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
-              {#each ICON_PATHS[name] ?? [] as d (d)}
-                <path {d} />
+            <svg
+              viewBox="0 0 24 24"
+              width="20"
+              height="20"
+              aria-hidden="true"
+              style:color={showVariantToggle && variant === "colour" ? multiColorFor(name) : undefined}
+            >
+              {#each iconPaths(name) as p (p.d)}
+                <path
+                  d={p.d}
+                  fill={showVariantToggle && p.closed
+                    ? variant === "filled"
+                      ? "currentColor"
+                      : variant === "colour"
+                        ? "currentColor"
+                        : "none"
+                    : "none"}
+                  fill-opacity={showVariantToggle && variant === "colour" && p.closed ? 0.35 : 1}
+                />
               {/each}
             </svg>
           </button>
@@ -334,9 +457,38 @@
     padding: 0 24px;
   }
   .cb-search-wrap {
+    display: flex;
+    align-items: center;
+    gap: 6px;
     background: var(--cb-input-bg, #0f171f);
-    padding: 8px 12px;
+    padding: 8px 10px 8px 12px;
     flex-shrink: 0;
+  }
+  .cb-var-seg {
+    display: inline-flex;
+    align-items: center;
+    border-radius: 5px;
+    background: rgba(255, 255, 255, 0.08);
+    padding: 1px;
+    gap: 1px;
+    flex-shrink: 0;
+  }
+  .cb-var-btn {
+    width: 24px;
+    height: 22px;
+    padding: 0;
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+  }
+  .cb-var-btn:hover:not(.active) {
+    background: var(--cb-hover, #3a4a59);
+  }
+  .cb-var-btn.active {
+    background: var(--cb-active, #2987d7);
   }
   .cb-search-input {
     width: 100%;

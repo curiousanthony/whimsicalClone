@@ -10,7 +10,7 @@ import type {
 } from "./types";
 
 /** Gap between an attached end and the element's outline, and the stub length before the first bend. */
-export const END_GAP = 4;
+export const END_GAP = 3;
 const STUB = 20;
 
 const DIR: Record<Side, Point> = {
@@ -250,12 +250,15 @@ export function distToPolyline(p: Point, pts: Point[]): number {
   return d;
 }
 
-/** Point halfway along the polyline (where the label sits). */
-export function midpoint(pts: Point[]): Point {
+/** Point at fraction `t` (0..1) along the polyline. */
+export function pointAt(pts: Point[], t: number): Point {
+  if (pts.length === 0) return { x: 0, y: 0 };
+  if (pts.length === 1) return pts[0]!;
   let total = 0;
   for (let i = 1; i < pts.length; i++)
     total += Math.hypot(pts[i]!.x - pts[i - 1]!.x, pts[i]!.y - pts[i - 1]!.y);
-  let left = total / 2;
+  const clamped = Math.max(0, Math.min(1, t));
+  let left = total * clamped;
   for (let i = 1; i < pts.length; i++) {
     const a = pts[i - 1]!;
     const b = pts[i]!;
@@ -264,5 +267,41 @@ export function midpoint(pts: Point[]): Point {
       return { x: a.x + ((b.x - a.x) * left) / seg, y: a.y + ((b.y - a.y) * left) / seg };
     left -= seg;
   }
-  return pts[0] ?? { x: 0, y: 0 };
+  return pts[pts.length - 1] ?? { x: 0, y: 0 };
+}
+
+/** Projects world point `p` onto polyline `pts`, returning the closest fraction `t` (0..1). */
+export function projectOntoPolyline(pts: Point[], p: Point): number {
+  if (pts.length < 2) return 0.5;
+  let total = 0;
+  const segLens: number[] = [];
+  for (let i = 1; i < pts.length; i++) {
+    const len = Math.hypot(pts[i]!.x - pts[i - 1]!.x, pts[i]!.y - pts[i - 1]!.y);
+    segLens.push(len);
+    total += len;
+  }
+  if (total < 1e-6) return 0.5;
+  let bestDist = Infinity;
+  let bestAlong = total / 2;
+  let acc = 0;
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1]!;
+    const b = pts[i]!;
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const len2 = dx * dx + dy * dy;
+    const u = len2 === 0 ? 0 : Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / len2));
+    const d = Math.hypot(p.x - (a.x + u * dx), p.y - (a.y + u * dy));
+    if (d < bestDist) {
+      bestDist = d;
+      bestAlong = acc + u * segLens[i - 1]!;
+    }
+    acc += segLens[i - 1]!;
+  }
+  return Math.max(0, Math.min(1, bestAlong / total));
+}
+
+/** Point halfway along the polyline (where the label sits by default). */
+export function midpoint(pts: Point[]): Point {
+  return pointAt(pts, 0.5);
 }

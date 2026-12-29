@@ -21,7 +21,11 @@
   import type { Component } from "svelte";
   import type { ToolIcon } from "../../lib/canvas/toolbar";
 
-  let { icon, size = 20 }: { icon: ToolIcon; size?: number } = $props();
+  let {
+    icon,
+    size = 20,
+    strokeWidth = 1.75,
+  }: { icon: ToolIcon; size?: number; strokeWidth?: number } = $props();
   const MAP: Record<ToolIcon, Component<{ size?: number; strokeWidth?: number }>> = {
     diagram: Workflow,
     wireframe: PanelsTopLeft,
@@ -44,4 +48,4 @@
   const C = $derived(MAP[icon]);
 </script>
 
-<C {size} strokeWidth={1.75} />
+<C {size} strokeWidth={icon === "text" ? (1.5 * 24) / size : strokeWidth} />

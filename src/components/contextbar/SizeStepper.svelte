@@ -1,4 +1,7 @@
 <script lang="ts">
+  import { toCssPx } from "../../lib/uiZoom";
+  import BarIcon from "./BarIcon.svelte";
+  import { barTip } from "./tooltip.svelte";
   export interface SizeOption {
     id: string;
     label: string;
@@ -54,7 +57,7 @@
       }
       // Neither side fits: use the larger side and scroll inside the menu.
       up = above > below;
-      node.style.maxHeight = `${Math.max(80, Math.floor(up ? above : below))}px`;
+      node.style.maxHeight = `${Math.max(80, Math.floor(toCssPx(up ? above : below)))}px`;
       node.style.overflowY = "auto";
     };
     place();
@@ -75,12 +78,10 @@
     type="button"
     disabled={!canDecrease}
     aria-label="Decrease size"
-    title="Decrease size"
+    use:barTip={"Decrease size"}
     onclick={() => canDecrease && onSelect(options[index - 1]!.id)}
   >
-    <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
-      <path d="M3.5 8h9" />
-    </svg>
+    <BarIcon name="minus" />
   </button>
   <div class="cb-step-mid-wrap">
     <button
@@ -88,7 +89,7 @@
       class:open
       type="button"
       aria-label="Select size"
-      title="Select size"
+      use:barTip={"Select size"}
       aria-haspopup="listbox"
       aria-expanded={open}
       onclick={onToggle}
@@ -119,12 +120,10 @@
     type="button"
     disabled={!canIncrease}
     aria-label="Increase size"
-    title="Increase size"
+    use:barTip={"Increase size"}
     onclick={() => canIncrease && onSelect(options[index + 1]!.id)}
   >
-    <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
-      <path d="M3.5 8h9M8 3.5v9" />
-    </svg>
+    <BarIcon name="plus" />
   </button>
 </div>
 
@@ -133,9 +132,11 @@
     display: inline-flex;
     align-items: center;
     background: rgba(255, 255, 255, 0.08);
-    border-radius: 6px;
+    border-radius: 4px;
     padding: 0;
-    height: 30px;
+    margin: 0 5.5px;
+    flex-shrink: 0;
+    height: 28px;
   }
   .cb-step-mid-wrap {
     position: relative;
@@ -144,11 +145,11 @@
   }
   .cb-step-btn {
     position: relative;
-    height: 30px;
-    min-width: 28px;
-    padding: 0 7px;
+    height: 28px;
+    min-width: 32px;
+    padding: 0 4px;
     border: 0;
-    border-radius: 6px;
+    border-radius: 4px;
     background: transparent;
     color: #ffffff;
     display: inline-flex;
@@ -173,12 +174,6 @@
     opacity: 0.45;
     cursor: default;
   }
-  .cb-step-btn svg {
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 1.8;
-    stroke-linecap: round;
-  }
   .cb-step-mid {
     min-width: 34px;
     border-left: 1px solid rgba(255, 255, 255, 0.08);
@@ -187,13 +182,14 @@
   }
   .cb-corner {
     position: absolute;
-    right: 3px;
-    bottom: 3px;
+    right: 2px;
+    bottom: 1px;
     width: 0;
     height: 0;
     border-style: solid;
-    border-width: 0 0 5px 5px;
-    border-color: transparent transparent rgba(255, 255, 255, 0.55) transparent;
+    border-width: 0 0 4px 4px;
+    border-color: transparent transparent #79b3e8 transparent;
+    pointer-events: none;
   }
   .cb-size-menu {
     position: absolute;

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { toCssPx } from "../../lib/uiZoom";
   import { WHIMSICAL_COLORS } from "../../lib/canvas/style";
 
   export interface ColorSwatch {
@@ -157,7 +158,7 @@
       }
       // Neither side fits: use the larger side and scroll inside the menu.
       up = above > below;
-      node.style.maxHeight = `${Math.max(80, Math.floor(up ? above : below))}px`;
+      node.style.maxHeight = `${Math.max(80, Math.floor(toCssPx(up ? above : below)))}px`;
       node.style.overflowY = "auto";
     };
     place();
@@ -209,7 +210,7 @@
           aria-label={c.name}
           onclick={() => onSelect(c.hex)}
         >
-          <span class="cb-swatch-dot" style:background={c.hex} class:light={norm(c.hex) === "#FFFFFF"}></span>
+          <span class="cb-swatch-dot" style:background={c.hex}></span>
         </button>
       {/each}
       <button
@@ -365,9 +366,6 @@
   }
   .cb-swatch-cell.selected .cb-swatch-dot {
     border: 2px solid #ffffff;
-  }
-  .cb-swatch-dot.light {
-    box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.15);
   }
   .cb-plus-dot {
     width: 24px;

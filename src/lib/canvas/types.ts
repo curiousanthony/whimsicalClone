@@ -19,11 +19,14 @@ export interface ElementStyle {
 
 export type TextAlign = "left" | "center" | "right";
 
+export type TextValign = "top" | "middle" | "bottom";
+
 export interface TextStyle {
   /** Font size in world pixels. */
   size: number;
   bold: boolean;
   align: TextAlign;
+  valign?: TextValign;
 }
 
 export interface ElementBase {
@@ -49,13 +52,15 @@ export const SHAPE_KINDS = [
   "pill",
   "oval",
   "diamond",
+  "parallelogram",
+  "parallelogram-flipped",
   "trapezoid",
   "triangle",
   "hexagon",
   "cylinder",
   "bracket",
-  "star",
   "cloud",
+  "star",
 ] as const;
 export type ShapeKind = (typeof SHAPE_KINDS)[number];
 
@@ -68,6 +73,8 @@ export interface ShapeElement extends ElementBase {
   font: TextStyle;
   /** Optional icon drawn inside the shape (selection bar ▸ Add icon). */
   icon?: string | null;
+  /** Icon rendering variant for diagram shapes (Multicolor / Fill / Outline). */
+  iconVariant?: IconVariant;
 }
 
 /** Free text block: wraps at its width, height follows the text. */
@@ -90,7 +97,20 @@ export interface SectionElement extends ElementBase {
 }
 
 export type Side = "top" | "right" | "bottom" | "left";
-export type Arrowhead = "none" | "arrow" | "triangle" | "circle";
+export const CONNECTOR_ARROWHEADS = [
+  "zero-or-one",
+  "one",
+  "zero-or-many",
+  "one-or-many",
+  "arrow",
+  "circle",
+  "diamond",
+  "fork",
+] as const;
+export type ConnectorArrowheadKind = (typeof CONNECTOR_ARROWHEADS)[number];
+export type Arrowhead = "none" | ConnectorArrowheadKind | "triangle";
+export type ConnectorHopStyle = "arc" | "gap";
+export type ConnectorLabelBg = "none" | "solid";
 export type Routing = "elbow" | "straight" | "curved";
 
 export interface ConnectorEnd {
@@ -111,9 +131,22 @@ export interface ConnectorElement extends ElementBase {
   routing: Routing;
   arrowStart: Arrowhead;
   arrowEnd: Arrowhead;
+  /** Last non-"none" marker chosen for each end so toggling on/off restores it. */
+  arrowStartLast?: ConnectorArrowheadKind;
+  arrowEndLast?: ConnectorArrowheadKind;
   text: string;
-  /** Draw a small bridge where this connector crosses another line. */
+  /** Optional text styling for the connector label. */
+  font?: TextStyle;
+  /** Label text colour (defaults to #293744). */
+  labelColor?: string;
+  /** Label background style: "none" (default, line breaks around text) or "solid" (white pill). */
+  labelBg?: ConnectorLabelBg;
+  /** Label position along the connector polyline, 0..1 (default 0.5 = midpoint). */
+  labelPos?: number;
+  /** Draw a small hop where this connector crosses another line. */
   jump?: boolean;
+  /** Crossing hop style when jump is true: "gap" (clean break, Whimsical default) or "arc" (bridge). */
+  hopStyle?: ConnectorHopStyle;
   /** Routed polyline (curved: [p0, c1, c2, p3]). Recomputed whenever an end or attached element moves. */
   points: Point[];
 }

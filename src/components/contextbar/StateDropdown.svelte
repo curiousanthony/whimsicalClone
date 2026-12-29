@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { toCssPx } from "../../lib/uiZoom";
+  import { barTip } from "./tooltip.svelte";
   export interface StateOption {
     id: string;
     label: string;
@@ -48,7 +50,7 @@
       }
       // Neither side fits: use the larger side and scroll inside the menu.
       up = above > below;
-      node.style.maxHeight = `${Math.max(80, Math.floor(up ? above : below))}px`;
+      node.style.maxHeight = `${Math.max(80, Math.floor(toCssPx(up ? above : below)))}px`;
       node.style.overflowY = "auto";
     };
     place();
@@ -69,7 +71,7 @@
     class:open
     type="button"
     aria-label={ariaLabel}
-    title="{caption}: {current.label}"
+    use:barTip={`${caption}: ${current.label}`}
     aria-haspopup="menu"
     aria-expanded={open}
     onclick={onToggle}
@@ -130,8 +132,8 @@
   }
   .cb-state-btn {
     position: relative;
-    height: 32px;
-    padding: 2px 12px 2px 8px;
+    height: 28px;
+    padding: 2px 14px 2px 11px;
     border: 0;
     border-radius: 6px;
     background: transparent;
@@ -164,13 +166,14 @@
   }
   .cb-corner {
     position: absolute;
-    right: 3px;
-    bottom: 4px;
+    right: 2px;
+    bottom: 1px;
     width: 0;
     height: 0;
     border-style: solid;
-    border-width: 0 0 5px 5px;
-    border-color: transparent transparent rgba(255, 255, 255, 0.55) transparent;
+    border-width: 0 0 4px 4px;
+    border-color: transparent transparent #79b3e8 transparent;
+    pointer-events: none;
   }
   .cb-state-menu {
     position: absolute;

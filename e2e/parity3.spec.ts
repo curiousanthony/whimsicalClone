@@ -149,18 +149,26 @@ test("double-clicking a connector edits its label, and the line breaks around th
   expect(conn.text).toBe("Test");
   await page.mouse.move(1100, 750);
   await page.screenshot({ path: "docs/media/parity-2/27-connector-label-gap.png" });
-  // the line is not painted through the label: pixels just left of the text are canvas, not stroke
-  const px = await page.evaluate(
+  // the line is not painted through the label: pixels across the gap are canvas, not a continuous stroke
+  const lightCount = await page.evaluate(
     ([x, y]) => {
       const cv = document.querySelector<HTMLCanvasElement>("[data-testid='board-canvas']")!;
-      const d = cv
-        .getContext("2d")!
-        .getImageData(Math.round(x * devicePixelRatio), Math.round(y * devicePixelRatio), 1, 1).data;
-      return [d[0], d[1], d[2]];
+      const ctx = cv.getContext("2d")!;
+      let light = 0;
+      for (let dx = -16; dx <= 16; dx += 2) {
+        const d = ctx.getImageData(
+          Math.round((x + dx) * devicePixelRatio),
+          Math.round(y * devicePixelRatio),
+          1,
+          1,
+        ).data;
+        if (d[0]! > 220 && d[1]! > 220 && d[2]! > 220) light++;
+      }
+      return light;
     },
     [mx, my],
   );
-  expect(px[0]).toBeGreaterThan(170);
+  expect(lightCount).toBeGreaterThan(5);
 });
 
 test("shape and connector selection bars match Whimsical's controls", async ({ page }) => {
@@ -171,31 +179,32 @@ test("shape and connector selection bars match Whimsical's controls", async ({ p
   const bar = page.getByRole("toolbar", { name: "Selection" });
   await expect(bar).toBeVisible();
   for (const name of [
-    "Edit text",
-    "Switch shape",
-    "Colour",
-    "Solid",
+    "Add text",
+    "Change shape",
+    "Color",
+    "Fill",
     "Outline",
-    "Dashed",
+    "Dash",
     "Transparent",
     "Add icon",
     "Rotate",
     "Duplicate",
-    "More actions",
+    "More",
   ]) {
     await expect(
       bar.getByRole("button", { name, exact: true }).or(bar.getByRole("radio", { name, exact: true })),
     ).toBeVisible();
   }
-  await bar.getByRole("button", { name: "Colour" }).click();
-  await expect(page.getByRole("textbox", { name: "Custom colour hex" })).toBeVisible();
-  await page.getByRole("textbox", { name: "Custom colour hex" }).fill("#ff8800");
-  await page.getByRole("textbox", { name: "Custom colour hex" }).dispatchEvent("change");
-  expect(await page.evaluate(() => window.__wc!.scene.selected()[0]!.style.stroke)).toBe("#ff8800");
-  await expect(page.getByRole("textbox", { name: "Custom colour hex" })).toBeVisible();
-  await page.screenshot({ path: "docs/media/parity-2/28-shape-selection-bar-custom-colour.png" });
-  await bar.getByRole("button", { name: "Colour" }).click();
-  await bar.getByRole("button", { name: "More actions" }).click();
+  await bar.getByRole("button", { name: "Color", exact: true }).click();
+  await page.getByRole("button", { name: "Add custom color" }).click();
+  const hexInput = page.getByRole("textbox", { name: "Custom colour hex" });
+  await expect(hexInput).toBeVisible();
+  await hexInput.fill("#FF8800");
+  await page.getByRole("button", { name: "Save" }).click();
+  expect(await page.evaluate(() => window.__wc!.scene.selected()[0]!.style.stroke.toLowerCase())).toBe(
+    "#ff8800",
+  );
+  await bar.getByRole("button", { name: "More", exact: true }).click();
   const menu = page.getByRole("menu", { name: "Selection actions" });
   for (const name of [
     "Copy",
@@ -232,27 +241,25 @@ test("shape and connector selection bars match Whimsical's controls", async ({ p
   const selType = await page.evaluate(() => window.__wc!.scene.selected()[0]?.type);
   expect(selType).toBe("connector");
   for (const name of [
-    "Edit label",
-    "Line colour",
-    "Solid line",
-    "Dashed line",
-    "Thick line",
-    "Start arrowhead",
-    "Reverse direction",
-    "End arrowhead",
-    "Line jumps",
+    "Add text",
+    "Color",
+    "Outline",
+    "Dash",
+    "Fill",
+    "From endpoint",
+    "Swap endpoints",
+    "To endpoint",
+    "Line hops",
     "Elbow",
-    "Curved",
-    "Straight",
-    "Duplicate",
-    "More actions",
+    "Add like this",
+    "More",
   ]) {
     await expect(
       bar.getByRole("button", { name, exact: true }).or(bar.getByRole("radio", { name, exact: true })),
     ).toBeVisible();
   }
-  await bar.getByRole("radio", { name: "Thick line" }).click();
-  expect(await page.evaluate(() => window.__wc!.scene.selected()[0]!.style.strokeWidth)).toBe(7);
+  await bar.getByRole("radio", { name: "Fill", exact: true }).click();
+  expect(await page.evaluate(() => window.__wc!.scene.selected()[0]!.style.strokeWidth)).toBe(20);
   await page.screenshot({ path: "docs/media/parity-2/30-connector-selection-bar.png" });
   await page.keyboard.press("Escape");
   await page.mouse.click(a.x + 20, a.y + 20);

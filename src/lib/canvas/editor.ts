@@ -27,7 +27,14 @@ import {
   makeSticky,
   makeText,
 } from "./elements";
-import { connectorLayout, distToPolyline, flatten, midpoint, nearestSide } from "./connectors";
+import {
+  connectorLayout,
+  distToPolyline,
+  flatten,
+  nearestSide,
+  pointAt,
+  projectOntoPolyline,
+} from "./connectors";
 import { snapSpacing, snapToObjects, type Guide } from "./snapping";
 import {
   DEVICE_LABELS,
@@ -70,7 +77,7 @@ import { ICON_DEFAULT } from "./icons";
 import { registerArrangeBindings, type UiRequest } from "./arrange";
 import { PANELS } from "./toolbar";
 import { deleteKeepingConnections, saveAsDefaultStyle, withDefaultStyle } from "./menu";
-import { textHeight, LINE_HEIGHT } from "./text";
+import { textHeight, LINE_HEIGHT, wrapText, measurer, TEXT_SIZES_ALL } from "./text";
 import {
   WIRE_SLIDER_HEIGHTS,
   activeTabOf,
@@ -248,6 +255,7 @@ type Interaction =
     }
   | { kind: "erase"; tx: Transaction; last: Point; removed: number }
   | { kind: "wire-slider"; tx: Transaction; id: ElementId }
+  | { kind: "connector-label"; startScreen: Point; tx: Transaction | null; id: ElementId }
   | { kind: "wire-line-end"; tx: Transaction; id: ElementId; end: "p1" | "p2" }
   | { kind: "wire-ann-arrow"; tx: Transaction; id: ElementId }
   | { kind: "wire-tab-end"; id: ElementId; tab: number; startScreen: Point; dragged: boolean };
@@ -377,6 +385,18 @@ const labelFor = (tool: string) =>
  * Framework-free board editor: camera, tools, modes, pointer gestures, keyboard shortcuts and commands.
  * UI components feed it input events and re-render when it notifies.
  */
+function connectorLabelHitSize(el: ConnectorElement): { lw: number; lh: number } {
+  const font = { size: el.font?.size ?? 15, bold: el.font?.bold ?? false };
+  const lines = wrapText(el.text, 180, font);
+  const measure = measurer(font);
+  const width = Math.max(0, ...lines.map((line) => measure(line)));
+  const solid = el.labelBg === "solid";
+  return {
+    lw: Math.max(24, width + (solid ? 28 : 14)),
+    lh: font.size * LINE_HEIGHT * lines.length + (solid ? 22 : 8),
+  };
+}
+
 export class Editor {
   readonly scene: Scene;
   camera: Camera = defaultCamera();
@@ -726,9 +746,8 @@ export class Editor {
           return el;
         // the label sits in a gap of the line: clicking its text still hits the connector
         if (el.text) {
-          const m = midpoint(flatten(el));
-          const lw = el.text.length * 7 + 18;
-          const lh = 13 * 1.4 * el.text.split("\n").length + 8;
+          const m = pointAt(flatten(el), el.labelPos ?? 0.5);
+          const { lw, lh } = connectorLabelHitSize(el);
           if (Math.abs(world.x - m.x) <= lw / 2 && Math.abs(world.y - m.y) <= lh / 2) return el;
         }
         continue;
@@ -1218,6 +1237,15 @@ export class Editor {
 
     const hit = this.hitTest(world);
     if (hit) {
+      if (hit.type === "connector" && hit.text && !hit.locked && !p.shiftKey) {
+        const m = pointAt(flatten(hit), hit.labelPos ?? 0.5);
+        const { lw, lh } = connectorLabelHitSize(hit);
+        if (Math.abs(world.x - m.x) <= lw / 2 && Math.abs(world.y - m.y) <= lh / 2) {
+          if (!this.scene.selection.has(hit.id)) this.scene.setSelection([hit.id]);
+          this.interaction = { kind: "connector-label", startScreen: screen, tx: null, id: hit.id };
+          return this.notify();
+        }
+      }
       if (hit.type === "wire" && hit.kind === "slider" && !hit.locked) {
         const kp = worldToScreenPt(this.camera, sliderKnobPos(hit));
         if (Math.hypot(screen.x - kp.x, screen.y - kp.y) <= 14) {
@@ -1402,6 +1430,20 @@ export class Editor {
         return this.updateResize(i, world, p);
       case "create":
         return this.updateCreate(i, screen, world, p.shiftKey);
+      case "connector-label": {
+        const el = this.scene.get(i.id);
+        if (el?.type === "connector") {
+          if (!i.tx && Math.hypot(screen.x - i.startScreen.x, screen.y - i.startScreen.y) < 4) return;
+          if (!i.tx) i.tx = this.scene.begin("Move label");
+          const flat = flatten(el);
+          let t = projectOntoPolyline(flat, world);
+          t = Math.max(0.08, Math.min(0.92, t));
+          if (Math.abs(t - 0.5) < 0.025) t = 0.5;
+          i.tx.update(el.id, { labelPos: Math.round(t * 1000) / 1000 });
+          this.notify();
+        }
+        return;
+      }
       case "wire-slider": {
         const el = this.scene.get(i.id);
         if (el?.type === "wire") {
@@ -1566,6 +1608,9 @@ export class Editor {
         }
         i.tx?.commit();
         break;
+      case "connector-label":
+        i.tx?.commit([i.id]);
+        break;
       case "wire-slider":
       case "wire-line-end":
       case "wire-ann-arrow":
@@ -1675,6 +1720,7 @@ export class Editor {
         break;
       case "create":
       case "connect":
+      case "connector-label":
         i.tx?.cancel();
         break;
       case "endpoint":
@@ -2440,14 +2486,45 @@ export class Editor {
    * Keys pressed in the text overlay. Mind map nodes: ↩ ends editing and adds a sibling,
    * Tab adds a child (⇧↩ is a line break). Tabs: ↩ adds a new tab and edits it.
    */
+  private textFormatShortcut(e: KeyInput): boolean {
+    const mod = this.mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
+    if (!mod || e.shiftKey) return false;
+    const selected = this.scene.selected();
+    const el = this.editingId
+      ? this.scene.get(this.editingId)
+      : selected.length === 1
+        ? selected[0]
+        : undefined;
+    if (!el || (el.type !== "shape" && el.type !== "connector") || el.locked) return false;
+    const font = el.font ?? { size: 15, bold: false, align: "center" as const };
+    if (!e.altKey && e.key.toLowerCase() === "b") {
+      this.setFont({ bold: !font.bold });
+      return true;
+    }
+    if (!e.altKey) return false;
+    const down = e.key === "-" || e.code === "Minus";
+    const up = e.key === "=" || e.key === "+" || e.code === "Equal";
+    if (!down && !up) return false;
+    const idx = TEXT_SIZES_ALL.reduce(
+      (best, t, i) =>
+        Math.abs(t.size - font.size) < Math.abs(TEXT_SIZES_ALL[best]!.size - font.size) ? i : best,
+      0,
+    );
+    const next = Math.max(0, Math.min(TEXT_SIZES_ALL.length - 1, idx + (up ? 1 : -1)));
+    this.setFont({ size: TEXT_SIZES_ALL[next]!.size });
+    return true;
+  }
+
   editKey(e: {
     key: string;
+    code?: string;
     shiftKey: boolean;
     metaKey: boolean;
     ctrlKey: boolean;
     altKey: boolean;
   }): boolean {
     const el = this.editingId ? this.scene.get(this.editingId) : undefined;
+    if (el && this.textFormatShortcut(e)) return true;
     if (
       el?.type === "wire" &&
       this.editPart &&
@@ -2582,7 +2659,7 @@ export class Editor {
   editingLayout(): {
     box: Rect;
     font: TextStyle;
-    valign: "top" | "middle";
+    valign: "top" | "middle" | "bottom";
     text: string;
     multiline: boolean;
     /** Text colour, so light text on a dark fill stays readable while editing. */
@@ -2597,13 +2674,13 @@ export class Editor {
     const z = this.camera.zoom;
     let box: Rect;
     let font: TextStyle;
-    let valign: "top" | "middle" = "top";
+    let valign: "top" | "middle" | "bottom" = "top";
     let colour = "#293845";
     switch (el.type) {
       case "shape":
         box = textBox(el.shape, el);
         font = el.font;
-        valign = "middle";
+        valign = el.font.valign ?? "middle";
         if (el.style.strokeStyle === "none" && isDark(el.style.fill)) colour = "#ffffff";
         else colour = "#293744";
         break;
@@ -2724,13 +2801,14 @@ export class Editor {
         break;
       }
       case "connector": {
-        const m = flatten(el);
-        const mid = m[Math.floor(m.length / 2)]!;
-        const c = connectorMid(el);
-        void mid;
-        box = { x: c.x - 80, y: c.y - 10, w: 160, h: 20 };
-        font = { size: 13, bold: false, align: "center" };
+        const c = pointAt(flatten(el), el.labelPos ?? 0.5);
+        font = el.font ?? { size: 15, bold: false, align: "center" };
+        const h = Math.max(22, font.size * LINE_HEIGHT);
+        box = { x: c.x - 90, y: c.y - h / 2, w: 180, h };
         valign = "middle";
+        if (el.labelColor) colour = el.labelColor;
+        else if (el.style.strokeWidth >= 14 && el.labelBg !== "solid")
+          colour = isDark(el.style.stroke) ? "#ffffff" : "#293744";
         break;
       }
     }
@@ -2750,21 +2828,65 @@ export class Editor {
   }
 
   // ---------------------------------------------------------------- styling helpers
-  setConnector(patch: Partial<Pick<ConnectorElement, "routing" | "arrowStart" | "arrowEnd">>) {
-    if (!this.guard()) return;
+  setConnector(
+    patch: Partial<
+      Pick<
+        ConnectorElement,
+        | "routing"
+        | "arrowStart"
+        | "arrowEnd"
+        | "arrowStartLast"
+        | "arrowEndLast"
+        | "jump"
+        | "hopStyle"
+        | "labelBg"
+        | "labelColor"
+        | "labelPos"
+        | "font"
+      >
+    >,
+  ) {
     const cs = this.scene.selected().filter((e): e is ConnectorElement => e.type === "connector");
     if (cs.length === 0) return;
+    if (this.editTx) {
+      cs.forEach((c) => this.editTx!.update(c.id, patch));
+      this.notify();
+      return;
+    }
+    if (!this.guard()) return;
     this.scene.transact("Connector style", (tx) => cs.forEach((c) => tx.update(c.id, patch)));
+  }
+
+  setShapeIcon(icon: string | null, iconVariant?: IconVariant) {
+    if (!this.guard()) return;
+    const shapes = this.scene.selected().filter((e) => e.type === "shape" && !e.locked);
+    if (shapes.length === 0) return;
+    this.scene.transact("Shape icon", (tx) =>
+      shapes.forEach((e) =>
+        tx.update(e.id, icon ? { icon, ...(iconVariant ? { iconVariant } : {}) } : { icon: null }),
+      ),
+    );
   }
 
   setFont(patch: Partial<TextStyle>) {
     const els = this.scene
       .selected()
-      .filter((e) => e.type === "shape" || e.type === "text" || e.type === "sticky" || e.type === "wire");
+      .filter(
+        (e) =>
+          e.type === "shape" ||
+          e.type === "text" ||
+          e.type === "sticky" ||
+          e.type === "wire" ||
+          e.type === "connector",
+      );
     if (els.length === 0) return;
     const apply = (tx: Transaction) =>
       els.forEach((e) => {
-        const font = { ...(e as { font: TextStyle }).font, ...patch };
+        const baseFont: TextStyle =
+          e.type === "connector"
+            ? (e.font ?? { size: 15, bold: false, align: "center" })
+            : (e as { font: TextStyle }).font;
+        const font = { ...baseFont, ...patch };
         const p: Record<string, unknown> = { font };
         if (e.type === "text") p.h = Math.max(24, textHeight(e.text, e.w, font));
         if (e.type === "wire") {
@@ -2937,6 +3059,7 @@ export class Editor {
   // ---------------------------------------------------------------- keyboard
   /** Returns true if the key was handled (caller should preventDefault). */
   keyDown(e: KeyInput): boolean {
+    if (!this.editingId && this.textFormatShortcut(e)) return true;
     const mod = isModPressed(e, this.mac);
     // typing on a selected mind map node replaces its text
     const node = this.selectedMind();
@@ -3405,22 +3528,6 @@ export function resizeBounds(
   return { x, y, w, h: hh };
 }
 
-function connectorMid(c: ConnectorElement): Point {
-  const pts = flatten(c);
-  let total = 0;
-  for (let i = 1; i < pts.length; i++)
-    total += Math.hypot(pts[i]!.x - pts[i - 1]!.x, pts[i]!.y - pts[i - 1]!.y);
-  let left = total / 2;
-  for (let i = 1; i < pts.length; i++) {
-    const a = pts[i - 1]!;
-    const b = pts[i]!;
-    const seg = Math.hypot(b.x - a.x, b.y - a.y);
-    if (left <= seg && seg > 0)
-      return { x: a.x + ((b.x - a.x) * left) / seg, y: a.y + ((b.y - a.y) * left) / seg };
-    left -= seg;
-  }
-  return pts[0] ?? { x: 0, y: 0 };
-}
 void connectorLayout;
 
 const padRect = (r: Rect, p: number): Rect => ({ x: r.x - p, y: r.y - p, w: r.w + 2 * p, h: r.h + 2 * p });
