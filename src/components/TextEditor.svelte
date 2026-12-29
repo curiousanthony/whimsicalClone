@@ -1,7 +1,7 @@
 <script lang="ts">
   import { toCssPx, uiZoomTick } from "../lib/uiZoom";
   import type { Editor } from "../lib/canvas/editor";
-  import { FONT_FAMILY, LINE_HEIGHT } from "../lib/canvas/text";
+  import { FONT_FAMILY, LINE_HEIGHT, wrapText } from "../lib/canvas/text";
 
   let { editor, version }: { editor: Editor; version: number } = $props();
 
@@ -166,22 +166,35 @@
     spellcheck="false"
     style:left="{toCssPx(layout.box.x, $uiZoomTick)}px"
     style:top="{toCssPx(
-      layout.valign === 'middle'
+      layout.valign === 'bottom'
         ? layout.box.y +
+            Math.max(
+              0,
+              layout.box.h -
+                Math.max(1, wrapText(value, Math.max(4, layout.box.w), layout.font).length) *
+                  layout.font.size *
+                  LINE_HEIGHT,
+            )
+        : layout.valign === 'middle'
+          ? layout.box.y +
             Math.max(
               0,
               (layout.box.h - Math.max(1, value.split('\n').length) * layout.font.size * LINE_HEIGHT) / 2,
             )
-        : layout.box.y,
+          : layout.box.y,
       $uiZoomTick,
     )}px"
     style:width="{toCssPx(Math.max(layout.box.w, 20), $uiZoomTick)}px"
     style:height="{toCssPx(
       Math.max(
         layout.font.size * LINE_HEIGHT,
-        layout.valign === 'middle'
-          ? Math.max(1, value.split('\n').length) * layout.font.size * LINE_HEIGHT
-          : layout.box.h,
+        layout.valign === 'bottom'
+          ? Math.max(1, wrapText(value, Math.max(4, layout.box.w), layout.font).length) *
+              layout.font.size *
+              LINE_HEIGHT
+          : layout.valign === 'middle'
+            ? Math.max(1, value.split('\n').length) * layout.font.size * LINE_HEIGHT
+            : layout.box.h,
       ),
       $uiZoomTick,
     )}px"

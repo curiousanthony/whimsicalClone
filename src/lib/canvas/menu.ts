@@ -384,11 +384,10 @@ export function reverseConnectors(editor: Editor) {
           arrowStart: e.arrowEnd,
           arrowEnd: e.arrowStart,
           arrowStartLast:
-            e.arrowEndLast ??
-            (e.arrowEnd !== "none" && e.arrowEnd !== "triangle" ? e.arrowEnd : e.arrowStartLast),
+            e.arrowEndLast ?? (e.arrowEnd !== "none" && e.arrowEnd !== "triangle" ? e.arrowEnd : undefined),
           arrowEndLast:
             e.arrowStartLast ??
-            (e.arrowStart !== "none" && e.arrowStart !== "triangle" ? e.arrowStart : e.arrowEndLast),
+            (e.arrowStart !== "none" && e.arrowStart !== "triangle" ? e.arrowStart : undefined),
         } as Partial<BoardElement>)
       : {},
   );

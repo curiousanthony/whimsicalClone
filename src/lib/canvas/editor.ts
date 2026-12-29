@@ -77,7 +77,7 @@ import { ICON_DEFAULT } from "./icons";
 import { registerArrangeBindings, type UiRequest } from "./arrange";
 import { PANELS } from "./toolbar";
 import { deleteKeepingConnections, saveAsDefaultStyle, withDefaultStyle } from "./menu";
-import { textHeight, LINE_HEIGHT } from "./text";
+import { textHeight, LINE_HEIGHT, wrapText, measurer, TEXT_SIZES_ALL } from "./text";
 import {
   WIRE_SLIDER_HEIGHTS,
   activeTabOf,
@@ -385,6 +385,18 @@ const labelFor = (tool: string) =>
  * Framework-free board editor: camera, tools, modes, pointer gestures, keyboard shortcuts and commands.
  * UI components feed it input events and re-render when it notifies.
  */
+function connectorLabelHitSize(el: ConnectorElement): { lw: number; lh: number } {
+  const font = { size: el.font?.size ?? 15, bold: el.font?.bold ?? false };
+  const lines = wrapText(el.text, 180, font);
+  const measure = measurer(font);
+  const width = Math.max(0, ...lines.map((line) => measure(line)));
+  const solid = el.labelBg === "solid";
+  return {
+    lw: Math.max(24, width + (solid ? 28 : 14)),
+    lh: font.size * LINE_HEIGHT * lines.length + (solid ? 22 : 8),
+  };
+}
+
 export class Editor {
   readonly scene: Scene;
   camera: Camera = defaultCamera();
@@ -735,9 +747,7 @@ export class Editor {
         // the label sits in a gap of the line: clicking its text still hits the connector
         if (el.text) {
           const m = pointAt(flatten(el), el.labelPos ?? 0.5);
-          const fz = el.font?.size ?? 15;
-          const lw = Math.max(24, el.text.length * (fz * 0.55) + (el.labelBg === "solid" ? 28 : 14));
-          const lh = fz * 1.4 * el.text.split("\n").length + (el.labelBg === "solid" ? 22 : 8);
+          const { lw, lh } = connectorLabelHitSize(el);
           if (Math.abs(world.x - m.x) <= lw / 2 && Math.abs(world.y - m.y) <= lh / 2) return el;
         }
         continue;
@@ -1229,9 +1239,7 @@ export class Editor {
     if (hit) {
       if (hit.type === "connector" && hit.text && !hit.locked && !p.shiftKey) {
         const m = pointAt(flatten(hit), hit.labelPos ?? 0.5);
-        const fz = hit.font?.size ?? 15;
-        const lw = Math.max(24, hit.text.length * (fz * 0.55) + (hit.labelBg === "solid" ? 28 : 14));
-        const lh = fz * 1.4 * hit.text.split("\n").length + (hit.labelBg === "solid" ? 22 : 8);
+        const { lw, lh } = connectorLabelHitSize(hit);
         if (Math.abs(world.x - m.x) <= lw / 2 && Math.abs(world.y - m.y) <= lh / 2) {
           if (!this.scene.selection.has(hit.id)) this.scene.setSelection([hit.id]);
           this.interaction = { kind: "connector-label", startScreen: screen, tx: null, id: hit.id };
@@ -2478,14 +2486,45 @@ export class Editor {
    * Keys pressed in the text overlay. Mind map nodes: ↩ ends editing and adds a sibling,
    * Tab adds a child (⇧↩ is a line break). Tabs: ↩ adds a new tab and edits it.
    */
+  private textFormatShortcut(e: KeyInput): boolean {
+    const mod = this.mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
+    if (!mod || e.shiftKey) return false;
+    const selected = this.scene.selected();
+    const el = this.editingId
+      ? this.scene.get(this.editingId)
+      : selected.length === 1
+        ? selected[0]
+        : undefined;
+    if (!el || (el.type !== "shape" && el.type !== "connector") || el.locked) return false;
+    const font = el.font ?? { size: 15, bold: false, align: "center" as const };
+    if (!e.altKey && e.key.toLowerCase() === "b") {
+      this.setFont({ bold: !font.bold });
+      return true;
+    }
+    if (!e.altKey) return false;
+    const down = e.key === "-" || e.code === "Minus";
+    const up = e.key === "=" || e.key === "+" || e.code === "Equal";
+    if (!down && !up) return false;
+    const idx = TEXT_SIZES_ALL.reduce(
+      (best, t, i) =>
+        Math.abs(t.size - font.size) < Math.abs(TEXT_SIZES_ALL[best]!.size - font.size) ? i : best,
+      0,
+    );
+    const next = Math.max(0, Math.min(TEXT_SIZES_ALL.length - 1, idx + (up ? 1 : -1)));
+    this.setFont({ size: TEXT_SIZES_ALL[next]!.size });
+    return true;
+  }
+
   editKey(e: {
     key: string;
+    code?: string;
     shiftKey: boolean;
     metaKey: boolean;
     ctrlKey: boolean;
     altKey: boolean;
   }): boolean {
     const el = this.editingId ? this.scene.get(this.editingId) : undefined;
+    if (el && this.textFormatShortcut(e)) return true;
     if (
       el?.type === "wire" &&
       this.editPart &&
@@ -2620,7 +2659,7 @@ export class Editor {
   editingLayout(): {
     box: Rect;
     font: TextStyle;
-    valign: "top" | "middle";
+    valign: "top" | "middle" | "bottom";
     text: string;
     multiline: boolean;
     /** Text colour, so light text on a dark fill stays readable while editing. */
@@ -2635,13 +2674,13 @@ export class Editor {
     const z = this.camera.zoom;
     let box: Rect;
     let font: TextStyle;
-    let valign: "top" | "middle" = "top";
+    let valign: "top" | "middle" | "bottom" = "top";
     let colour = "#293845";
     switch (el.type) {
       case "shape":
         box = textBox(el.shape, el);
         font = el.font;
-        valign = "middle";
+        valign = el.font.valign ?? "middle";
         if (el.style.strokeStyle === "none" && isDark(el.style.fill)) colour = "#ffffff";
         else colour = "#293744";
         break;
@@ -2768,6 +2807,8 @@ export class Editor {
         box = { x: c.x - 90, y: c.y - h / 2, w: 180, h };
         valign = "middle";
         if (el.labelColor) colour = el.labelColor;
+        else if (el.style.strokeWidth >= 14 && el.labelBg !== "solid")
+          colour = isDark(el.style.stroke) ? "#ffffff" : "#293744";
         break;
       }
     }
@@ -3018,6 +3059,7 @@ export class Editor {
   // ---------------------------------------------------------------- keyboard
   /** Returns true if the key was handled (caller should preventDefault). */
   keyDown(e: KeyInput): boolean {
+    if (!this.editingId && this.textFormatShortcut(e)) return true;
     const mod = isModPressed(e, this.mac);
     // typing on a selected mind map node replaces its text
     const node = this.selectedMind();

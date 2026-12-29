@@ -29,17 +29,19 @@
 
   const normalized = $derived(value === "triangle" ? "arrow" : value);
 
+  let below = $state(false);
   function keepOnScreen(node: HTMLElement) {
     const r = node.getBoundingClientRect();
     const pad = 8;
     if (r.left < pad) node.style.left = `calc(50% + ${toCssPx(pad - r.left)}px)`;
     else if (r.right > window.innerWidth - pad)
       node.style.left = `calc(50% - ${toCssPx(r.right - (window.innerWidth - pad))}px)`;
+    if (r.top < pad) below = true;
     return {};
   }
 </script>
 
-<div class="ah-pop" role="listbox" aria-label={ariaLabel} use:keepOnScreen>
+<div class="ah-pop" class:below role="listbox" aria-label={ariaLabel} use:keepOnScreen>
   <span class="ah-caret" aria-hidden="true"></span>
   <div class="ah-grid">
     {#each CONNECTOR_ARROWHEADS as kind (kind)}
@@ -72,6 +74,14 @@
       0 10px 28px rgba(10, 18, 26, 0.45),
       0 0 0 1px rgba(255, 255, 255, 0.06);
     z-index: 30;
+  }
+  .ah-pop.below {
+    top: calc(100% + 10px);
+    bottom: auto;
+  }
+  .ah-pop.below .ah-caret {
+    top: -4px;
+    bottom: auto;
   }
   .ah-caret {
     position: absolute;

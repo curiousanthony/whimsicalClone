@@ -113,6 +113,9 @@ export interface RenderStats {
 
 export function renderScene(ctx: CanvasRenderingContext2D, s: RenderState): RenderStats {
   const { camera: c, dpr, width, height } = s;
+  jumpFrameChecked = false;
+  jumpIndex = null;
+  jumpOrder = s.order;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   if (s.background === null) ctx.clearRect(0, 0, width, height);
   else {
@@ -484,6 +487,7 @@ export function renderScene(ctx: CanvasRenderingContext2D, s: RenderState): Rend
     ctx.fillRect(r.x, r.y, r.w, r.h);
     strokeScreenRect(ctx, r, COLORS.accent, 1);
   }
+  jumpFrameChecked = false;
   return { drawn, culled };
 }
 
@@ -865,25 +869,205 @@ function drawSection(ctx: CanvasRenderingContext2D, el: SectionElement, zoom: nu
 }
 
 let jumpScene: Record<ElementId, BoardElement> | null = null;
+let jumpOrder: ElementId[] | null = null;
+let jumpFrameChecked = false;
+
+type JumpBounds = { minX: number; minY: number; maxX: number; maxY: number };
+type JumpHit = { p: Point; a: Point; b: Point; other: ConnectorElement };
+type JumpGeometry = {
+  el: ConnectorElement;
+  points: number[];
+  routing: ConnectorElement["routing"];
+  flat: Point[];
+  bounds: JumpBounds;
+  segments: JumpBounds[];
+};
+type JumpCache = {
+  geometry: Map<ElementId, JumpGeometry>;
+  hits: Map<ElementId, JumpHit[]>;
+};
+const jumpCaches = new WeakMap<Record<ElementId, BoardElement>, JumpCache>();
+
+function jumpBounds(a: Point, b: Point): JumpBounds {
+  return {
+    minX: Math.min(a.x, b.x),
+    minY: Math.min(a.y, b.y),
+    maxX: Math.max(a.x, b.x),
+    maxY: Math.max(a.y, b.y),
+  };
+}
+function jumpOverlap(a: JumpBounds, b: JumpBounds): boolean {
+  return a.minX <= b.maxX && b.minX <= a.maxX && a.minY <= b.maxY && b.minY <= a.maxY;
+}
+function hasLineHops(el: ConnectorElement): boolean {
+  // The toolbar disables line hops for thick Fill connectors; keep the saved preference.
+  return !!el.jump && el.style.strokeWidth < 14;
+}
+function makeJumpGeometry(el: ConnectorElement): JumpGeometry {
+  const flat = flatten(el);
+  const bounds = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
+  const segments: JumpBounds[] = [];
+  for (const p of flat) {
+    bounds.minX = Math.min(bounds.minX, p.x);
+    bounds.minY = Math.min(bounds.minY, p.y);
+    bounds.maxX = Math.max(bounds.maxX, p.x);
+    bounds.maxY = Math.max(bounds.maxY, p.y);
+  }
+  for (let i = 1; i < flat.length; i++) segments.push(jumpBounds(flat[i - 1]!, flat[i]!));
+  return {
+    el,
+    points: el.points.flatMap((p) => [p.x, p.y]),
+    routing: el.routing,
+    flat,
+    bounds,
+    segments,
+  };
+}
+function sameJumpGeometry(g: JumpGeometry, el: ConnectorElement): boolean {
+  if (g.routing !== el.routing || g.points.length !== el.points.length * 2) return false;
+  for (let i = 0; i < el.points.length; i++) {
+    const p = el.points[i]!;
+    if (g.points[i * 2] !== p.x || g.points[i * 2 + 1] !== p.y) return false;
+  }
+  return true;
+}
+function findJumpHits(a: JumpGeometry, b: JumpGeometry, collectReverse?: JumpHit[]): JumpHit[] {
+  const hits: JumpHit[] = [];
+  if (!jumpOverlap(a.bounds, b.bounds)) return hits;
+  for (let i = 1; i < a.flat.length; i++) {
+    for (let j = 1; j < b.flat.length; j++) {
+      if (!jumpOverlap(a.segments[i - 1]!, b.segments[j - 1]!)) continue;
+      const p = segCross(a.flat[i - 1]!, a.flat[i]!, b.flat[j - 1]!, b.flat[j]!);
+      if (p) {
+        hits.push({ p, a: a.flat[i - 1]!, b: a.flat[i]!, other: b.el });
+        collectReverse?.push({ p, a: b.flat[j - 1]!, b: b.flat[j]!, other: a.el });
+      }
+    }
+  }
+  return hits;
+}
+
+function getJumpCache(els: Record<ElementId, BoardElement>): JumpCache {
+  const old = jumpCaches.get(els);
+  if (old && jumpFrameChecked) return old;
+  const connectors = Object.values(els).filter(
+    (o): o is ConnectorElement => o.type === "connector" && !o.id.startsWith("__"),
+  );
+  let changed = !old || old.geometry.size !== connectors.length;
+  if (!changed && old) {
+    for (const c of connectors) {
+      const g = old.geometry.get(c.id);
+      if (!g || !sameJumpGeometry(g, c)) {
+        changed = true;
+        break;
+      }
+    }
+  }
+  jumpFrameChecked = true;
+  if (!changed && old) {
+    // Style and hop preferences can change without changing geometry.
+    for (const c of connectors) old.geometry.get(c.id)!.el = c;
+    for (const hits of old.hits.values()) for (const h of hits) h.other = old.geometry.get(h.other.id)!.el;
+    return old;
+  }
+
+  const geometry = new Map<ElementId, JumpGeometry>();
+  const hits = new Map<ElementId, JumpHit[]>();
+  for (const c of connectors) {
+    const prev = old?.geometry.get(c.id);
+    if (prev && sameJumpGeometry(prev, c)) {
+      prev.el = c;
+      geometry.set(c.id, prev);
+    } else geometry.set(c.id, makeJumpGeometry(c));
+    hits.set(c.id, []);
+  }
+
+  // Index connectors spatially; unusually large ones are checked against every connector.
+  const cell = 256;
+  const grid = new Map<string, number[]>();
+  const large: number[] = [];
+  const list = connectors.map((c) => geometry.get(c.id)!);
+  const cellsOf = (b: JumpBounds): [number, number, number, number] | null => {
+    const x0 = Math.floor(b.minX / cell),
+      x1 = Math.floor(b.maxX / cell);
+    const y0 = Math.floor(b.minY / cell),
+      y1 = Math.floor(b.maxY / cell);
+    if ((x1 - x0 + 1) * (y1 - y0 + 1) > 64 || !Number.isFinite(x0 + x1 + y0 + y1)) return null;
+    return [x0, x1, y0, y1];
+  };
+  for (let j = 0; j < list.length; j++) {
+    const g = list[j]!;
+    const cells = cellsOf(g.bounds);
+    const candidates = new Set<number>();
+    if (cells) {
+      for (const i of large) candidates.add(i);
+      for (let x = cells[0]; x <= cells[1]; x++)
+        for (let y = cells[2]; y <= cells[3]; y++)
+          for (const i of grid.get(x + "," + y) ?? []) candidates.add(i);
+    } else {
+      for (let i = 0; i < j; i++) candidates.add(i);
+    }
+    for (const i of [...candidates].sort((x, y) => x - y)) {
+      const prev = list[i]!;
+      if (!jumpOverlap(prev.bounds, g.bounds)) continue;
+      const prevHits = hits.get(prev.el.id)!;
+      const ownHits = hits.get(g.el.id)!;
+      const reverse: JumpHit[] = [];
+      ownHits.push(...findJumpHits(g, prev, reverse));
+      prevHits.push(...reverse);
+    }
+    if (cells) {
+      for (let x = cells[0]; x <= cells[1]; x++)
+        for (let y = cells[2]; y <= cells[3]; y++) {
+          const key = x + "," + y;
+          const bucket = grid.get(key);
+          if (bucket) bucket.push(j);
+          else grid.set(key, [j]);
+        }
+    } else large.push(j);
+  }
+  const cache = { geometry, hits };
+  jumpCaches.set(els, cache);
+  return cache;
+}
+
+let jumpIndex: Map<ElementId, number> | null = null;
+function connectorJumpHits(el: ConnectorElement, els: Record<ElementId, BoardElement>): JumpHit[] {
+  const cache = getJumpCache(els);
+  if (els[el.id] === el && cache.hits.has(el.id)) return cache.hits.get(el.id)!;
+  // Preview connectors are not necessarily part of the saved scene.
+  const existing = cache.geometry.get(el.id);
+  if (existing && sameJumpGeometry(existing, el)) return cache.hits.get(el.id)!;
+  const g = makeJumpGeometry(el);
+  const out: JumpHit[] = [];
+  for (const other of cache.geometry.values()) {
+    if (other.el.id !== el.id) out.push(...findJumpHits(g, other));
+  }
+  return out;
+}
+
+/** Gaps are cut from the upper connector, preserving everything underneath it. */
+function gapHits(el: ConnectorElement, hits: JumpHit[]): JumpHit[] {
+  if (!jumpIndex) {
+    jumpIndex = new Map((jumpOrder ?? Object.keys(jumpScene ?? {})).map((id, i) => [id, i]));
+  }
+  const own = jumpIndex.get(el.id) ?? Infinity;
+  return hits.filter((h) => {
+    const other = jumpScene?.[h.other.id];
+    const otherIndex = jumpIndex!.get(h.other.id) ?? -1;
+    if (otherIndex <= own) return true;
+    return !(other?.type === "connector" && hasLineHops(other));
+  });
+}
 
 /** Small bridges where `el` crosses other connectors (selection bar ▸ Line jumps). */
 function drawJumps(
   ctx: CanvasRenderingContext2D,
   el: ConnectorElement,
-  flat: Point[],
   els: Record<ElementId, BoardElement>,
 ) {
   const R = 6;
-  const hits: { p: Point; a: Point; b: Point }[] = [];
-  for (const o of Object.values(els)) {
-    if (o.type !== "connector" || o.id === el.id || o.id.startsWith("__")) continue;
-    const of = flatten(o);
-    for (let i = 1; i < flat.length; i++)
-      for (let j = 1; j < of.length; j++) {
-        const p = segCross(flat[i - 1]!, flat[i]!, of[j - 1]!, of[j]!);
-        if (p) hits.push({ p, a: flat[i - 1]!, b: flat[i]! });
-      }
-  }
+  const hits = connectorJumpHits(el, els);
   for (const h of hits) {
     const len = Math.hypot(h.b.x - h.a.x, h.b.y - h.a.y) || 1;
     const ux = (h.b.x - h.a.x) / len;
@@ -985,6 +1169,34 @@ function drawConnector(ctx: CanvasRenderingContext2D, el: ConnectorElement, zoom
   ctx.lineJoin = "round";
   ctx.lineCap = "round";
   if (st.strokeStyle === "dashed") ctx.setLineDash([6, 5]);
+  const jumps = hasLineHops(el) && jumpScene;
+  const flat = flatten(el);
+  const gaps =
+    jumps && el.hopStyle !== "arc" && jumpScene ? gapHits(el, connectorJumpHits(el, jumpScene)) : [];
+  if (gaps.length) {
+    ctx.save();
+    const radius = 6 + st.strokeWidth / 2;
+    // Intersecting individual exclusions preserves the union when gap circles overlap.
+    const clipGaps = (group: JumpHit[]) => {
+      ctx.beginPath();
+      ctx.rect(-1e6, -1e6, 2e6, 2e6);
+      for (const h of group) {
+        ctx.moveTo(h.p.x + radius, h.p.y);
+        ctx.arc(h.p.x, h.p.y, radius, 0, Math.PI * 2);
+      }
+      ctx.clip("evenodd");
+    };
+    // Put overlapping circles in separate clipping passes; each pass only contains disjoint holes.
+    const layers: JumpHit[][] = [];
+    for (const h of gaps) {
+      const layer = layers.find((layer) =>
+        layer.every((o) => Math.hypot(o.p.x - h.p.x, o.p.y - h.p.y) > radius * 2),
+      );
+      if (layer) layer.push(h);
+      else layers.push([h]);
+    }
+    for (const layer of layers) clipGaps(layer);
+  }
   ctx.beginPath();
   const startTrim = el.arrowStart === "none" ? 0 : arrowTrim(el.arrowStart, st.strokeWidth);
   const endTrim = el.arrowEnd === "none" ? 0 : arrowTrim(el.arrowEnd, st.strokeWidth);
@@ -1007,11 +1219,11 @@ function drawConnector(ctx: CanvasRenderingContext2D, el: ConnectorElement, zoom
     }
   }
   ctx.stroke();
+  if (gaps.length) ctx.restore();
   ctx.setLineDash([]);
-  const flat = flatten(el);
   drawArrow(ctx, el.arrowEnd, flat[flat.length - 1]!, flat[flat.length - 2]!, st);
   drawArrow(ctx, el.arrowStart, flat[0]!, flat[1]!, st);
-  if (el.jump && jumpScene) drawJumps(ctx, el, flat, jumpScene);
+  if (jumps && el.hopStyle === "arc" && jumpScene) drawJumps(ctx, el, jumpScene);
   if (clipped) ctx.restore();
   if (label && solidBg) {
     const g = labelGap(label, true, 0);
@@ -1060,9 +1272,18 @@ function arrowTrim(kind: Arrowhead, w: number): number {
     case "fork":
       return Math.max(7, s * 1.9) * 0.85;
     case "zero-or-one":
-      return Math.max(20, s * 5.2);
-    case "zero-or-many":
-      return Math.max(22, s * 5.6);
+    case "zero-or-many": {
+      // Use the same capped dimensions as drawArrow for thick connectors.
+      if (s <= 5) return kind === "zero-or-one" ? Math.max(20, s * 5.2) : Math.max(22, s * 5.6);
+      const er = Math.min(s, 5);
+      const r = Math.max(5.5, er * 1.38);
+      const outer =
+        kind === "zero-or-one"
+          ? Math.max(5, er * 1.25) + r + Math.max(4.5, er * 1.2) + r
+          : Math.max(7.5, er * 1.9) + r + Math.max(4, er) + r;
+      // The round end of a thick shaft extends half its width toward the hollow circle.
+      return outer + s / 2;
+    }
     case "one":
       return Math.max(3, s * 0.8);
     case "one-or-many":

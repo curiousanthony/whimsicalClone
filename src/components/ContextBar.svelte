@@ -194,6 +194,11 @@
     wireShapeOpen = false;
     sizeMenuOpen = false;
     textSizeOpen = false;
+    shapeOpen = false;
+    shapeIconOpen = false;
+    hopMenuOpen = false;
+    connColorOpen = false;
+    arrowMenu = null;
   }
   function setWireState(st: WireState) {
     editor.updateSelected("Component state", () => {
@@ -2963,7 +2968,7 @@
             role="radio"
             aria-checked={info.size === t.size}
             aria-label="Text size {t.label}"
-            use:barTip={"Text size {t.label}"}
+            use:barTip={`Text size ${t.label}`}
             onclick={() => editor.setFont({ size: t.size })}
           >
             {t.label}
@@ -3311,7 +3316,7 @@
       <button
         class="cbtn"
         aria-label={info.locked ? "Unlock" : "Lock"}
-        use:barTip={{ label: "Lock", keys: [MOD_KEY, "⇧L"] }}
+        use:barTip={{ label: info.locked ? "Unlock" : "Lock", keys: [MOD_KEY, "⇧L"] }}
         onclick={() => editor.toggleLock()}
       >
         {#if info.locked}<Lock size={18} strokeWidth={1.67} />{:else}<LockOpen

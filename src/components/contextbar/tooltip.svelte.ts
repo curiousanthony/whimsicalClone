@@ -41,20 +41,25 @@ class TooltipState {
     }
   }
 
+  private pending: BarTipSpec | null = null;
+
   enter(node: HTMLElement, spec: BarTipSpec) {
     if (this.suppressed && !spec.inPopover) return;
     this.clearTimer();
     this.activeNode = node;
+    this.pending = spec;
     const warm = this.current !== null || performance.now() - this.lastHiddenAt < WARM_WINDOW_MS;
     const show = () => {
       if (this.activeNode !== node) return;
-      if (this.suppressed && !spec.inPopover) return;
+      const latest = this.pending ?? spec;
+      if (this.suppressed && !latest.inPopover) return;
+      this.pending = null;
       this.current = {
-        label: spec.label,
-        keys: spec.keys ?? [],
+        label: latest.label,
+        keys: latest.keys ?? [],
         rect: node.getBoundingClientRect(),
         node,
-        inPopover: !!spec.inPopover,
+        inPopover: !!latest.inPopover,
       };
     };
     if (warm) show();
@@ -67,6 +72,7 @@ class TooltipState {
       this.leave(node);
       return;
     }
+    if (!this.current) this.pending = spec;
     if (this.current && this.current.node === node) {
       this.current = {
         label: spec.label,

@@ -64,7 +64,6 @@ test("connector toolbar: markers, working Swap endpoints, line styles, hops, Elb
   expect(state).toMatchObject({ arrowStart: "diamond", arrowEnd: "zero-or-many" });
 
   // Undo restores before swap; redo swaps again
-  await page.keyboard.press("Meta+z").catch(() => {});
   await page.evaluate(() => window.__wc!.undo());
   state = await page.evaluate((id) => window.__wc!.scene.get(id), connId);
   expect(state).toMatchObject({ arrowStart: "zero-or-many", arrowEnd: "diamond" });
