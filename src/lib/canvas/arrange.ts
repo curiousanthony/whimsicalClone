@@ -8,6 +8,7 @@ import { GRID } from "./editor";
 import { makeSection } from "./elements";
 import type { BoardElement, ConnectorElement, ElementId, ElementStyle, Rect } from "./types";
 import { isContainer } from "./types";
+import { isWireRectangle, wireContents } from "./containers";
 
 export type AlignKind = "left" | "center" | "right" | "top" | "middle" | "bottom";
 
@@ -30,7 +31,10 @@ function bounds(els: BoardElement[]): Rect {
 
 /** Children that travel with a moved container (section or frame). */
 function contentsOf(editor: Editor, c: BoardElement): BoardElement[] {
-  if (!isContainer(c)) return [];
+  if (!isContainer(c)) {
+    if (editor.mode === "wireframe" && isWireRectangle(c)) return wireContents(editor.scene, c);
+    return [];
+  }
   return editor.scene
     .ordered()
     .filter(
@@ -58,6 +62,7 @@ function moveAll(editor: Editor, label: string, moves: Map<ElementId, { dx: numb
         tx.update(e.id, { x: e.x + m.dx, y: e.y + m.dy });
       }
     }
+    editor.liftWireContentsIn(tx);
   });
 }
 
