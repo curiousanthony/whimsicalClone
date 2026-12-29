@@ -11,21 +11,69 @@ import { isContainer } from "./types";
 
 export type AlignKind = "left" | "center" | "right" | "top" | "middle" | "bottom";
 
-/** Elements an arrange action moves: unlocked, not connectors (they follow), not hidden mind nodes. */
-function movable(editor: Editor): BoardElement[] {
-  return editor.scene
-    .selected()
-    .filter(
-      (e) => !e.locked && e.type !== "connector" && !(e.type === "mindnode" && (e.hidden || e.parentId)),
-    );
+/** Elements an arrange action can involve: not connectors (they follow their shapes), not hidden or
+ * child mind map nodes (their positions come from the mind map layout). */
+function arrangeable(e: BoardElement): boolean {
+  return e.type !== "connector" && !(e.type === "mindnode" && (e.hidden || e.parentId));
 }
 
-function bounds(els: BoardElement[]): Rect {
+/** Elements an arrange action moves: unlocked, not connectors (they follow), not hidden mind nodes. */
+function movable(editor: Editor): BoardElement[] {
+  return editor.scene.selected().filter((e) => !e.locked && arrangeable(e));
+}
+
+function bounds(els: Rect[]): Rect {
   const x0 = Math.min(...els.map((e) => e.x));
   const y0 = Math.min(...els.map((e) => e.y));
   const x1 = Math.max(...els.map((e) => e.x + e.w));
   const y1 = Math.max(...els.map((e) => e.y + e.h));
   return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+}
+
+/** One thing align / distribute treats as a single object: an element, or a whole group. */
+export interface ArrangeUnit {
+  members: BoardElement[];
+  bounds: Rect;
+  locked: boolean;
+}
+
+/**
+ * The objects of the selection for align / distribute, as in Whimsical:
+ * - connectors are left out (they are rerouted when their shapes move);
+ * - a group moves as one object, even when only some of its members are selected;
+ * - elements inside a selected section or frame travel with it, so they are not separate objects;
+ * - locked objects stay put but still count for the selection bounds.
+ * Element boxes are stored as their visual bounds (Rotate swaps width and height), so rotated
+ * shapes align by what is drawn.
+ */
+export function arrangeUnits(editor: Editor): ArrangeUnit[] {
+  const all = editor.scene.ordered();
+  const selected = editor.scene.selected().filter(arrangeable);
+  if (!selected.length) return [];
+  const containers = selected.filter((e) => isContainer(e));
+  const insideSelectedContainer = (e: BoardElement) =>
+    containers.some(
+      (c) => c.id !== e.id && e.x >= c.x && e.y >= c.y && e.x + e.w <= c.x + c.w && e.y + e.h <= c.y + c.h,
+    );
+  const units = new Map<string, BoardElement[]>();
+  for (const e of selected) {
+    if (insideSelectedContainer(e)) continue;
+    const outer = e.groupIds[e.groupIds.length - 1];
+    const key = outer ? "g:" + outer : "e:" + e.id;
+    if (units.has(key)) continue;
+    const members = outer ? all.filter((m) => m.groupIds.includes(outer) && arrangeable(m)) : [e];
+    units.set(key, members);
+  }
+  return [...units.values()].map((members) => ({
+    members,
+    bounds: bounds(members),
+    locked: members.some((m) => m.locked),
+  }));
+}
+
+/** How many objects align / distribute would act on (groups count once, connectors not at all). */
+export function arrangeUnitCount(editor: Editor): number {
+  return arrangeUnits(editor).length;
 }
 
 /** Children that travel with a moved container (section or frame). */
@@ -61,45 +109,58 @@ function moveAll(editor: Editor, label: string, moves: Map<ElementId, { dx: numb
   });
 }
 
+function unitMoves(units: ArrangeUnit[], delta: (u: ArrangeUnit) => { dx: number; dy: number }) {
+  const moves = new Map<ElementId, { dx: number; dy: number }>();
+  for (const u of units) {
+    if (u.locked) continue;
+    const d = delta(u);
+    for (const m of u.members) moves.set(m.id, d);
+  }
+  return moves;
+}
+
 /** ⌥A ⌥H ⌥D ⌥W ⌥V ⌥S: align the selection to its own bounds. */
 export function align(editor: Editor, kind: AlignKind) {
-  const els = movable(editor);
-  if (els.length < 2) return;
-  const b = bounds(els);
-  const moves = new Map<ElementId, { dx: number; dy: number }>();
-  for (const e of els) {
+  const units = arrangeUnits(editor);
+  if (units.length < 2) return;
+  const b = bounds(units.map((u) => u.bounds));
+  const moves = unitMoves(units, (u) => {
+    const r = u.bounds;
     let dx = 0,
       dy = 0;
-    if (kind === "left") dx = b.x - e.x;
-    else if (kind === "center") dx = b.x + b.w / 2 - (e.x + e.w / 2);
-    else if (kind === "right") dx = b.x + b.w - (e.x + e.w);
-    else if (kind === "top") dy = b.y - e.y;
-    else if (kind === "middle") dy = b.y + b.h / 2 - (e.y + e.h / 2);
-    else dy = b.y + b.h - (e.y + e.h);
-    moves.set(e.id, { dx, dy });
-  }
+    if (kind === "left") dx = b.x - r.x;
+    else if (kind === "center") dx = b.x + b.w / 2 - (r.x + r.w / 2);
+    else if (kind === "right") dx = b.x + b.w - (r.x + r.w);
+    else if (kind === "top") dy = b.y - r.y;
+    else if (kind === "middle") dy = b.y + b.h / 2 - (r.y + r.h / 2);
+    else dy = b.y + b.h - (r.y + r.h);
+    return { dx, dy };
+  });
   moveAll(editor, "Align " + kind, moves);
 }
 
-/** ⌥⇧H / ⌥⇧V: equal gaps between the selected elements. */
+/** Distribute horizontally / vertically: the outermost objects stay, the gaps between become equal. */
 export function distribute(editor: Editor, axis: "h" | "v") {
-  const els = movable(editor);
-  if (els.length < 3) return;
-  const pos = (e: BoardElement) => (axis === "h" ? e.x : e.y);
-  const size = (e: BoardElement) => (axis === "h" ? e.w : e.h);
-  const sorted = [...els].sort((a, b) => pos(a) - pos(b));
+  const units = arrangeUnits(editor);
+  if (units.length < 3) return;
+  const pos = (u: ArrangeUnit) => (axis === "h" ? u.bounds.x : u.bounds.y);
+  const size = (u: ArrangeUnit) => (axis === "h" ? u.bounds.w : u.bounds.h);
+  const sorted = [...units].sort((a, b) => pos(a) - pos(b) || pos(a) + size(a) - (pos(b) + size(b)));
   const first = sorted[0]!,
     last = sorted[sorted.length - 1]!;
   const span = pos(last) + size(last) - pos(first);
-  const total = sorted.reduce((a, e) => a + size(e), 0);
+  const total = sorted.reduce((a, u) => a + size(u), 0);
   const gap = (span - total) / (sorted.length - 1);
-  const moves = new Map<ElementId, { dx: number; dy: number }>();
+  const target = new Map<ArrangeUnit, number>();
   let at = pos(first);
-  for (const e of sorted) {
-    const d = at - pos(e);
-    moves.set(e.id, axis === "h" ? { dx: d, dy: 0 } : { dx: 0, dy: d });
-    at += size(e) + gap;
+  for (const u of sorted) {
+    target.set(u, at - pos(u));
+    at += size(u) + gap;
   }
+  const moves = unitMoves(sorted, (u) => {
+    const d = target.get(u)!;
+    return axis === "h" ? { dx: d, dy: 0 } : { dx: 0, dy: d };
+  });
   moveAll(editor, axis === "h" ? "Distribute horizontally" : "Distribute vertically", moves);
 }
 
@@ -263,9 +324,10 @@ export type UiRequest =
   | "saved-default";
 
 /** Keyboard shortcuts for the Phase 9 actions. Whimsical documents none of these, so they follow
- * common design-tool conventions and are marked "ours" in the shortcut sheet. */
+ * common design-tool conventions and are marked "ours" in the shortcut sheet. The align shortcuts
+ * ⌥A ⌥H ⌥D ⌥W ⌥V ⌥S are Whimsical's. ⇧⌥H / ⇧⌥V are Whimsical's Lay out shortcuts, so distribute has none. */
 export function registerArrangeBindings(editor: Editor, ui: (r: UiRequest) => void) {
-  const many = () => editor.scene.selection.size > 1;
+  const many = () => arrangeUnitCount(editor) > 1;
   const has = () => editor.scene.selection.size > 0;
   const modes: BoardMode[] = ["diagram", "wireframe"];
   const al = (key: string, kind: AlignKind, label: string) => ({
@@ -279,31 +341,11 @@ export function registerArrangeBindings(editor: Editor, ui: (r: UiRequest) => vo
   });
   editor.keymap.register(
     al("a", "left", "Align left"),
-    al("h", "center", "Align centre"),
+    al("h", "center", "Center horizontally"),
     al("d", "right", "Align right"),
     al("w", "top", "Align top"),
-    al("v", "middle", "Align middle"),
+    al("v", "middle", "Center vertically"),
     al("s", "bottom", "Align bottom"),
-    {
-      id: "dist-h",
-      key: "h",
-      alt: true,
-      shift: true,
-      when: many,
-      run: () => distribute(editor, "h"),
-      label: "Distribute horizontally",
-      ours: true,
-    },
-    {
-      id: "dist-v",
-      key: "v",
-      alt: true,
-      shift: true,
-      when: many,
-      run: () => distribute(editor, "v"),
-      label: "Distribute vertically",
-      ours: true,
-    },
     {
       id: "copy-style",
       key: "c",
