@@ -4,6 +4,14 @@
  * The look is this app's own; the element set and keys follow Whimsical's wireframes.
  */
 import { drawIcon, hasIcon } from "./icons";
+import {
+  blockBarHeight,
+  blockLineWords,
+  generateLoremLayout,
+  LOREM_PAD_TOP,
+  LOREM_PAD_X,
+  nextLoremSeed,
+} from "./lorem";
 import { newId } from "./ids";
 import { defaultStyle } from "./style";
 import { FONT_FAMILY, LINE_HEIGHT, fontCss, textWidth, wrapText } from "./text";
@@ -14,6 +22,7 @@ import type {
   Rect,
   TextStyle,
   Point,
+  Side,
   WireAvatarShape,
   WireButtonVariant,
   WireElement,
@@ -94,7 +103,7 @@ export const WIRE_SIZES: Record<WireKind, { w: number; h: number }> = {
   line: { w: 240, h: 12 },
   annotation: { w: 160, h: 64 },
   link: { w: 56, h: 28 },
-  cross: { w: 168, h: 96 },
+  cross: { w: 192, h: 96 },
   dropdown: { w: 220, h: 36 },
   tabs: { w: 84, h: 48 },
   "tabs-mobile": { w: 84, h: 48 },
@@ -103,6 +112,15 @@ export const WIRE_SIZES: Record<WireKind, { w: number; h: number }> = {
   slider: { w: 200, h: 24 },
   progress: { w: 192, h: 16 },
   table: { w: 220, h: 80 },
+  lorem: { w: 300, h: 100 },
+  block: { w: 300, h: 100 },
+  circle: { w: 120, h: 120 },
+  overlay: { w: 240, h: 168 },
+  tooltip: { w: 68, h: 38 },
+  stars: { w: 96, h: 16 },
+  video: { w: 552, h: 312 },
+  map: { w: 240, h: 168 },
+  tag: { w: 47, h: 30 },
 };
 
 export const WIRE_LABELS: Record<WireKind, string> = {
@@ -125,6 +143,15 @@ export const WIRE_LABELS: Record<WireKind, string> = {
   slider: "Slider",
   progress: "Progress bar",
   table: "Table",
+  lorem: "Text, lorem",
+  block: "Text, block",
+  circle: "Circle",
+  overlay: "Overlay",
+  tooltip: "Tooltip",
+  stars: "Stars",
+  video: "Video",
+  map: "Map",
+  tag: "Tag",
 };
 
 export const WIRE_BUTTON_SIZE_ORDER: readonly WireSize[] = ["xs", "s", "m", "l", "xl", "xxl"];
@@ -195,6 +222,36 @@ export const WIRE_AVATAR_SIZES: Record<WireSize, number> = {
   xxl: 96,
 };
 
+export const WIRE_TAG_SIZES: Record<WireSize, { h: number; font: number; padX: number; icon: number }> = {
+  xs: { h: 20, font: 12, padX: 7, icon: 10 },
+  s: { h: 24, font: 14, padX: 9, icon: 12 },
+  m: { h: 30, font: 18, padX: 11, icon: 14 },
+  l: { h: 36, font: 21, padX: 13, icon: 16 },
+  xl: { h: 42, font: 25, padX: 15, icon: 18 },
+  xxl: { h: 50, font: 30, padX: 18, icon: 20 },
+};
+
+export const WIRE_TOOLTIP_SIZES: Record<
+  WireSize,
+  { font: number; padX: number; padY: number; arrow: number }
+> = {
+  xs: { font: 12, padX: 10, padY: 5, arrow: 5 },
+  s: { font: 15, padX: 13, padY: 7, arrow: 6 },
+  m: { font: 17, padX: 15, padY: 8, arrow: 7 },
+  l: { font: 20, padX: 17, padY: 10, arrow: 8 },
+  xl: { font: 23, padX: 19, padY: 12, arrow: 9 },
+  xxl: { font: 28, padX: 23, padY: 14, arrow: 10 },
+};
+
+export const WIRE_STARS_SIZES: Record<WireSize, { star: number; gap: number }> = {
+  xs: { star: 12, gap: 2 },
+  s: { star: 14, gap: 3 },
+  m: { star: 16, gap: 4 },
+  l: { star: 20, gap: 5 },
+  xl: { star: 26, gap: 6 },
+  xxl: { star: 33, gap: 9 },
+};
+
 export const DEFAULT_MOBILE_TAB_ICONS = ["house", "search", "bell", "user", "heart", "settings"] as const;
 
 export const WIRE_BUTTON_ICONS = [
@@ -227,6 +284,8 @@ const DEFAULT_TEXT: Partial<Record<WireKind, string>> = {
   textarea: "",
   table: "",
   annotation: "",
+  tooltip: "Tooltip",
+  tag: "Tag",
 };
 
 /** Components whose primary text can be edited (Enter or double-click). */
@@ -243,15 +302,21 @@ export function wireSupportsAddLabel(kind: WireKind): boolean {
     kind === "checkbox" ||
     kind === "radio" ||
     kind === "slider" ||
-    kind === "progress"
+    kind === "progress" ||
+    kind === "stars"
   );
 }
 
 /** Whether a wireframe element can currently enter text editing on Enter / double-click. */
 export function wireCanEditText(el: WireElement): boolean {
   if (wireHasLabel(el.kind)) return true;
-  if ((el.kind === "slider" || el.kind === "progress") && el.showLabel) return true;
+  if ((el.kind === "slider" || el.kind === "progress" || el.kind === "stars") && el.showLabel) return true;
   return false;
+}
+
+/** Wireframe components whose size is controlled by text/size presets rather than corner handles. */
+export function wireHasNoCornerHandles(el: WireElement): boolean {
+  return el.kind === "tooltip" || el.kind === "stars" || el.kind === "tag";
 }
 
 export const isWireTool = (t: string) => t.startsWith("wire:");
@@ -301,7 +366,7 @@ export function isWireDisabled(el: WireElement): boolean {
 
 export function wireSizeOf(el: WireElement): WireSize {
   if (el.size && el.size in WIRE_BUTTON_SIZES) return el.size;
-  return el.kind === "tabs-mobile" ? "s" : "m";
+  return el.kind === "tabs-mobile" || el.kind === "tooltip" ? "s" : "m";
 }
 
 export function avatarShapeOf(el: WireElement): WireAvatarShape {
@@ -312,6 +377,7 @@ export function avatarShapeOf(el: WireElement): WireAvatarShape {
 export function wireShapeOf(el: WireElement): WireShape {
   if (el.wireShape === "rect" || el.wireShape === "pill" || el.wireShape === "circle") return el.wireShape;
   if (el.kind === "avatar") return el.avatarShape === "square" ? "rect" : "circle";
+  if (el.kind === "circle") return "circle";
   return "rect";
 }
 
@@ -324,7 +390,7 @@ export function wireFillStyleOf(el: WireElement): WireFillStyle {
   ) {
     return el.fillStyle;
   }
-  if (el.kind === "annotation") return "outline";
+  if (el.kind === "annotation" || el.kind === "circle") return "outline";
   return "fill";
 }
 
@@ -541,8 +607,143 @@ export function annotationArrowTip(el: WireElement): Point {
   return { x: el.x + el.w + 14, y: el.y + el.h / 2 };
 }
 
+export function tooltipArrowSideOf(el: WireElement): Side {
+  if (
+    el.arrowSide === "top" ||
+    el.arrowSide === "right" ||
+    el.arrowSide === "bottom" ||
+    el.arrowSide === "left"
+  ) {
+    return el.arrowSide;
+  }
+  return "bottom";
+}
+
+export function tooltipArrowOffsetOf(el: WireElement): number {
+  const v = typeof el.arrowOffset === "number" && Number.isFinite(el.arrowOffset) ? el.arrowOffset : 0.22;
+  return Math.max(0.12, Math.min(0.88, v));
+}
+
+export function tooltipBubbleRect(el: WireElement): Rect {
+  const side = tooltipArrowSideOf(el);
+  const arrow = WIRE_TOOLTIP_SIZES[wireSizeOf(el)].arrow;
+  if (side === "top") return { x: el.x, y: el.y + arrow, w: el.w, h: Math.max(16, el.h - arrow) };
+  if (side === "bottom") return { x: el.x, y: el.y, w: el.w, h: Math.max(16, el.h - arrow) };
+  if (side === "left") return { x: el.x + arrow, y: el.y, w: Math.max(24, el.w - arrow), h: el.h };
+  return { x: el.x, y: el.y, w: Math.max(24, el.w - arrow), h: el.h };
+}
+
+export function tooltipArrowTip(el: WireElement): Point {
+  const side = tooltipArrowSideOf(el);
+  const off = tooltipArrowOffsetOf(el);
+  const b = tooltipBubbleRect(el);
+  const arrow = WIRE_TOOLTIP_SIZES[wireSizeOf(el)].arrow;
+  const pad = Math.min(12, (side === "top" || side === "bottom" ? b.w : b.h) * 0.25);
+  if (side === "bottom") {
+    const cx = b.x + pad + Math.max(0, b.w - pad * 2) * off;
+    return { x: cx, y: b.y + b.h + arrow };
+  }
+  if (side === "top") {
+    const cx = b.x + pad + Math.max(0, b.w - pad * 2) * off;
+    return { x: cx, y: b.y - arrow };
+  }
+  if (side === "left") {
+    const cy = b.y + pad + Math.max(0, b.h - pad * 2) * off;
+    return { x: b.x - arrow, y: cy };
+  }
+  const cy = b.y + pad + Math.max(0, b.h - pad * 2) * off;
+  return { x: b.x + b.w + arrow, y: cy };
+}
+
+export function tooltipArrowHandlePos(el: WireElement): Point {
+  const side = tooltipArrowSideOf(el);
+  const tip = tooltipArrowTip(el);
+  const gap = 8;
+  if (side === "bottom") return { x: tip.x, y: tip.y + gap };
+  if (side === "top") return { x: tip.x, y: tip.y - gap };
+  if (side === "left") return { x: tip.x - gap, y: tip.y };
+  return { x: tip.x + gap, y: tip.y };
+}
+
+export function tooltipArrowOffsetFromPoint(el: WireElement, p: Point): number {
+  const side = tooltipArrowSideOf(el);
+  const b = tooltipBubbleRect(el);
+  const pad = Math.min(12, (side === "top" || side === "bottom" ? b.w : b.h) * 0.25);
+  if (side === "top" || side === "bottom") {
+    const span = Math.max(1, b.w - pad * 2);
+    return Math.max(0.12, Math.min(0.88, (p.x - (b.x + pad)) / span));
+  }
+  const span = Math.max(1, b.h - pad * 2);
+  return Math.max(0.12, Math.min(0.88, (p.y - (b.y + pad)) / span));
+}
+
+export function tooltipBoundsForText(
+  el: WireElement,
+  text: string,
+  size: WireSize = wireSizeOf(el),
+  side: Side = tooltipArrowSideOf(el),
+): { w: number; h: number } {
+  const spec = WIRE_TOOLTIP_SIZES[size];
+  const font: TextStyle = { ...el.font, size: spec.font };
+  const rawLines = (text || "Tooltip").split("\n");
+  const maxLineW = Math.max(24, ...rawLines.map((ln) => Math.ceil(textWidth(ln || " ", font))));
+  const bw = Math.max(44, maxLineW + spec.padX * 2);
+  const bh = Math.max(24, Math.ceil(rawLines.length * spec.font * LINE_HEIGHT) + spec.padY * 2);
+  if (side === "left" || side === "right") return { w: bw + spec.arrow, h: bh };
+  return { w: bw, h: bh + spec.arrow };
+}
+
+export function starsRatingOf(el: WireElement): number {
+  const r = typeof el.rating === "number" && Number.isFinite(el.rating) ? el.rating : 4;
+  return Math.max(0, Math.min(5, Math.round(r)));
+}
+
+export function starsHandlePos(el: WireElement): Point {
+  const r = starsRatingOf(el);
+  const spec = WIRE_STARS_SIZES[wireSizeOf(el)];
+  const step = spec.star + spec.gap;
+  const cx = r === 0 ? el.x : el.x + r * spec.star + Math.max(0, r - 1) * spec.gap - spec.star / 2;
+  const clamped = Math.max(el.x, Math.min(el.x + el.w, r === 0 ? el.x + 2 : cx + step * 0.35));
+  return { x: clamped, y: el.y + el.h + 10 };
+}
+
+export function starsRatingFromX(el: WireElement, worldX: number): number {
+  const ratio = (worldX - el.x) / Math.max(1, el.w);
+  return Math.max(0, Math.min(5, Math.round(ratio * 5)));
+}
+
+export function tagBoundsForText(
+  el: WireElement,
+  text: string,
+  size: WireSize = wireSizeOf(el),
+  icon: string | undefined = el.icon,
+): { w: number; h: number } {
+  const spec = WIRE_TAG_SIZES[size];
+  const font: TextStyle = { ...el.font, size: spec.font };
+  const tw = Math.ceil(textWidth(text || "Tag", font));
+  const iconExtra = icon && hasIcon(icon) ? spec.icon + 6 : 0;
+  return {
+    w: Math.max(36, tw + spec.padX * 2 + iconExtra),
+    h: spec.h,
+  };
+}
+
+/** Stars label metrics matched to Whimsical (M: 15 px bold label, 22 px band above the stars). */
+export function starsLabelFontSize(el: WireElement): number {
+  const star = WIRE_STARS_SIZES[wireSizeOf(el)].star;
+  return Math.max(10, Math.round((star * 15) / 16));
+}
+
+export function starsLabelBand(el: WireElement): number {
+  return Math.round((WIRE_STARS_SIZES[wireSizeOf(el)].star * 22) / 16);
+}
+
 export function wireLabelRect(el: WireElement): Rect | null {
   if (!el.showLabel) return null;
+  if (el.kind === "stars") {
+    const band = starsLabelBand(el);
+    return { x: el.x, y: el.y - band, w: Math.max(el.w, 120), h: band };
+  }
   return { x: el.x, y: el.y - 24, w: Math.max(el.w, 120), h: 20 };
 }
 
@@ -636,6 +837,20 @@ export function wireSizePatch(el: WireElement, size: WireSize): Partial<WireElem
     }
     case "avatar":
       return avatarSizePatch(size);
+    case "tooltip": {
+      const spec = WIRE_TOOLTIP_SIZES[size];
+      const b = tooltipBoundsForText(el, el.text, size);
+      return { size, w: b.w, h: b.h, font: { ...el.font, size: spec.font } };
+    }
+    case "stars": {
+      const spec = WIRE_STARS_SIZES[size];
+      return { size, w: spec.star * 5 + spec.gap * 4, h: spec.star };
+    }
+    case "tag": {
+      const spec = WIRE_TAG_SIZES[size];
+      const b = tagBoundsForText(el, el.text, size, el.icon);
+      return { size, w: b.w, h: b.h, font: { ...el.font, size: spec.font } };
+    }
     default:
       return { size };
   }
@@ -660,8 +875,19 @@ export function wireVisualRect(el: BoardElement): Rect {
   let maxY = el.y + el.h;
 
   if (el.showLabel) {
-    minY = Math.min(minY, el.y - 26);
-    maxX = Math.max(maxX, el.x + 120);
+    if (el.kind === "stars") {
+      const band = starsLabelBand(el);
+      minY = Math.min(minY, el.y - band);
+      const lw = textWidth(el.label || "Label", {
+        size: starsLabelFontSize(el),
+        bold: true,
+        align: "left",
+      });
+      maxX = Math.max(maxX, el.x + 2 + lw + 2);
+    } else {
+      minY = Math.min(minY, el.y - 26);
+      maxX = Math.max(maxX, el.x + 120);
+    }
   }
   if (el.kind === "dropdown" && el.open && !isWireDisabled(el)) {
     const opts = dropdownOptionsOf(el);
@@ -669,8 +895,15 @@ export function wireVisualRect(el: BoardElement): Rect {
     const menuH = menuRows * 30 + 8;
     maxY = Math.max(maxY, el.y + el.h + 4 + menuH);
   }
-  if (el.kind === "progress") {
+  if (el.kind === "progress" || el.kind === "stars") {
     maxY = Math.max(maxY, el.y + el.h + 20);
+  }
+  if (el.kind === "tooltip") {
+    const hp = tooltipArrowHandlePos(el);
+    minX = Math.min(minX, hp.x - 8);
+    minY = Math.min(minY, hp.y - 8);
+    maxX = Math.max(maxX, hp.x + 8);
+    maxY = Math.max(maxY, hp.y + 8);
   }
   if (el.kind === "annotation") {
     const tip = annotationArrowTip(el);
@@ -798,11 +1031,14 @@ function wireFont(kind: WireKind): TextStyle {
   if (kind === "annotation") return { size: 14, bold: false, align: "left" };
   if (kind === "tabs-mobile") return { size: 11, bold: false, align: "center" };
   if (kind === "avatar") return { size: 14, bold: true, align: "center" };
+  if (kind === "tooltip") return { size: 15, bold: false, align: "center" };
+  if (kind === "tag") return { size: 18, bold: false, align: "center" };
+  if (kind === "lorem" || kind === "block") return { size: 18, bold: false, align: "left" };
   return { size: 14, bold: false, align: "left" };
 }
 
 export function makeWire(kind: WireKind, r: Rect, extra: Partial<WireElement> = {}): WireElement {
-  const defaults: Partial<WireElement> = { size: kind === "tabs-mobile" ? "s" : "m" };
+  const defaults: Partial<WireElement> = { size: kind === "tabs-mobile" || kind === "tooltip" ? "s" : "m" };
   if (kind === "button") {
     defaults.variant = "solid";
     defaults.state = "normal";
@@ -875,9 +1111,37 @@ export function makeWire(kind: WireKind, r: Rect, extra: Partial<WireElement> = 
     defaults.annotationNumber = 1;
     defaults.authorName = "Anthony";
   }
+  if (kind === "lorem" || kind === "block") {
+    defaults.seed = nextLoremSeed();
+  }
+  if (kind === "circle") {
+    defaults.wireShape = "circle";
+    defaults.fillStyle = "outline";
+  }
+  if (kind === "video") {
+    defaults.wireShape = "rect";
+    defaults.fillStyle = "fill";
+  }
+  if (kind === "tooltip") {
+    defaults.arrowSide = "bottom";
+    defaults.arrowOffset = 0.22;
+  }
+  if (kind === "stars") {
+    defaults.rating = 4;
+    defaults.showLabel = false;
+  }
+  if (kind === "tag") {
+    defaults.fillStyle = "fill";
+  }
   const base = baseOf(r);
   if (kind === "annotation") {
     base.style = { ...base.style, stroke: "#9333ea" };
+  }
+  if (kind === "cross") {
+    base.style = { ...base.style, stroke: "#e5484d" };
+  }
+  if (kind === "circle") {
+    base.style = { ...base.style, stroke: "#ffffff" };
   }
   return {
     ...base,
@@ -923,6 +1187,12 @@ export function fitWidth(el: WireElement, text: string, font: TextStyle = el.fon
     case "button": {
       const pad = el.icon ? 52 : 32;
       return Math.max(el.w, WIRE_BUTTON_SIZES[wireSizeOf(el)].minW, tw + pad);
+    }
+    case "tag": {
+      return tagBoundsForText(el, text).w;
+    }
+    case "tooltip": {
+      return tooltipBoundsForText(el, text).w;
     }
     default:
       return null;
@@ -1017,6 +1287,28 @@ export function wireTextBox(el: WireElement): { box: Rect; valign: "top" | "midd
       return { box: tabRectAt(el, activeTabOf(el)), valign: "middle", colour: WF.ink };
     case "table":
       return { box: tableCellRect(el, 0, 0), valign: "middle", colour: WF.ink };
+    case "tooltip": {
+      const b = tooltipBubbleRect(el);
+      const col = accent ?? "#4d5d6c";
+      const colour = isDark(col) ? "#ffffff" : WF.ink;
+      return {
+        box: { x: b.x + 6, y: b.y + 4, w: Math.max(16, b.w - 12), h: Math.max(14, b.h - 8) },
+        valign: "middle",
+        colour,
+      };
+    }
+    case "tag": {
+      const fillSt = wireFillStyleOf(el);
+      const col = accent ?? "#4d5d6c";
+      const spec = WIRE_TAG_SIZES[wireSizeOf(el)];
+      const iconPad = el.icon && hasIcon(el.icon) ? spec.icon + 6 : 0;
+      const colour = fillSt === "outline" ? col : isDark(col) ? "#ffffff" : WF.ink;
+      return {
+        box: { x: x + spec.padX + iconPad, y, w: Math.max(16, w - spec.padX * 2 - iconPad), h },
+        valign: "middle",
+        colour,
+      };
+    }
     default:
       return { box: { x, y, w, h }, valign: "middle", colour: WF.ink };
   }
@@ -1120,6 +1412,20 @@ function drawAboveLabel(ctx: CanvasRenderingContext2D, el: WireElement, zoom: nu
   const r = wireLabelRect(el);
   if (!r) return;
   const dis = isWireDisabled(el);
+  if (el.kind === "stars") {
+    // Whimsical draws the stars label bold, left aligned, ~2 px in from the left edge.
+    const size = starsLabelFontSize(el);
+    ctx.save();
+    ctx.font = `600 ${size}px ${FONT_FAMILY}`;
+    const tinted = !!el.style.stroke && el.style.stroke.toLowerCase() !== WF.line.toLowerCase();
+    ctx.fillStyle = dis ? WF.disabledText : tinted ? el.style.stroke : "#4d5d6c";
+    ctx.textBaseline = "alphabetic";
+    ctx.textAlign = "left";
+    const band = r.h;
+    ctx.fillText(el.label || "Label", el.x + 2, el.y - band + Math.round(band * 0.72));
+    ctx.restore();
+    return;
+  }
   singleLineLabel(
     ctx,
     el.label || "Label",
@@ -1135,6 +1441,81 @@ function hexToRgba(hex: string, alpha: number): string {
   if (!m) return `rgba(100, 116, 139, ${alpha})`;
   const n = parseInt(m[1]!, 16);
   return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`;
+}
+
+/**
+ * Whimsical's map placeholder: a 30-degree rotated street grid (40 px pitch, 8 px white streets)
+ * whose 32 px blocks are sometimes merged into 2x1, 1x2, 2x2 or 3x1 blocks. The layout repeats
+ * every 9 cells along each grid axis and is anchored to the component's top-left corner, so
+ * resizing reveals or crops the same pattern instead of scaling it.
+ * Each entry is [column, row, width in cells, height in cells] of a merged block in one 9x9 tile.
+ */
+const MAP_TILE: readonly (readonly [number, number, number, number])[] = [
+  [1, 1, 2, 2],
+  [3, 3, 2, 1],
+  [5, 3, 2, 2],
+  [0, 4, 2, 1],
+  [4, 5, 3, 1],
+  [0, 6, 2, 2],
+  [2, 6, 1, 2],
+  [7, 6, 1, 2],
+  [8, 6, 1, 2],
+  [5, 7, 2, 1],
+  [3, 8, 2, 1],
+];
+const MAP_PITCH = 40;
+const MAP_STREET = 8;
+const MAP_TILE_CELLS = 9;
+
+function drawWireMap(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number) {
+  ctx.save();
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, h, 3);
+  ctx.clip();
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(x, y, w, h);
+  // Measured offset: the reference pattern sits 1 px right and 1 px down from the ideal grid origin.
+  ctx.translate(x + 1, y + 1);
+  const cos = Math.cos(Math.PI / 6);
+  const sin = Math.sin(Math.PI / 6);
+  // Grid axes: columns run 30 degrees above the horizontal toward the right, rows 60 degrees below.
+  ctx.transform(cos, -sin, sin, cos, 0, 0);
+  ctx.fillStyle = "#eff2f5";
+  // Only cover the grid cells that can intersect the component: map its four corners into grid space.
+  const corners: [number, number][] = [
+    [-1, -1],
+    [w + 1, -1],
+    [-1, h + 1],
+    [w + 1, h + 1],
+  ];
+  // Inverse of the 30-degree rotation.
+  const gx = corners.map(([cx, cy]) => cx * cos + -cy * sin);
+  const gy = corners.map(([cx, cy]) => cx * sin + cy * cos);
+  const pad = MAP_PITCH * 2;
+  const i0 = Math.floor((Math.min(...gx) - pad) / MAP_PITCH);
+  const i1 = Math.ceil((Math.max(...gx) + pad) / MAP_PITCH);
+  const j0 = Math.floor((Math.min(...gy) - pad) / MAP_PITCH);
+  const j1 = Math.ceil((Math.max(...gy) + pad) / MAP_PITCH);
+  const block = MAP_PITCH - MAP_STREET;
+  const merged = new Set<string>();
+  for (const [ci, cj, cw, ch] of MAP_TILE)
+    for (let di = 0; di < cw; di++) for (let dj = 0; dj < ch; dj++) merged.add(`${ci + di},${cj + dj}`);
+  const rects: [number, number, number, number][] = [];
+  for (let ci = i0; ci <= i1; ci++) {
+    for (let cj = j0; cj <= j1; cj++) {
+      const mi = ((ci % MAP_TILE_CELLS) + MAP_TILE_CELLS) % MAP_TILE_CELLS;
+      const mj = ((cj % MAP_TILE_CELLS) + MAP_TILE_CELLS) % MAP_TILE_CELLS;
+      const entry = MAP_TILE.find(([ti, tj]) => ti === mi && tj === mj);
+      if (entry) rects.push([ci, cj, entry[2], entry[3]]);
+      else if (!merged.has(`${mi},${mj}`)) rects.push([ci, cj, 1, 1]);
+    }
+  }
+  for (const [ci, cj, cw, ch] of rects) {
+    const gx = MAP_PITCH * ci;
+    const gy = MAP_PITCH * cj;
+    ctx.fillRect(gx, gy, block + (cw - 1) * MAP_PITCH, block + (ch - 1) * MAP_PITCH);
+  }
+  ctx.restore();
 }
 
 export function drawWire(
@@ -1880,11 +2261,14 @@ export function drawWire(
     }
 
     case "avatar":
-    case "image": {
+    case "image":
+    case "circle":
+    case "video": {
       const shape = wireShapeOf(el);
       const fillSt = wireFillStyleOf(el);
+      const isWhiteCol = !!accent && accent.toLowerCase() === "#ffffff";
       const baseCol = accent ?? "#e2e8f0";
-      const strokeCol = accent ?? "#94a3b8";
+      const strokeCol = isWhiteCol ? WF.line : (accent ?? "#94a3b8");
 
       ctx.save();
       ctx.beginPath();
@@ -1893,14 +2277,14 @@ export function drawWire(
       } else if (shape === "pill") {
         ctx.roundRect(x, y, w, h, Math.min(w, h) / 2);
       } else {
-        ctx.roundRect(x, y, w, h, 6);
+        ctx.roundRect(x, y, w, h, el.kind === "video" ? 2 : 6);
       }
 
       if (fillSt === "fill") {
-        ctx.fillStyle = tinted ? baseCol : "#e2e8f0";
+        ctx.fillStyle = tinted ? (el.kind === "video" ? hexToRgba(baseCol, 0.22) : baseCol) : "#e2e8f0";
         ctx.fill();
       } else if (fillSt === "outline" || fillSt === "dash") {
-        ctx.fillStyle = "#ffffff";
+        ctx.fillStyle = el.kind === "video" ? (tinted ? hexToRgba(baseCol, 0.14) : "#e9eef2") : "#ffffff";
         ctx.fill();
         if (fillSt === "dash") ctx.setLineDash([6, 4]);
         ctx.strokeStyle = strokeCol;
@@ -1912,10 +2296,33 @@ export function drawWire(
       // Icon (scales proportionally with component)
       const iconName = el.icon;
       const iconCol =
-        fillSt === "fill" && tinted && isDark(baseCol) ? "#ffffff" : tinted ? baseCol : "#94a3b8";
+        fillSt === "fill" && tinted && !isWhiteCol && el.kind !== "video" && isDark(baseCol)
+          ? "#ffffff"
+          : tinted && !isWhiteCol
+            ? baseCol
+            : "#94a3b8";
       if (iconName && hasIcon(iconName)) {
         const isz = Math.max(14, Math.min(w, h) * 0.44);
         drawWireIcon(ctx, iconName, { x: x + (w - isz) / 2, y: y + (h - isz) / 2, w: isz, h: isz }, iconCol);
+      } else if (el.kind === "video" && el.icon === undefined) {
+        // Default Whimsical Video play circle + triangle
+        const r = Math.max(16, Math.min(36, Math.min(w, h) * 0.16));
+        const cx = x + w / 2;
+        const cy = y + h / 2;
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(cx, cy, r, 0, Math.PI * 2);
+        ctx.fillStyle = tinted && !isWhiteCol ? baseCol : "#9eaab6";
+        ctx.fill();
+        const tr = r * 0.44;
+        ctx.beginPath();
+        ctx.moveTo(cx - tr * 0.55, cy - tr * 0.85);
+        ctx.lineTo(cx + tr * 0.95, cy);
+        ctx.lineTo(cx - tr * 0.55, cy + tr * 0.85);
+        ctx.closePath();
+        ctx.fillStyle = "#eef2f6";
+        ctx.fill();
+        ctx.restore();
       } else if (el.kind === "avatar" && el.text.trim()) {
         // Legacy initials support when no icon is set
         const initials = Array.from(el.text.trim()).slice(0, 2).join("").toUpperCase();
@@ -2048,18 +2455,232 @@ export function drawWire(
     }
 
     case "cross": {
+      ctx.save();
       ctx.beginPath();
-      ctx.roundRect(x, y, w, h, 3);
-      ctx.fillStyle = "#ffffff";
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + w, y + h);
+      ctx.moveTo(x + w, y);
+      ctx.lineTo(x, y + h);
+      ctx.strokeStyle = accent ?? "#e5484d";
+      ctx.lineWidth = 1.5;
+      ctx.lineCap = "round";
+      ctx.stroke();
+      ctx.restore();
+      break;
+    }
+
+    case "lorem": {
+      const col = accent ?? "#293744";
+      const { lines, lineHeight } = generateLoremLayout(w, h, el.font, el.seed ?? 1);
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(x, y, w, h);
+      ctx.clip();
+      ctx.font = fontCss(el.font);
+      ctx.fillStyle = col;
+      // Alphabetic baseline placed so the glyph band sits like Whimsical's inside each line box.
+      ctx.textBaseline = "alphabetic";
+      ctx.textAlign = el.font.align;
+      const ax =
+        el.font.align === "center"
+          ? x + w / 2
+          : el.font.align === "right"
+            ? x + w - LOREM_PAD_X
+            : x + LOREM_PAD_X;
+      const baselineInLine = Math.round(lineHeight / 2 + el.font.size * 0.36) + 2;
+      for (let i = 0; i < lines.length; i++) {
+        const ln = lines[i]!;
+        if (!ln) continue;
+        const top = y + LOREM_PAD_TOP + i * lineHeight;
+        if (top + lineHeight > y + h + 0.01) break;
+        ctx.fillText(ln, ax, top + baselineInLine);
+      }
+      ctx.restore();
+      break;
+    }
+
+    case "block": {
+      const col = accent ?? "#4d5d6c";
+      const { lines, lineHeight } = generateLoremLayout(w, h, el.font, el.seed ?? 1);
+      const barH = blockBarHeight(el.font);
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(x, y, w, h);
+      ctx.clip();
+      ctx.fillStyle = col;
+      for (let i = 0; i < lines.length; i++) {
+        const ln = lines[i]!;
+        if (!ln) continue;
+        const top = y + LOREM_PAD_TOP + i * lineHeight;
+        if (top + lineHeight > y + h + 0.01) break;
+        const ly = Math.round(top + (lineHeight - barH) / 2 + 2.5);
+        const words = blockLineWords(ln, Math.max(8, w - LOREM_PAD_X * 2), el.font);
+        for (const word of words) {
+          const bx = x + LOREM_PAD_X + word.x;
+          if (el.font.italic) {
+            ctx.save();
+            ctx.translate(bx + word.w / 2, ly + barH / 2);
+            ctx.transform(1, 0, -0.22, 1, 0, 0);
+            ctx.fillRect(-word.w / 2, -barH / 2, word.w, barH);
+            ctx.restore();
+          } else {
+            ctx.fillRect(bx, ly, word.w, barH);
+          }
+        }
+      }
+      ctx.restore();
+      break;
+    }
+
+    case "overlay": {
+      const col = accent ?? "#4d5d6c";
+      ctx.save();
+      ctx.fillStyle = hexToRgba(col, 0.56);
+      ctx.fillRect(x, y, w, h);
+      ctx.restore();
+      break;
+    }
+
+    case "tooltip": {
+      const col = accent ?? "#4d5d6c";
+      const side = tooltipArrowSideOf(el);
+      const b = tooltipBubbleRect(el);
+      const tip = tooltipArrowTip(el);
+      const spec = WIRE_TOOLTIP_SIZES[wireSizeOf(el)];
+      const halfBase = Math.max(4, spec.arrow * 0.85);
+      const txtCol = isDark(col) ? "#ffffff" : WF.ink;
+
+      ctx.save();
+      ctx.fillStyle = col;
+      ctx.beginPath();
+      ctx.roundRect(b.x, b.y, b.w, b.h, 4);
       ctx.fill();
-      ctx.stroke();
+
+      // Triangular pointer on the chosen edge
       ctx.beginPath();
-      ctx.moveTo(x + 2, y + 2);
-      ctx.lineTo(x + w - 2, y + h - 2);
-      ctx.moveTo(x + w - 2, y + 2);
-      ctx.lineTo(x + 2, y + h - 2);
-      ctx.strokeStyle = accent ?? WF.mid;
-      ctx.stroke();
+      if (side === "bottom") {
+        ctx.moveTo(tip.x - halfBase, b.y + b.h - 0.5);
+        ctx.lineTo(tip.x, tip.y);
+        ctx.lineTo(tip.x + halfBase, b.y + b.h - 0.5);
+      } else if (side === "top") {
+        ctx.moveTo(tip.x - halfBase, b.y + 0.5);
+        ctx.lineTo(tip.x, tip.y);
+        ctx.lineTo(tip.x + halfBase, b.y + 0.5);
+      } else if (side === "left") {
+        ctx.moveTo(b.x + 0.5, tip.y - halfBase);
+        ctx.lineTo(tip.x, tip.y);
+        ctx.lineTo(b.x + 0.5, tip.y + halfBase);
+      } else {
+        ctx.moveTo(b.x + b.w - 0.5, tip.y - halfBase);
+        ctx.lineTo(tip.x, tip.y);
+        ctx.lineTo(b.x + b.w - 0.5, tip.y + halfBase);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+
+      if (showText && el.text) {
+        label(
+          ctx,
+          el.text,
+          { x: b.x + 6, y: b.y + 4, w: Math.max(8, b.w - 12), h: Math.max(8, b.h - 8) },
+          { ...el.font, size: spec.font },
+          txtCol,
+          zoom,
+          "middle",
+        );
+      }
+      break;
+    }
+
+    case "stars": {
+      const col = accent ?? "#4d5d6c";
+      const emptyCol = tinted ? hexToRgba(col, 0.25) : "#cfd7df";
+      const rating = starsRatingOf(el);
+      const spec = WIRE_STARS_SIZES[wireSizeOf(el)];
+      // Stars are drawn from their size preset; if the stored box differs (e.g. drag-created),
+      // scale the row so it stays inside the stored bounds used by hit-testing and export.
+      const naturalW = spec.star * 5 + spec.gap * 4;
+      const k = Math.min(1, w / naturalW, h / spec.star);
+      const starSz = spec.star * k;
+      const gap = spec.gap * k;
+      ctx.save();
+      for (let i = 0; i < 5; i++) {
+        const cx = x + i * (starSz + gap) + starSz / 2;
+        const cy = y + h / 2 + starSz / 16;
+        const outerR = starSz * 0.53;
+        const innerR = outerR * 0.6;
+        ctx.beginPath();
+        for (let k = 0; k < 10; k++) {
+          const r = k % 2 === 0 ? outerR : innerR;
+          const ang = -Math.PI / 2 + (k * Math.PI) / 5;
+          const px = cx + Math.cos(ang) * r;
+          const py = cy + Math.sin(ang) * r;
+          if (k === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+        ctx.fillStyle = i < rating ? col : emptyCol;
+        ctx.fill();
+      }
+      ctx.restore();
+      break;
+    }
+
+    case "map": {
+      drawWireMap(ctx, x, y, w, h);
+      break;
+    }
+
+    case "tag": {
+      // Whimsical's default tag fill is a lighter slate than buttons and tooltips.
+      const col = accent ?? "#798897";
+      const fillSt = wireFillStyleOf(el);
+      const spec = WIRE_TAG_SIZES[wireSizeOf(el)];
+      const r = h / 2;
+      const hasIc = !!el.icon && hasIcon(el.icon);
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.roundRect(x, y, w, h, r);
+      if (fillSt === "outline") {
+        ctx.fillStyle = "#ffffff";
+        ctx.fill();
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+      } else {
+        ctx.fillStyle = col;
+        ctx.fill();
+      }
+      ctx.restore();
+
+      const txtCol = fillSt === "outline" ? col : isDark(col) ? "#ffffff" : WF.ink;
+      let textX = x + spec.padX;
+      let textW = Math.max(8, w - spec.padX * 2);
+      if (hasIc) {
+        drawWireIcon(
+          ctx,
+          el.icon!,
+          { x: x + spec.padX, y: y + (h - spec.icon) / 2, w: spec.icon, h: spec.icon },
+          txtCol,
+        );
+        textX += spec.icon + 6;
+        textW = Math.max(8, textW - spec.icon - 6);
+      }
+      if (showText && el.text) {
+        // Whimsical lets the tag label use the side padding before truncating ("Tag" at 18 px is
+        // slightly wider than the 47 px pill minus 2 x 11 px), so only ellipsize past the pill itself.
+        const labelW = Math.max(textW, w - 4 - (hasIc ? spec.icon + 6 : 0));
+        singleLineLabel(
+          ctx,
+          el.text,
+          { x: hasIc ? textX : textX + textW / 2 - labelW / 2, y, w: labelW, h },
+          { ...el.font, size: spec.font, align: hasIc ? "left" : "center" },
+          txtCol,
+          zoom,
+        );
+      }
       break;
     }
   }

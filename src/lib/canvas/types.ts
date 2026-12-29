@@ -25,6 +25,7 @@ export interface TextStyle {
   /** Font size in world pixels. */
   size: number;
   bold: boolean;
+  italic?: boolean;
   align: TextAlign;
   valign?: TextValign;
 }
@@ -196,6 +197,15 @@ export const WIRE_KINDS = [
   "slider",
   "progress",
   "table",
+  "lorem",
+  "block",
+  "circle",
+  "overlay",
+  "tooltip",
+  "stars",
+  "video",
+  "map",
+  "tag",
 ] as const;
 export type WireKind = (typeof WIRE_KINDS)[number];
 
@@ -303,6 +313,14 @@ export interface WireElement extends ElementBase {
   arrowTarget?: Point;
   /** Legacy: whether progress bar displays its percentage value. */
   showValue?: boolean;
+  /** Deterministic seed for Text, lorem and Text, block content generation. */
+  seed?: number;
+  /** Tooltip arrow edge ("top" | "right" | "bottom" | "left"). */
+  arrowSide?: Side;
+  /** Tooltip arrow position along its edge (0..1, default 0.22). */
+  arrowOffset?: number;
+  /** Stars rating (0..5, default 4). */
+  rating?: number;
 }
 
 /** Wireframe frames. "phone" and "desktop" are older boards' names (drawn as iPhone / Window). */

@@ -48,7 +48,7 @@
   import { copyPng, copyText } from "../lib/canvas/exportImage";
   import { mermaidOf, textOf } from "../lib/canvas/menu";
   import { STICKY_COLOURS } from "../lib/canvas/elements";
-  import { TEXT_SIZES, TEXT_SIZES_ALL } from "../lib/canvas/text";
+  import { LOREM_TEXT_SIZES, TEXT_SIZES, TEXT_SIZES_ALL } from "../lib/canvas/text";
   import ColorMenu from "./contextbar/ColorMenu.svelte";
   import IconPicker from "./contextbar/IconPicker.svelte";
   import MoreDotsIcon from "./contextbar/MoreDotsIcon.svelte";
@@ -68,6 +68,7 @@
     IconElement,
     IconVariant,
     Routing,
+    Side,
     TextStyle,
     TextAlign,
     WireButtonVariant,
@@ -101,6 +102,9 @@
     wireSizeOf,
     wireSizePatch,
     wireStateOf,
+    tagBoundsForText,
+    tooltipArrowSideOf,
+    tooltipBoundsForText,
     wireTableStyleOf,
   } from "../lib/canvas/wireframe";
 
@@ -125,6 +129,25 @@
   let sizeMenuOpen = $state(false);
   let textMode = $state(false);
   let textSizeOpen = $state(false);
+  const TOOLTIP_ARROW_OPTIONS = [
+    { id: "top", label: "Top" },
+    { id: "right", label: "Right" },
+    { id: "bottom", label: "Bottom" },
+    { id: "left", label: "Left" },
+  ] as const;
+  const LOREM_SIZE_OPTIONS = LOREM_TEXT_SIZES.map((s) => ({ id: s.id, label: s.label }));
+  function loremSizeIdOf(px: number): string {
+    let best: (typeof LOREM_TEXT_SIZES)[number] = LOREM_TEXT_SIZES[2];
+    let bestDiff = Infinity;
+    for (const s of LOREM_TEXT_SIZES) {
+      const d = Math.abs(s.size - px);
+      if (d < bestDiff) {
+        bestDiff = d;
+        best = s;
+      }
+    }
+    return best.id;
+  }
   const BUTTON_STATE_OPTIONS = [
     { id: "normal", label: "Normal" },
     { id: "disabled", label: "Disabled" },
@@ -726,6 +749,9 @@
         info.wire.kind === "textarea" ||
         info.wire.kind === "avatar" ||
         info.wire.kind === "image" ||
+        info.wire.kind === "circle" ||
+        info.wire.kind === "video" ||
+        info.wire.kind === "tag" ||
         info.wire.kind === "annotation")
     ) {
       e.preventDefault();
@@ -1545,7 +1571,8 @@
                 value={wire.icon}
                 showSideToggle={false}
                 onSelect={(name) => editor.updateSelected("Icon", () => ({ icon: name }))}
-                onRemove={() => editor.updateSelected("Icon", () => ({ icon: undefined }))}
+                onRemove={() =>
+                  editor.updateSelected("Icon", () => ({ icon: wire.kind === "video" ? "" : undefined }))}
                 onClose={() => (wireIconOpen = false)}
               />
             {/if}
@@ -1821,7 +1848,7 @@
           }}
           onSelect={(id) => setWireState(id as WireState)}
         />
-      {:else if wire.kind === "slider" || wire.kind === "progress"}
+      {:else if wire.kind === "slider" || wire.kind === "progress" || wire.kind === "stars"}
         {#if wire.showLabel}
           <button
             class="cbtn txt big"
@@ -2381,7 +2408,7 @@
             {/each}
           </div>
         {/if}
-      {:else if wire.kind === "avatar" || wire.kind === "image"}
+      {:else if wire.kind === "avatar" || wire.kind === "image" || wire.kind === "circle" || wire.kind === "video"}
         {@const shp = wireShapeOf(wire)}
         {@const fs = wireFillStyleOf(wire)}
         <div class="pal-wrap">
@@ -2507,7 +2534,8 @@
               value={wire.icon}
               showSideToggle={false}
               onSelect={(name) => editor.updateSelected("Icon", () => ({ icon: name }))}
-              onRemove={() => editor.updateSelected("Icon", () => ({ icon: undefined }))}
+              onRemove={() =>
+                editor.updateSelected("Icon", () => ({ icon: wire.kind === "video" ? "" : undefined }))}
               onClose={() => (wireIconOpen = false)}
             />
           {/if}
@@ -2729,6 +2757,324 @@
             </button>
           </div>
         {/if}
+      {:else if wire.kind === "lorem" || wire.kind === "block"}
+        {@const isLorem = wire.kind === "lorem"}
+        <SizeStepper
+          value={loremSizeIdOf(wire.font.size)}
+          options={LOREM_SIZE_OPTIONS}
+          open={textSizeOpen}
+          ariaLabel="Text size"
+          onToggle={() => {
+            const next = !textSizeOpen;
+            closeWirePopovers();
+            textSizeOpen = next;
+          }}
+          onSelect={(id) => {
+            const found = LOREM_TEXT_SIZES.find((t) => t.id === id);
+            if (found)
+              editor.updateSelected("Text size", () => ({ font: { ...wire.font, size: found.size } }));
+            textSizeOpen = false;
+          }}
+        />
+        <span class="csep"></span>
+        <button
+          class="cbtn txt"
+          class:active={!!wire.font.bold}
+          aria-pressed={!!wire.font.bold}
+          aria-label="Bold"
+          use:barTip={{ label: "Bold", keys: [MOD_KEY, "B"] }}
+          onclick={() =>
+            editor.updateSelected("Bold", () => ({ font: { ...wire.font, bold: !wire.font.bold } }))}
+        >
+          <BarIcon name="bold" />
+        </button>
+        <button
+          class="cbtn txt"
+          class:active={!!wire.font.italic}
+          aria-pressed={!!wire.font.italic}
+          aria-label="Italic"
+          use:barTip={{ label: "Italic", keys: [MOD_KEY, "I"] }}
+          onclick={() =>
+            editor.updateSelected("Italic", () => ({ font: { ...wire.font, italic: !wire.font.italic } }))}
+        >
+          <BarIcon name="italic" />
+        </button>
+        <span class="csep"></span>
+        <div class="seg" role="radiogroup" aria-label="Alignment">
+          <button
+            class="cbtn sm"
+            class:active={wire.font.align === "left"}
+            role="radio"
+            aria-checked={wire.font.align === "left"}
+            aria-label="Align to left"
+            use:barTip={"Align to left"}
+            onclick={() => editor.updateSelected("Align", () => ({ font: { ...wire.font, align: "left" } }))}
+          >
+            <BarIcon name="align-left" />
+          </button>
+          <button
+            class="cbtn sm"
+            class:active={wire.font.align === "center"}
+            role="radio"
+            aria-checked={wire.font.align === "center"}
+            aria-label="Center horizontally"
+            use:barTip={"Center horizontally"}
+            onclick={() =>
+              editor.updateSelected("Align", () => ({ font: { ...wire.font, align: "center" } }))}
+          >
+            <BarIcon name="align-center" />
+          </button>
+          <button
+            class="cbtn sm"
+            class:active={wire.font.align === "right"}
+            role="radio"
+            aria-checked={wire.font.align === "right"}
+            aria-label="Align to right"
+            use:barTip={"Align to right"}
+            onclick={() => editor.updateSelected("Align", () => ({ font: { ...wire.font, align: "right" } }))}
+          >
+            <BarIcon name="align-right" />
+          </button>
+        </div>
+        <span class="csep"></span>
+        <div class="pal-wrap">
+          <button
+            class="cbtn has-corner"
+            class:open={paletteOpen}
+            aria-label="Color"
+            use:barTip={"Color"}
+            onclick={() => {
+              const next = !paletteOpen;
+              closeWirePopovers();
+              paletteOpen = next;
+            }}
+          >
+            <span class="swatch solid" style:background={wireColour(wire)}></span>
+            <span class="btn-corner" aria-hidden="true"></span>
+          </button>
+          {#if paletteOpen}
+            <ColorMenu
+              value={wireColour(wire)}
+              onSelect={(hex) => setWireColour(hex)}
+              onClose={() => (paletteOpen = false)}
+            />
+          {/if}
+        </div>
+        <span class="csep"></span>
+        <div class="seg" role="group" aria-label="Placeholder mode">
+          <button
+            class="cbtn sm"
+            class:active={isLorem}
+            aria-pressed={isLorem}
+            aria-label={isLorem ? "Lorem Ipsum (Regenerate)" : "Lorem Ipsum"}
+            use:barTip={isLorem ? { label: "Lorem Ipsum (Regenerate)", keys: ["Enter"] } : "Lorem Ipsum"}
+            onclick={() => {
+              if (isLorem) editor.regenerateLorem(wire.id);
+              else editor.updateSelected("Switch to Lorem Ipsum", () => ({ kind: "lorem" }));
+            }}
+          >
+            <BarIcon name="lorem" />
+          </button>
+          <button
+            class="cbtn sm"
+            class:active={!isLorem}
+            aria-pressed={!isLorem}
+            aria-label={!isLorem ? "Blocks (Regenerate)" : "Blocks"}
+            use:barTip={!isLorem ? { label: "Blocks (Regenerate)", keys: ["Enter"] } : "Blocks"}
+            onclick={() => {
+              if (!isLorem) editor.regenerateLorem(wire.id);
+              else editor.updateSelected("Switch to Blocks", () => ({ kind: "block" }));
+            }}
+          >
+            <BarIcon name="blocks" />
+          </button>
+        </div>
+        <span class="csep"></span>
+        <button
+          class="cbtn"
+          aria-label="Convert To Text"
+          use:barTip={"Convert To Text"}
+          onclick={() => editor.convertLoremToText(wire.id)}
+        >
+          <BarIcon name="convert-text" />
+        </button>
+      {:else if wire.kind === "tooltip"}
+        {@const arrowSide = tooltipArrowSideOf(wire)}
+        <button
+          class="cbtn txt big"
+          aria-label="Edit text"
+          use:barTip={{ label: "Edit text", keys: ["Enter"] }}
+          onclick={() => editor.startEditing(wire.id, "text")}
+        >
+          <BarIcon name="text" />
+        </button>
+        <SizeStepper
+          value={ws}
+          options={BUTTON_SIZE_OPTIONS}
+          open={sizeMenuOpen}
+          ariaLabel="Component size"
+          onToggle={() => {
+            const next = !sizeMenuOpen;
+            closeWirePopovers();
+            sizeMenuOpen = next;
+          }}
+          onSelect={(id) => setWireSize(id as WireSize)}
+        />
+        <span class="csep"></span>
+        <div class="pal-wrap">
+          <button
+            class="cbtn has-corner"
+            class:open={paletteOpen}
+            aria-label="Color"
+            use:barTip={"Color"}
+            onclick={() => {
+              const next = !paletteOpen;
+              closeWirePopovers();
+              paletteOpen = next;
+            }}
+          >
+            <span class="swatch solid" style:background={wireColour(wire)}></span>
+            <span class="btn-corner" aria-hidden="true"></span>
+          </button>
+          {#if paletteOpen}
+            <ColorMenu
+              value={wireColour(wire)}
+              onSelect={(hex) => setWireColour(hex)}
+              onClose={() => (paletteOpen = false)}
+            />
+          {/if}
+        </div>
+        <StateDropdown
+          value={arrowSide}
+          caption="Arrow"
+          ariaLabel="Arrow"
+          options={TOOLTIP_ARROW_OPTIONS}
+          open={wireStateOpen}
+          onToggle={() => {
+            const next = !wireStateOpen;
+            closeWirePopovers();
+            wireStateOpen = next;
+          }}
+          onSelect={(id) => {
+            const nextSide = id as Side;
+            const b = tooltipBoundsForText(wire, wire.text, ws, nextSide);
+            editor.updateSelected("Tooltip arrow", () => ({ arrowSide: nextSide, w: b.w, h: b.h }));
+            wireStateOpen = false;
+          }}
+        />
+      {:else if wire.kind === "tag"}
+        {@const fs = wireFillStyleOf(wire)}
+        <button
+          class="cbtn txt big"
+          aria-label="Edit text"
+          use:barTip={{ label: "Edit text", keys: ["Enter"] }}
+          onclick={() => editor.startEditing(wire.id, "text")}
+        >
+          <BarIcon name="text" />
+        </button>
+        <SizeStepper
+          value={ws}
+          options={BUTTON_SIZE_OPTIONS}
+          open={sizeMenuOpen}
+          ariaLabel="Component size"
+          onToggle={() => {
+            const next = !sizeMenuOpen;
+            closeWirePopovers();
+            sizeMenuOpen = next;
+          }}
+          onSelect={(id) => setWireSize(id as WireSize)}
+        />
+        <span class="csep"></span>
+        <div class="seg" role="radiogroup" aria-label="Tag fill style">
+          <button
+            class="cbtn sm"
+            class:active={fs !== "outline"}
+            role="radio"
+            aria-checked={fs !== "outline"}
+            aria-label="Fill"
+            use:barTip={"Fill"}
+            onclick={() => editor.updateSelected("Fill style", () => ({ fillStyle: "fill" }))}
+          >
+            <BarIcon name="fill" />
+          </button>
+          <button
+            class="cbtn sm"
+            class:active={fs === "outline"}
+            role="radio"
+            aria-checked={fs === "outline"}
+            aria-label="Outline"
+            use:barTip={"Outline"}
+            onclick={() => editor.updateSelected("Fill style", () => ({ fillStyle: "outline" }))}
+          >
+            <BarIcon name="outline" />
+          </button>
+        </div>
+        <div class="pal-wrap">
+          <button
+            class="cbtn has-corner"
+            class:open={paletteOpen}
+            aria-label="Color"
+            use:barTip={"Color"}
+            onclick={() => {
+              const next = !paletteOpen;
+              closeWirePopovers();
+              paletteOpen = next;
+            }}
+          >
+            <span class="swatch solid" style:background={wireColour(wire)}></span>
+            <span class="btn-corner" aria-hidden="true"></span>
+          </button>
+          {#if paletteOpen}
+            <ColorMenu
+              value={wireColour(wire)}
+              onSelect={(hex) => setWireColour(hex)}
+              onClose={() => (paletteOpen = false)}
+            />
+          {/if}
+        </div>
+        <div class="pal-wrap">
+          <button
+            class="cbtn has-corner"
+            class:open={wireIconOpen}
+            aria-label={wire.icon ? "Change icon" : "Add icon"}
+            use:barTip={{ label: wire.icon ? "Change icon" : "Add icon", keys: ["⇧", "X"] }}
+            aria-expanded={wireIconOpen}
+            onclick={() => {
+              const next = !wireIconOpen;
+              closeWirePopovers();
+              wireIconOpen = next;
+            }}
+          >
+            {#if wire.icon}
+              <svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true">
+                {#each ICON_PATHS[wire.icon] ?? [] as d (d)}
+                  <path {d} />
+                {/each}
+              </svg>
+            {:else}
+              <BarIcon name="icons" />
+            {/if}
+            <span class="btn-corner" aria-hidden="true"></span>
+          </button>
+          {#if wireIconOpen}
+            <IconPicker
+              value={wire.icon}
+              showSideToggle={false}
+              onSelect={(name) => {
+                const b = tagBoundsForText(wire, wire.text, ws, name);
+                editor.updateSelected("Icon", () => ({ icon: name, w: b.w, h: b.h }));
+              }}
+              onRemove={() => {
+                // Explicit "" means no icon; undefined would fall back to the current icon.
+                const b = tagBoundsForText(wire, wire.text, ws, "");
+                editor.updateSelected("Icon", () => ({ icon: undefined, w: b.w, h: b.h }));
+              }}
+              onClose={() => (wireIconOpen = false)}
+            />
+          {/if}
+        </div>
+      {:else if wire.kind === "map"}
+        <!-- Map has only shared controls (Duplicate, More) matching Whimsical -->
       {:else}
         <div class="pal-wrap">
           <button
@@ -3241,7 +3587,7 @@
     {/if}
     {#if info.shapes || info.conn || info.wire}{@render arrangeControls()}{/if}
     {#if info.count < 2 && !(info.wire && (textMode || info.editingWire || (info.wire.kind === "table" && info.tableTarget))) && !((info.shapes || info.conn) && (textMode || info.editingShape || info.editingConn))}
-      <span class="csep"></span>
+      {#if info.wire?.kind !== "map"}<span class="csep"></span>{/if}
       <button
         class="cbtn"
         aria-label={info.conn ? "Add like this" : "Duplicate"}

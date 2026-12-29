@@ -163,17 +163,23 @@ describe("wireframe mode (spec §1.8)", () => {
     expect(b.y).toBe(707 - 20);
   });
 
-  it("rectangle and circle are greyscale wireframe shapes", () => {
+  it("rectangle is a greyscale wireframe shape and O places a wireframe Circle component", () => {
     const e = setup();
     e.keyDown(key("r"));
     click(e, 300, 300);
     e.keyDown(key("o"));
     click(e, 600, 300);
     const s = byType(e, "shape") as ShapeElement[];
-    expect(s.map((x) => x.shape)).toEqual(["rect", "oval"]);
+    expect(s.map((x) => x.shape)).toEqual(["rect"]);
     expect(
-      s.every((x) => x.style.fill === "#ffffff" && x.style.stroke === "#c4cfda" && x.style.strokeWidth === 2),
+      s[0]!.style.fill === "#ffffff" && s[0]!.style.stroke === "#c4cfda" && s[0]!.style.strokeWidth === 2,
     ).toBe(true);
+    const c = byType(e, "wire").find((w) => w.kind === "circle");
+    expect(c).toBeTruthy();
+    expect(c!.w).toBe(120);
+    expect(c!.h).toBe(120);
+    expect(c!.wireShape).toBe("circle");
+    expect(c!.fillStyle).toBe("outline");
   });
 
   it("labelless pieces do not open the text editor; labelled ones do", () => {

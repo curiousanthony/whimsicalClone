@@ -82,7 +82,9 @@ import { isWireRectangle, liftWireContents, wireContents } from "./containers";
 import { PANELS } from "./toolbar";
 import { deleteKeepingConnections, saveAsDefaultStyle, withDefaultStyle } from "./menu";
 import { textHeight, LINE_HEIGHT, wrapText, measurer, TEXT_SIZES_ALL } from "./text";
+import { nextLoremSeed, visibleLoremText } from "./lorem";
 import {
+  WF,
   WIRE_SLIDER_HEIGHTS,
   activeTabOf,
   addTabPatch,
@@ -104,8 +106,15 @@ import {
   tableColsPatch,
   tableRowsOf,
   tableRowsPatch,
+  starsHandlePos,
+  starsRatingFromX,
+  tooltipArrowHandlePos,
+  tooltipArrowOffsetFromPoint,
+  tooltipBoundsForText,
   wireCanEditText,
+  wireHasNoCornerHandles,
   wireLabelRect,
+  starsLabelFontSize,
   wireSizeOf,
   wireStateOf,
   wireVisualRect,
@@ -264,6 +273,8 @@ type Interaction =
   | { kind: "connector-label"; startScreen: Point; tx: Transaction | null; id: ElementId }
   | { kind: "wire-line-end"; tx: Transaction; id: ElementId; end: "p1" | "p2" }
   | { kind: "wire-ann-arrow"; tx: Transaction; id: ElementId }
+  | { kind: "wire-stars"; tx: Transaction; id: ElementId }
+  | { kind: "wire-tooltip-arrow"; tx: Transaction; id: ElementId }
   | { kind: "wire-tab-end"; id: ElementId; tab: number; startScreen: Point; dragged: boolean };
 
 export type WireEditPart =
@@ -417,6 +428,7 @@ export class Editor {
   editingId: ElementId | null = null;
   editPart: WireEditPart | null = null;
   private pendingEditPart: WireEditPart | null = null;
+  private wireSeqSAt = 0;
   tableTarget: TableTarget | null = null;
   clearTableTarget() {
     this.tableTarget = null;
@@ -796,6 +808,15 @@ export class Editor {
         if (distToSegment(world, p1, p2) <= Math.max(8 / this.camera.zoom, tol)) return el;
         continue;
       }
+      if (el.type === "wire" && el.kind === "cross") {
+        const hitTol = Math.max(8 / this.camera.zoom, tol);
+        const tl = { x: el.x, y: el.y };
+        const br = { x: el.x + el.w, y: el.y + el.h };
+        const tr = { x: el.x + el.w, y: el.y };
+        const bl = { x: el.x, y: el.y + el.h };
+        if (distToSegment(world, tl, br) <= hitTol || distToSegment(world, tr, bl) <= hitTol) return el;
+        continue;
+      }
       if (el.type === "frame") {
         const edge = 6 / this.camera.zoom;
         const onBorder =
@@ -962,9 +983,24 @@ export class Editor {
   private selectedTriggerHost(): BoardElement | null {
     if (this.scene.selection.size !== 1) return null;
     const only = this.scene.get([...this.scene.selection][0]!);
-    if (only && isConnectable(only) && only.type !== "mindnode" && !isWireTabs(only) && !only.locked)
-      return only;
-    return null;
+    if (!only || !isConnectable(only) || only.type === "mindnode" || only.locked) return null;
+    if (only.type === "wire") {
+      if (
+        wireHasNoCornerHandles(only) ||
+        only.kind === "tabs" ||
+        only.kind === "tabs-mobile" ||
+        only.kind === "tabs-vertical" ||
+        only.kind === "lorem" ||
+        only.kind === "block" ||
+        only.kind === "circle" ||
+        only.kind === "cross" ||
+        only.kind === "overlay" ||
+        only.kind === "video" ||
+        only.kind === "map"
+      )
+        return null;
+    }
+    return only;
   }
 
   /** Quick-add trigger under the pointer (screen), if the triggers are showing. */
@@ -1074,6 +1110,7 @@ export class Editor {
       return null;
     const b = this.selectionScreenBounds();
     if (!b) return null;
+    if (sel.length === 1 && sel[0]!.type === "wire" && wireHasNoCornerHandles(sel[0]!)) return null;
     if (sel.length === 1 && isWireTabs(sel[0])) {
       if (this.editedTabs()) return null;
       // Whimsical tabs resize their width from the left and right handles.
@@ -1205,6 +1242,20 @@ export class Editor {
         if (Math.hypot(screen.x - kp.x, screen.y - kp.y) <= 14) {
           const tx = this.scene.begin("Adjust slider");
           this.interaction = { kind: "wire-slider", tx, id: singleSel.id };
+          return this.notify();
+        }
+      } else if (singleSel.kind === "stars") {
+        const hp = worldToScreenPt(this.camera, starsHandlePos(singleSel));
+        if (Math.hypot(screen.x - hp.x, screen.y - hp.y) <= 12) {
+          const tx = this.scene.begin("Adjust rating");
+          this.interaction = { kind: "wire-stars", tx, id: singleSel.id };
+          return this.notify();
+        }
+      } else if (singleSel.kind === "tooltip") {
+        const hp = worldToScreenPt(this.camera, tooltipArrowHandlePos(singleSel));
+        if (Math.hypot(screen.x - hp.x, screen.y - hp.y) <= 12) {
+          const tx = this.scene.begin("Move tooltip arrow");
+          this.interaction = { kind: "wire-tooltip-arrow", tx, id: singleSel.id };
           return this.notify();
         }
       } else if (singleSel.kind === "annotation") {
@@ -1400,7 +1451,7 @@ export class Editor {
       if (hit.kind === "dropdown") {
         return this.startEditing(hit.id, { dropdown: true });
       }
-      if ((hit.kind === "slider" || hit.kind === "progress") && hit.showLabel) {
+      if ((hit.kind === "slider" || hit.kind === "progress" || hit.kind === "stars") && hit.showLabel) {
         return this.startEditing(hit.id, "label");
       }
     }
@@ -1568,6 +1619,24 @@ export class Editor {
         }
         return;
       }
+      case "wire-stars": {
+        const el = this.scene.get(i.id);
+        if (el?.type === "wire" && el.kind === "stars") {
+          i.tx.update(el.id, { rating: starsRatingFromX(el, world.x) });
+          this.notify();
+        }
+        return;
+      }
+      case "wire-tooltip-arrow": {
+        const el = this.scene.get(i.id);
+        if (el?.type === "wire" && el.kind === "tooltip") {
+          i.tx.update(el.id, {
+            arrowOffset: Math.round(tooltipArrowOffsetFromPoint(el, world) * 1000) / 1000,
+          });
+          this.notify();
+        }
+        return;
+      }
     }
   }
 
@@ -1696,6 +1765,8 @@ export class Editor {
       case "wire-slider":
       case "wire-line-end":
       case "wire-ann-arrow":
+      case "wire-stars":
+      case "wire-tooltip-arrow":
         i.tx.commit([i.id]);
         break;
       case "wire-tab-end": {
@@ -1744,7 +1815,9 @@ export class Editor {
           i.tool === "wire:annotation" ||
           i.tool === "wire:tabs" ||
           i.tool === "wire:tabs-mobile" ||
-          i.tool === "wire:tabs-vertical";
+          i.tool === "wire:tabs-vertical" ||
+          i.tool === "wire:tooltip" ||
+          i.tool === "wire:tag";
         if (id && typeInto) editAfter = id;
         this.tool = "select";
         this.panel = null;
@@ -1821,6 +1894,8 @@ export class Editor {
       case "wire-slider":
       case "wire-line-end":
       case "wire-ann-arrow":
+      case "wire-stars":
+      case "wire-tooltip-arrow":
         i.tx.cancel();
         break;
       case "marquee":
@@ -2593,6 +2668,55 @@ export class Editor {
     return ids;
   }
 
+  /** Regenerates placeholder content for selected Text, lorem or Text, block element. */
+  regenerateLorem(id?: ElementId) {
+    const targetId = id ?? (this.scene.selection.size === 1 ? [...this.scene.selection][0] : undefined);
+    if (!targetId) return;
+    const el = this.scene.get(targetId);
+    if (!el || el.type !== "wire" || (el.kind !== "lorem" && el.kind !== "block") || el.locked) return;
+    if (this.scene.inTransaction) return;
+    this.scene.transact(
+      "Regenerate placeholder",
+      (tx) => tx.update(el.id, { seed: nextLoremSeed(el.seed) }),
+      [el.id],
+    );
+    this.notify();
+  }
+
+  /** Converts a Text, lorem or Text, block component into a normal editable TextElement. */
+  convertLoremToText(id?: ElementId) {
+    const targetId = id ?? (this.scene.selection.size === 1 ? [...this.scene.selection][0] : undefined);
+    if (!targetId) return;
+    const el = this.scene.get(targetId);
+    if (!el || el.type !== "wire" || (el.kind !== "lorem" && el.kind !== "block") || el.locked) return;
+    const text = visibleLoremText(el);
+    const font: TextStyle = { ...el.font };
+    const col =
+      el.style.stroke && el.style.stroke.toLowerCase() !== WF.line.toLowerCase()
+        ? el.style.stroke
+        : "#4d5d6c";
+    const h = Math.max(el.h, textHeight(text, el.w, font));
+    const textEl = makeText({ x: el.x, y: el.y, w: el.w, h }, { text });
+    textEl.font = font;
+    textEl.style = { ...textEl.style, stroke: col };
+    // Keep the component's identity so groups, links, connectors and thumbnails stay attached.
+    textEl.id = el.id;
+    textEl.rotation = el.rotation;
+    textEl.groupIds = [...el.groupIds];
+    if (el.link !== undefined) textEl.link = el.link;
+    if (el.thumb !== undefined) textEl.thumb = el.thumb;
+    const idx = this.scene.data.order.indexOf(el.id);
+    this.scene.transact(
+      "Convert to text",
+      (tx) => {
+        tx.remove(el.id);
+        tx.add(textEl, idx >= 0 ? idx : undefined);
+      },
+      [textEl.id],
+    );
+    this.notify();
+  }
+
   // ---------------------------------------------------------------- text editing
   /** Starts editing the text of `id` in the HTML overlay (one undo step for the whole edit). */
   startEditing(id: ElementId, part?: WireEditPart) {
@@ -2611,7 +2735,7 @@ export class Editor {
               : { row: 0, col: 0 };
           this.tableTarget = { id: el.id, kind: "cell", row: t.row, col: t.col };
           part = { cell: { row: t.row, col: t.col } };
-        } else if ((el.kind === "slider" || el.kind === "progress") && el.showLabel) {
+        } else if ((el.kind === "slider" || el.kind === "progress" || el.kind === "stars") && el.showLabel) {
           part = "label";
         } else {
           part = "text";
@@ -2665,8 +2789,14 @@ export class Editor {
     }
     if (el.type === "text") patch.h = Math.max(24, textHeight(text, el.w, el.font));
     if (el.type === "wire") {
-      const w = fitWidth(el, text);
-      if (w !== null) patch.w = w;
+      if (el.kind === "tooltip") {
+        const b = tooltipBoundsForText(el, text);
+        patch.w = b.w;
+        patch.h = b.h;
+      } else {
+        const w = fitWidth(el, text);
+        if (w !== null) patch.w = w;
+      }
     }
     if (el.type === "shape") {
       const box = textBox(el.shape, el);
@@ -2928,9 +3058,12 @@ export class Editor {
         if (this.editPart === "label") {
           const lr = wireLabelRect(el) ?? { x: el.x, y: el.y - 24, w: Math.max(el.w, 120), h: 20 };
           box = lr;
-          font = { size: 13, bold: true, align: "left" };
+          font =
+            el.kind === "stars"
+              ? { size: starsLabelFontSize(el), bold: true, align: "left" }
+              : { size: 13, bold: true, align: "left" };
           valign = "middle";
-          colour = "#293845";
+          colour = el.kind === "stars" ? "#4d5d6c" : "#293845";
           const tl = worldToScreenPt(this.camera, { x: box.x, y: box.y });
           return {
             box: { x: tl.x, y: tl.y, w: box.w * z, h: box.h * z },
@@ -3244,7 +3377,8 @@ export class Editor {
   }
 
   updateSelected(label: string, patch: (e: BoardElement) => Partial<BoardElement>) {
-    const sel = this.scene.selected();
+    // Locked elements keep their properties, matching the keyboard shortcuts.
+    const sel = this.scene.selected().filter((e) => !e.locked);
     if (sel.length === 0) return;
     if (this.editTx) {
       sel.forEach((e) => this.editTx!.update(e.id, patch(e)));
@@ -3450,7 +3584,13 @@ export class Editor {
         run: () => this.setTool(kind),
         label: kind,
       })),
-      { id: "oval-wf", key: "o", modes: ["wireframe"], run: () => this.setTool("oval"), label: "Circle" },
+      {
+        id: "circle-wf",
+        key: "o",
+        modes: ["wireframe"],
+        run: () => this.setTool("wire:circle"),
+        label: "Circle",
+      },
       ...WIRE_KEYS.map(([key, tool, label]) => ({
         id: "wf-" + key,
         key,
@@ -3487,8 +3627,50 @@ export class Editor {
         id: "editText",
         key: "Enter",
         when: () => this.scene.selection.size === 1,
-        run: () => this.startEditing([...this.scene.selection][0]!),
+        run: () => {
+          const id = [...this.scene.selection][0]!;
+          const el = this.scene.get(id);
+          if (el?.type === "wire" && (el.kind === "lorem" || el.kind === "block")) {
+            this.regenerateLorem(id);
+          } else {
+            this.startEditing(id);
+          }
+        },
         label: "Edit text",
+      },
+      {
+        id: "loremBold",
+        key: "b",
+        mod: true,
+        when: () => {
+          if (this.scene.selection.size !== 1) return false;
+          const el = this.scene.selected()[0];
+          return el?.type === "wire" && (el.kind === "lorem" || el.kind === "block") && !el.locked;
+        },
+        run: () => {
+          const el = this.scene.selected()[0];
+          if (el?.type === "wire") {
+            this.updateSelected("Bold", () => ({ font: { ...el.font, bold: !el.font.bold } }));
+          }
+        },
+        label: "Bold",
+      },
+      {
+        id: "loremItalic",
+        key: "i",
+        mod: true,
+        when: () => {
+          if (this.scene.selection.size !== 1) return false;
+          const el = this.scene.selected()[0];
+          return el?.type === "wire" && (el.kind === "lorem" || el.kind === "block") && !el.locked;
+        },
+        run: () => {
+          const el = this.scene.selected()[0];
+          if (el?.type === "wire") {
+            this.updateSelected("Italic", () => ({ font: { ...el.font, italic: !el.font.italic } }));
+          }
+        },
+        label: "Italic",
       },
       // "S then H": hexagon from the shapes panel (H alone enters drawing mode)
       {
@@ -3512,6 +3694,26 @@ export class Editor {
         modes: ["wireframe"],
         run: () => this.setTool(this.tool === "components" ? "select" : "components"),
         label: "Components",
+      },
+      {
+        id: "wf-seq-s",
+        key: "s",
+        modes: ["wireframe"],
+        run: () => {
+          this.wireSeqSAt = Date.now();
+        },
+        label: "Cross sequence",
+      },
+      {
+        id: "wf-seq-sc",
+        key: "c",
+        modes: ["wireframe"],
+        when: () => Date.now() - this.wireSeqSAt < 1200,
+        run: () => {
+          this.wireSeqSAt = 0;
+          this.setTool("wire:cross");
+        },
+        label: "Cross",
       },
       // drawing mode keeps Whimsical's freehand keys
       {
