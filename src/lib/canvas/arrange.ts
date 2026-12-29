@@ -32,7 +32,7 @@ function bounds(els: BoardElement[]): Rect {
 /** Children that travel with a moved container (section or frame). */
 function contentsOf(editor: Editor, c: BoardElement): BoardElement[] {
   if (!isContainer(c)) {
-    if (editor.mode === "wireframe" && isWireRectangle(c)) return wireContents(editor.scene, c);
+    if (editor.containersOn && isWireRectangle(c)) return wireContents(editor.scene, c);
     return [];
   }
   return editor.scene

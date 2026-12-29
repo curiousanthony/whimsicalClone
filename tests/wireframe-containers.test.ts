@@ -191,16 +191,41 @@ describe("wireframe rectangles carry what sits inside", () => {
     expect(e.scene.get(b.id)!.x).toBe(b.x + 50);
   });
 
-  it("diagram mode rectangles do not carry what is inside", () => {
+  it("diagram rectangles carry what is inside them too, as in Whimsical", () => {
     const e = setup("diagram");
     const r = rect(e, [200, 200], [600, 500]);
-    e.keyDown(key("s"));
+    e.keyDown(key("n"));
     click(e, 350, 350);
     e.keyDown(key("Escape"));
-    const s = all(e).find((x) => x.type === "sticky");
-    if (!s) return;
+    const s = all(e).find((x) => x.type === "sticky")!;
+    expect(s).toBeDefined();
     e.scene.setSelection([]);
     drag(e, [r.x + 3, r.y + 3], [r.x + 53, r.y + 3]);
-    expect(pos(e, s.id)).toEqual({ x: s.x, y: s.y });
+    const dx = e.scene.get(r.id)!.x - r.x;
+    expect(dx).toBeGreaterThan(0);
+    expect(pos(e, s.id)).toEqual({ x: s.x + dx, y: s.y });
+  });
+
+  it("sending a rectangle to the front keeps its contents above it", () => {
+    const e = setup();
+    const r = rect(e, [200, 200], [600, 500]);
+    const b = place(e, "b", 300, 300);
+    e.scene.setSelection([r.id]);
+    e.reorder("front");
+    expect(above(e, b, r)).toBe(true);
+  });
+
+  it("while dragging an element inside a rectangle, that rectangle is the drop target", () => {
+    const e = setup();
+    const r = rect(e, [200, 200], [600, 500]);
+    const b = place(e, "b", 900, 300);
+    e.pointerDown(P(b.x + 10, b.y + 10));
+    e.pointerMove(P(600, 310));
+    e.pointerMove(P(350, 320));
+    expect(e.dropContainerId).toBe(r.id);
+    e.pointerMove(P(1000, 320));
+    expect(e.dropContainerId).toBeNull();
+    e.pointerUp(P(1000, 320));
+    expect(e.dropContainerId).toBeNull();
   });
 });

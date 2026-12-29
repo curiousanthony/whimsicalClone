@@ -96,6 +96,8 @@ export interface RenderState {
   eraser?: { x: number; y: number; r: number } | null;
   /** Element highlighted as the drop target of a connector end. */
   targetId?: ElementId | null;
+  /** Rectangle that would receive the elements being dragged (blue outline). */
+  dropContainerId?: ElementId | null;
   /** Gray preview arrow (+ ghost shape) shown while hovering a quick-add trigger. */
   quickPreview?: { connector: ConnectorElement; ghost: BoardElement | null; branched?: boolean } | null;
   /** Element showing its four connection dots. */
@@ -182,6 +184,10 @@ export function renderScene(ctx: CanvasRenderingContext2D, s: RenderState): Rend
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   if (s.targetId) {
     const el = s.elements[s.targetId];
+    if (el) mindOrOutline(ctx, c, el, COLORS.accent, 2);
+  }
+  if (s.dropContainerId) {
+    const el = s.elements[s.dropContainerId];
     if (el) mindOrOutline(ctx, c, el, COLORS.accent, 2);
   }
   if (s.hoverId && !s.selection?.has(s.hoverId)) {

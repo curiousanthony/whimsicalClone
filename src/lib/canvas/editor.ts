@@ -1497,6 +1497,7 @@ export class Editor {
     this.interaction = { kind: "idle" };
     this.guides = [];
     this.targetId = null;
+    this.dropContainerId = null;
     let editAfter: ElementId | null = null;
     switch (i.kind) {
       case "draw": {
@@ -1712,6 +1713,7 @@ export class Editor {
     this.interaction = { kind: "idle" };
     this.guides = [];
     this.targetId = null;
+    this.dropContainerId = null;
     switch (i.kind) {
       case "move":
         i.tx?.cancel();
@@ -1851,7 +1853,7 @@ export class Editor {
         const set = new Set(i.ids);
         for (const id of i.ids) {
           const sec = this.scene.get(id);
-          const wireRect = this.mode === "wireframe" && isWireRectangle(sec);
+          const wireRect = this.containersOn && isWireRectangle(sec);
           if (!isContainer(sec) && !wireRect) continue;
           const inside =
             wireRect && !isContainer(sec) ? wireContents(this.scene, sec!) : this.scene.ordered();
@@ -1936,6 +1938,27 @@ export class Editor {
         i.tx.update(id, { start: shift(el.start, o0.start), end: shift(el.end, o0.end) });
       } else i.tx.update(id, { x: o.x + dx, y: o.y + dy });
     }
+    this.dropContainerId = this.containersOn ? this.receivingRectangle(i.ids) : null;
+  }
+
+  /**
+   * While dragging, the smallest rectangle that would take every dragged element
+   * (all fully inside it) is outlined in blue, as in Whimsical.
+   */
+  dropContainerId: ElementId | null = null;
+  private receivingRectangle(ids: ElementId[]): ElementId | null {
+    const moving = new Set(ids);
+    const dragged = ids
+      .map((id) => this.scene.get(id))
+      .filter((e): e is BoardElement => !!e && e.type !== "connector");
+    if (!dragged.length) return null;
+    let best: BoardElement | null = null;
+    for (const r of this.scene.ordered()) {
+      if (!isWireRectangle(r) || moving.has(r.id)) continue;
+      if (!dragged.every((e) => rectContainsRect(r, e))) continue;
+      if (!best || r.w * r.h < best.w * best.h) best = r;
+    }
+    return best?.id ?? null;
   }
 
   /** Click-placed elements line up their centre with a nearby element's centre (within 18 screen px). */
@@ -2108,8 +2131,13 @@ export class Editor {
   }
 
   /** Wireframe mode: elements fully inside a rectangle are painted above it (Whimsical auto grouping). */
+  /** Rectangles carry their contents in wireframe and diagram modes (Whimsical), not while drawing. */
+  get containersOn() {
+    return this.mode !== "drawing";
+  }
+
   liftWireContentsIn(tx: Transaction) {
-    if (this.mode === "wireframe") liftWireContents(this.scene, tx);
+    if (this.containersOn) liftWireContents(this.scene, tx);
   }
 
   deleteSelection() {
@@ -2986,8 +3014,7 @@ export class Editor {
     if (sel.length === 0) return;
     // a nudged wireframe rectangle carries what sits inside it, like dragging it
     const ids = new Set(sel.map((e) => e.id));
-    if (this.mode === "wireframe")
-      for (const e of sel) for (const c of wireContents(this.scene, e)) ids.add(c.id);
+    if (this.containersOn) for (const e of sel) for (const c of wireContents(this.scene, e)) ids.add(c.id);
     this.scene.transact("Nudge", (tx) => {
       for (const id of ids) {
         const e = this.scene.get(id)!;
