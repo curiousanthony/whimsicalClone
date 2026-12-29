@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Bold, ChevronLeft, Copy, Hash, Minus, Plus } from "@lucide/svelte";
+  import { Bold, ChevronLeft, Hash, Minus, Plus } from "@lucide/svelte";
   import ToolIcon from "../toolbar/ToolIcon.svelte";
 
   export type BarIconName =
@@ -26,35 +26,47 @@
     | "tabs-horizontal"
     | "tabs-vertical";
 
-  let { name, size = 24 }: { name: BarIconName; size?: number } = $props();
-  const sw = $derived((1.5 * 24) / size);
+  let { name, size }: { name: BarIconName; size?: number } = $props();
+  const uid = $props.id();
+  const measured: Partial<Record<BarIconName, number>> = {
+    text: 19.5,
+    rotate: 24,
+    shapes: 23,
+    icons: 24,
+    minus: 21,
+    plus: 21,
+    line: 21,
+    "line-dash": 21,
+    "line-fill": 23,
+    bold: 19,
+  };
+  const px = $derived(size ?? measured[name] ?? 24);
+  const sw = $derived((1.25 * 24) / px);
 
   // Whimsical's transparency checkerboard: four by four alternating squares.
   const darkSquares = $derived.by(() => {
     const out: { x: number; y: number; dim: boolean }[] = [];
     for (let row = 0; row < 4; row++)
       for (let col = 0; col < 4; col++)
-        out.push({ x: 5 + col * 3.5, y: 5 + row * 3.5, dim: (row + col) % 2 === 1 });
+        out.push({ x: 4 + col * 4, y: 4 + row * 4, dim: (row + col) % 2 === 1 });
     return out;
   });
 </script>
 
 {#if name === "text"}
-  <ToolIcon icon="text" {size} />
-{:else if name === "copy"}
-  <Copy {size} strokeWidth={sw} />
+  <ToolIcon icon="text" size={px} />
 {:else if name === "minus"}
-  <Minus {size} strokeWidth={sw} />
+  <Minus size={px} strokeWidth={sw} />
 {:else if name === "plus"}
-  <Plus {size} strokeWidth={sw} />
+  <Plus size={px} strokeWidth={sw} />
 {:else if name === "back"}
-  <ChevronLeft {size} strokeWidth={sw} />
+  <ChevronLeft size={px} strokeWidth={sw} />
 {:else if name === "bold"}
-  <Bold size={20} strokeWidth={1.8} />
+  <Bold size={px} strokeWidth={sw} />
 {:else if name === "hash"}
-  <Hash {size} strokeWidth={sw} />
+  <Hash size={px} strokeWidth={sw} />
 {:else}
-  <svg class="bar-icon" viewBox="0 0 24 24" width={size} height={size} stroke-width={sw} aria-hidden="true">
+  <svg class="bar-icon" viewBox="0 0 24 24" width={px} height={px} stroke-width={sw} aria-hidden="true">
     {#if name === "shapes"}
       <path d="M8.3 3.8 12 7.5 8.3 11.2 4.6 7.5Z" />
       <rect x="14.2" y="6.7" width="5.8" height="5.8" rx="0.7" />
@@ -68,8 +80,15 @@
       <ellipse cx="18.5" cy="12.9" rx="1.3" ry="1.2" />
       <path d="M7.3 14.6a3.1 3.1 0 1 0 3.8 4.3 2.6 2.6 0 0 1-3.8-4.3Z" />
     {:else if name === "rotate"}
-      <path d="M19.2 12.8A7.2 7.2 0 1 1 12 7h7.2" />
-      <path d="m16 3.8 3.2 3.2-3.2 3.2" />
+      <path
+        d="M17.6 14.7c-.3 2.9-2.6 4.55-5.6 4.55-3.1 0-5.6-2.55-5.6-5.75 0-3.3 2.5-5.75 5.6-5.75 1.8 0 3 .15 4.4.65"
+      />
+      <path d="m13.9 4.75 2.5 3.65-3.85 2.6" />
+    {:else if name === "copy"}
+      <rect x="8.75" y="8.75" width="10.5" height="10.5" rx="2.2" />
+      <path
+        d="M15.25 8.75V6.95a2.2 2.2 0 0 0-2.2-2.2h-6.1a2.2 2.2 0 0 0-2.2 2.2v6.1a2.2 2.2 0 0 0 2.2 2.2h1.8"
+      />
     {:else if name === "fill"}
       <rect x="5" y="5" width="14" height="14" rx="2" fill="currentColor" stroke="none" />
     {:else if name === "outline"}
@@ -85,17 +104,24 @@
         stroke-linecap="butt"
       />
     {:else if name === "transparent"}
-      {#each darkSquares as q (q.x + "," + q.y)}
-        <rect
-          x={q.x}
-          y={q.y}
-          width="3.5"
-          height="3.5"
-          fill="currentColor"
-          fill-opacity={q.dim ? 0.28 : 1}
-          stroke="none"
-        />
-      {/each}
+      <defs>
+        <clipPath id={uid + "-checker"}>
+          <rect x="4" y="4" width="16" height="16" rx="1.8" />
+        </clipPath>
+      </defs>
+      <g clip-path={"url(#" + uid + "-checker)"}>
+        {#each darkSquares as q (q.x + "," + q.y)}
+          <rect
+            x={q.x}
+            y={q.y}
+            width="4"
+            height="4"
+            fill="currentColor"
+            fill-opacity={q.dim ? 0.34 : 0.82}
+            stroke="none"
+          />
+        {/each}
+      </g>
     {:else if name === "link"}
       <path d="M4 12c1.3-2 2.7-2 4 0s2.7 2 4 0 2.7-2 4 0 2.7 2 4 0" />
     {:else if name === "line"}
@@ -138,6 +164,6 @@
     stroke-linejoin: round;
   }
   .bar-icon .thick {
-    stroke-width: 4.5;
+    stroke-width: 4;
   }
 </style>

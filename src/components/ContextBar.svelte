@@ -604,7 +604,7 @@
             textMode = false;
           }}
         >
-          <X size={24} strokeWidth={1.5} />
+          <X size={20} strokeWidth={1.5} />
         </button>
         <span class="csep"></span>
         <div class="seg" role="group" aria-label="Text size">
@@ -1096,7 +1096,7 @@
             }}
           >
             {#if wire.icon}
-              <svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true">
                 {#each ICON_PATHS[wire.icon] ?? [] as d (d)}
                   <path {d} />
                 {/each}
@@ -1249,7 +1249,7 @@
               }}
             >
               {#if wire.icon}
-                <svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true">
                   {#each ICON_PATHS[wire.icon] ?? [] as d (d)}
                     <path {d} />
                   {/each}
@@ -1666,7 +1666,7 @@
               }}
             >
               {#if curTab.icon}
-                <svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true">
                   {#each ICON_PATHS[curTab.icon] ?? [] as d (d)}
                     <path {d} />
                   {/each}
@@ -1736,7 +1736,7 @@
                 }
               }}
             >
-              <Trash2 size={22} strokeWidth={1.64} />
+              <Trash2 size={18} strokeWidth={1.67} />
             </button>
           {/if}
         {:else}
@@ -1948,7 +1948,7 @@
               }}
             >
               {#if curCell.icon}
-                <svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true">
                   {#each ICON_PATHS[curCell.icon] ?? [] as d (d)}
                     <path {d} />
                   {/each}
@@ -2013,7 +2013,7 @@
                 editor.clearTableTarget();
               }}
             >
-              <Trash2 size={22} strokeWidth={1.64} />
+              <Trash2 size={18} strokeWidth={1.67} />
             </button>
           {:else}
             <button
@@ -2046,7 +2046,7 @@
                 editor.clearTableTarget();
               }}
             >
-              <Trash2 size={22} strokeWidth={1.64} />
+              <Trash2 size={18} strokeWidth={1.67} />
             </button>
           {/if}
         {:else}
@@ -2239,7 +2239,7 @@
             }}
           >
             {#if wire.icon}
-              <svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true">
                 {#each ICON_PATHS[wire.icon] ?? [] as d (d)}
                   <path {d} />
                 {/each}
@@ -2412,7 +2412,7 @@
               }}
             >
               {#if wire.icon}
-                <svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true">
                   {#each ICON_PATHS[wire.icon] ?? [] as d (d)}
                     <path {d} />
                   {/each}
@@ -2582,7 +2582,7 @@
             textMode = false;
           }}
         >
-          <X size={24} strokeWidth={1.5} />
+          <X size={20} strokeWidth={1.5} />
         </button>
         <span class="csep"></span>
         <div class="seg" role="group" aria-label="Text size">
@@ -2791,7 +2791,7 @@
               <ArrowheadGlyph
                 kind={conn.arrowStart !== "none" ? conn.arrowStart : (conn.arrowStartLast ?? "arrow")}
                 direction="left"
-                size={21}
+                size={18}
               />
             </button>
             <button
@@ -2807,9 +2807,9 @@
               }}
             >
               <svg viewBox="0 0 6 16" width="6" height="16" aria-hidden="true">
-                <circle cx="3" cy="4" r="1.15" fill="currentColor" stroke="none" />
-                <circle cx="3" cy="8" r="1.15" fill="currentColor" stroke="none" />
-                <circle cx="3" cy="12" r="1.15" fill="currentColor" stroke="none" />
+                <circle cx="3" cy="2.5" r="1.35" fill="currentColor" stroke="none" />
+                <circle cx="3" cy="8" r="1.35" fill="currentColor" stroke="none" />
+                <circle cx="3" cy="13.5" r="1.35" fill="currentColor" stroke="none" />
               </svg>
             </button>
           </div>
@@ -2828,9 +2828,9 @@
           use:barTip={"Swap endpoints"}
           onclick={() => reverseConnectors(editor)}
         >
-          <svg viewBox="0 0 14 14" width="18" height="18" aria-hidden="true">
-            <path d="M5.5 3.5 2 7l3.5 3.5Z" fill="currentColor" stroke="none" />
-            <path d="M8.5 3.5 12 7l-3.5 3.5Z" fill="currentColor" stroke="none" />
+          <svg viewBox="0 0 11 10" width="11" height="10" aria-hidden="true">
+            <path d="M4.4 1 0.8 5l3.6 4Z" fill="currentColor" stroke="none" />
+            <path d="M6.6 1l3.6 4-3.6 4Z" fill="currentColor" stroke="none" />
           </svg>
         </button>
         <div class="pal-wrap">
@@ -2847,7 +2847,7 @@
               <ArrowheadGlyph
                 kind={conn.arrowEnd !== "none" ? conn.arrowEnd : (conn.arrowEndLast ?? "arrow")}
                 direction="right"
-                size={21}
+                size={18}
               />
             </button>
             <button
@@ -2863,9 +2863,9 @@
               }}
             >
               <svg viewBox="0 0 6 16" width="6" height="16" aria-hidden="true">
-                <circle cx="3" cy="4" r="1.15" fill="currentColor" stroke="none" />
-                <circle cx="3" cy="8" r="1.15" fill="currentColor" stroke="none" />
-                <circle cx="3" cy="12" r="1.15" fill="currentColor" stroke="none" />
+                <circle cx="3" cy="2.5" r="1.35" fill="currentColor" stroke="none" />
+                <circle cx="3" cy="8" r="1.35" fill="currentColor" stroke="none" />
+                <circle cx="3" cy="13.5" r="1.35" fill="currentColor" stroke="none" />
               </svg>
             </button>
           </div>
@@ -2894,7 +2894,7 @@
               use:barTip={"Line hops"}
               onclick={() => editor.setConnector({ jump: !conn.jump })}
             >
-              <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true">
                 {#if conn.hopStyle === "arc"}
                   <path d="M4 12h5a3 3 0 0 1 6 0h5M12 4v3M12 17v3" />
                 {:else}
@@ -2916,9 +2916,9 @@
               }}
             >
               <svg viewBox="0 0 6 16" width="6" height="16" aria-hidden="true">
-                <circle cx="3" cy="4" r="1.15" fill="currentColor" stroke="none" />
-                <circle cx="3" cy="8" r="1.15" fill="currentColor" stroke="none" />
-                <circle cx="3" cy="12" r="1.15" fill="currentColor" stroke="none" />
+                <circle cx="3" cy="2.5" r="1.35" fill="currentColor" stroke="none" />
+                <circle cx="3" cy="8" r="1.35" fill="currentColor" stroke="none" />
+                <circle cx="3" cy="13.5" r="1.35" fill="currentColor" stroke="none" />
               </svg>
             </button>
           </div>
@@ -2938,7 +2938,7 @@
                   hopMenuOpen = false;
                 }}
               >
-                <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true">
                   <path d="M4 12h5a3 3 0 0 1 6 0h5M12 4v3M12 17v3" />
                 </svg>
               </button>
@@ -2955,7 +2955,7 @@
                   hopMenuOpen = false;
                 }}
               >
-                <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true">
                   <path d="M4 12h16M12 4v5M12 15v5" />
                 </svg>
               </button>
@@ -2971,7 +2971,7 @@
           use:barTip={"Elbow"}
           onclick={() => setRouting(conn.routing === "elbow" ? "straight" : "elbow")}
         >
-          <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
             <path d="M6 18v-3.5A2.5 2.5 0 0 1 8.5 12h7a2.5 2.5 0 0 0 2.5-2.5V6" /><circle
               cx="6"
               cy="19"
@@ -3312,7 +3312,7 @@
         use:barTip={{ label: "Bring to front", keys: ["]"] }}
         onclick={() => editor.reorder("front")}
       >
-        <BringToFront size={22} strokeWidth={1.64} />
+        <BringToFront size={18} strokeWidth={1.67} />
       </button>
       <button
         class="cbtn"
@@ -3320,7 +3320,7 @@
         use:barTip={{ label: "Send to back", keys: ["["] }}
         onclick={() => editor.reorder("back")}
       >
-        <SendToBack size={22} strokeWidth={1.64} />
+        <SendToBack size={18} strokeWidth={1.67} />
       </button>
       {#if info.grouped}
         <button
@@ -3329,7 +3329,7 @@
           use:barTip={{ label: "Ungroup", keys: [MOD_KEY, "⇧G"] }}
           onclick={() => editor.ungroup()}
         >
-          <Ungroup size={22} strokeWidth={1.64} />
+          <Ungroup size={18} strokeWidth={1.67} />
         </button>
       {:else if info.count > 1}
         <button
@@ -3338,7 +3338,7 @@
           use:barTip={{ label: "Group", keys: [MOD_KEY, "G"] }}
           onclick={() => editor.group()}
         >
-          <Group size={22} strokeWidth={1.64} />
+          <Group size={18} strokeWidth={1.67} />
         </button>
       {/if}
       <button
@@ -3347,9 +3347,9 @@
         use:barTip={{ label: "Lock", keys: [MOD_KEY, "⇧L"] }}
         onclick={() => editor.toggleLock()}
       >
-        {#if info.locked}<Lock size={22} strokeWidth={1.64} />{:else}<LockOpen
-            size={22}
-            strokeWidth={1.64}
+        {#if info.locked}<Lock size={18} strokeWidth={1.67} />{:else}<LockOpen
+            size={18}
+            strokeWidth={1.67}
           />{/if}
       </button>
       <button
@@ -3358,7 +3358,7 @@
         use:barTip={{ label: "Delete", keys: ["⌫"] }}
         onclick={() => editor.deleteSelection()}
       >
-        <Trash2 size={22} strokeWidth={1.64} />
+        <Trash2 size={18} strokeWidth={1.67} />
       </button>
       <span class="csep"></span>
       <button
@@ -3367,7 +3367,7 @@
         use:barTip={{ label: "Deselect", keys: ["Esc"] }}
         onclick={() => editor.scene.setSelection([])}
       >
-        <X size={24} strokeWidth={1.5} />
+        <X size={20} strokeWidth={1.5} />
       </button>
     {/if}
   </div>
@@ -3387,22 +3387,20 @@
     display: flex;
     align-items: center;
     gap: 2px;
-    padding: 4px 6px;
+    padding: 6px 5px;
     border-radius: 10px;
     background: var(--cb-bg);
-    box-shadow:
-      0 8px 24px rgba(10, 18, 26, 0.38),
-      0 0 0 1px rgba(255, 255, 255, 0.06);
+    box-shadow: 0 8px 24px rgba(10, 18, 26, 0.38);
     z-index: 12;
     color: #ffffff;
   }
   .cbtn {
     position: relative;
     min-width: 32px;
-    height: 32px;
+    height: 28px;
     padding: 0 7px;
     border: 0;
-    border-radius: 6px;
+    border-radius: 4px;
     background: transparent;
     color: #ffffff;
     display: inline-grid;
@@ -3411,6 +3409,7 @@
     transition:
       background 0.1s ease,
       color 0.1s ease;
+    flex-shrink: 0;
   }
   .cbtn.sm {
     min-width: 32px;
@@ -3423,7 +3422,7 @@
   .btn-corner {
     position: absolute;
     right: 2px;
-    bottom: 2px;
+    bottom: 1px;
     width: 0;
     height: 0;
     border-style: solid;
@@ -3445,14 +3444,14 @@
   }
   .csep {
     width: 1px;
-    height: 18px;
+    height: 20px;
     background: var(--cb-sep);
-    margin: 0 4px;
+    margin: 0 2.25px;
     flex-shrink: 0;
   }
   .swatch {
-    width: 18px;
-    height: 18px;
+    width: 16px;
+    height: 16px;
     border-radius: 50%;
     border: 2px solid;
     box-sizing: border-box;
@@ -3470,6 +3469,9 @@
   }
   .pal-wrap {
     position: relative;
+    display: flex;
+    align-items: center;
+    flex-shrink: 0;
   }
   :global(.palette.up),
   :global(.more.up) {
@@ -3540,12 +3542,15 @@
   }
   .seg.group {
     background: rgba(255, 255, 255, 0.08);
-    border-radius: 6px;
+    border-radius: 4px;
     padding: 0;
     gap: 0;
+    overflow: hidden;
+    margin: 0 5px;
+    flex-shrink: 0;
   }
   .seg.group .cbtn {
-    border-radius: 6px;
+    border-radius: 0;
   }
   .palette.shapes {
     grid-template-columns: repeat(4, 34px);
@@ -3712,8 +3717,8 @@
   .cb-split {
     display: inline-flex;
     align-items: center;
-    height: 32px;
-    border-radius: 6px;
+    height: 28px;
+    border-radius: 4px;
     background: rgba(255, 255, 255, 0.08);
     overflow: hidden;
   }
@@ -3722,7 +3727,7 @@
   }
   .cb-split-main,
   .cb-split-more {
-    height: 32px;
+    height: 28px;
     border: 0;
     background: transparent;
     color: #ffffff;
@@ -3733,10 +3738,11 @@
   }
   .cb-split-main {
     min-width: 32px;
-    padding: 0 5px;
+    padding: 0 4px;
   }
   .cb-split-more {
-    width: 18px;
+    width: 16px;
+    box-sizing: border-box;
     padding: 0;
     border-left: 1px solid rgba(255, 255, 255, 0.12);
   }
@@ -3825,14 +3831,35 @@
   .cb-split-main :global(svg :is(path, circle)),
   .cb-hop-opt :global(svg :is(path, circle)),
   .pcell.shape :global(svg :is(path, rect, circle, ellipse)) {
-    stroke-width: 1.5px;
+    stroke-width: 1.25px;
     vector-effect: non-scaling-stroke;
   }
   .cbtn :global(svg :is(.thick, path[stroke-width="4"])) {
-    stroke-width: 4.5px;
+    stroke-width: 4px;
   }
   .cbtn :global(svg [stroke-dasharray]) {
-    stroke-width: 1.5px;
+    stroke-width: 1.25px;
     vector-effect: non-scaling-stroke;
+  }
+
+  .contextbar > .seg.group,
+  .contextbar > .pal-wrap:has(> .cb-split) {
+    margin-left: 6px;
+    margin-right: 6px;
+    flex-shrink: 0;
+  }
+  .contextbar > .pal-wrap:has(> .cb-split) + .pal-wrap:has(> .cb-split) {
+    margin-left: 2px;
+  }
+  .contextbar > .seg.group + .cbtn {
+    margin-left: 2px;
+    margin-right: 5px;
+  }
+  .cbtn.cb-swap-btn {
+    width: 15px;
+    min-width: 15px;
+    padding: 0;
+    margin-left: -5px;
+    margin-right: -5px;
   }
 </style>

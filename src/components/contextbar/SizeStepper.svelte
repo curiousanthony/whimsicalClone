@@ -103,9 +103,11 @@
     display: inline-flex;
     align-items: center;
     background: rgba(255, 255, 255, 0.08);
-    border-radius: 6px;
+    border-radius: 4px;
     padding: 0;
-    height: 32px;
+    margin: 0 5.5px;
+    flex-shrink: 0;
+    height: 28px;
   }
   .cb-step-mid-wrap {
     position: relative;
@@ -114,11 +116,11 @@
   }
   .cb-step-btn {
     position: relative;
-    height: 32px;
+    height: 28px;
     min-width: 32px;
     padding: 0 4px;
     border: 0;
-    border-radius: 6px;
+    border-radius: 4px;
     background: transparent;
     color: #ffffff;
     display: inline-flex;
@@ -152,7 +154,7 @@
   .cb-corner {
     position: absolute;
     right: 2px;
-    bottom: 2px;
+    bottom: 1px;
     width: 0;
     height: 0;
     border-style: solid;

@@ -239,11 +239,11 @@ test("selection bar icons are consistent, centred, and share the left toolbar te
       };
     });
     expect(geometry.w, name).toBe(32);
-    expect(geometry.h, name).toBe(32);
+    expect(geometry.h, name).toBe(28);
     expect(Math.abs(geometry.dx), name).toBeLessThanOrEqual(0.5);
     expect(Math.abs(geometry.dy), name).toBeLessThanOrEqual(0.5);
     if (["Change shape", "Color", "Add icon"].includes(name)) {
-      expect(geometry.corner, name).toEqual({ right: 2, bottom: 2 });
+      expect(geometry.corner, name).toEqual({ right: 2, bottom: 1 });
     }
   }
 
@@ -252,6 +252,14 @@ test("selection bar icons are consistent, centred, and share the left toolbar te
     const width = await svg.evaluate((el) =>
       parseFloat(getComputedStyle(el.querySelector("path, rect")!).strokeWidth),
     );
-    expect(width, name).toBeCloseTo(1.5, 1);
+    expect(width, name).toBeCloseTo(1.25, 1);
   }
+  expect((await bar.boundingBox())!.height).toBe(40);
+  const separations = await bar
+    .locator(".csep")
+    .evaluateAll((els) =>
+      els.map((el) => ({ w: el.getBoundingClientRect().width, h: el.getBoundingClientRect().height })),
+    );
+  expect(separations.length).toBeGreaterThan(0);
+  for (const sep of separations) expect(sep).toEqual({ w: 1, h: 20 });
 });

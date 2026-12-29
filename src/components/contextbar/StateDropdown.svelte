@@ -103,8 +103,8 @@
   }
   .cb-state-btn {
     position: relative;
-    height: 32px;
-    padding: 2px 12px 2px 8px;
+    height: 28px;
+    padding: 2px 14px 2px 11px;
     border: 0;
     border-radius: 6px;
     background: transparent;
@@ -138,7 +138,7 @@
   .cb-corner {
     position: absolute;
     right: 2px;
-    bottom: 2px;
+    bottom: 1px;
     width: 0;
     height: 0;
     border-style: solid;
