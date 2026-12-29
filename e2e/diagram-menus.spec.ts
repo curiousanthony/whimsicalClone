@@ -187,6 +187,9 @@ test("hover tooltips appear on selection-bar controls with key caps, hide on pop
   // Moving to neighbouring Rotate shows immediately (warm hover)
   await bar.getByRole("button", { name: "Rotate" }).hover();
   await expect(tip).toContainText("Rotate");
+  const tipBox = (await tip.boundingBox())!;
+  const barBox = (await bar.boundingBox())!;
+  expect(Math.abs(barBox.y - (tipBox.y + tipBox.height) - 9)).toBeLessThanOrEqual(1);
 
   // Opening More menu hides bar tooltip, and hovering a More menu row does NOT show a tooltip
   await bar.getByRole("button", { name: "More", exact: true }).click();
@@ -254,6 +257,19 @@ test("selection bar icons are consistent, centred, and share the left toolbar te
     );
     expect(width, name).toBeCloseTo(1.25, 1);
   }
+  const colorStyle = await bar
+    .getByRole("button", { name: "Color", exact: true })
+    .locator(".swatch")
+    .evaluate((el) => ({
+      border: getComputedStyle(el).borderTopWidth,
+      shadow: getComputedStyle(el).boxShadow,
+    }));
+  expect(colorStyle).toEqual({ border: "0px", shadow: "none" });
+
+  const dash = bar.getByRole("radio", { name: "Dash", exact: true }).locator("rect");
+  await expect(dash).toHaveAttribute("fill", "currentColor");
+  await expect(addIcon.locator("path").last()).toHaveAttribute("fill", "none");
+
   expect((await bar.boundingBox())!.height).toBe(40);
   const separations = await bar
     .locator(".csep")

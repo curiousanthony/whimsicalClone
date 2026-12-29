@@ -78,7 +78,7 @@
       <path d="M14.8 13.9V5.7l5-1.3v8.2" />
       <ellipse cx="13.5" cy="14.2" rx="1.3" ry="1.2" />
       <ellipse cx="18.5" cy="12.9" rx="1.3" ry="1.2" />
-      <path d="M7.3 14.6a3.1 3.1 0 1 0 3.8 4.3 2.6 2.6 0 0 1-3.8-4.3Z" />
+      <path fill="none" d="M7.6 14.8a3.3 3.3 0 1 0 4.1 3 3.5 3.5 0 0 1-4.1-3Z" />
     {:else if name === "rotate"}
       <path
         d="M17.6 14.7c-.3 2.9-2.6 4.55-5.6 4.55-3.1 0-5.6-2.55-5.6-5.75 0-3.3 2.5-5.75 5.6-5.75 1.8 0 3 .15 4.4.65"
@@ -100,6 +100,8 @@
         width="13.5"
         height="13.5"
         rx="1.2"
+        fill="currentColor"
+        fill-opacity="0.2"
         stroke-dasharray="3.1 2.4"
         stroke-linecap="butt"
       />

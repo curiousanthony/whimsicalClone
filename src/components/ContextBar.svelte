@@ -800,13 +800,7 @@
               paletteOpen = next;
             }}
           >
-            <span
-              class="swatch"
-              style:background={info.shapeColorHex}
-              style:border-color={info.shapeColorHex.toUpperCase() === "#FFFFFF"
-                ? "rgba(255,255,255,0.4)"
-                : "rgba(255,255,255,0.22)"}
-            ></span>
+            <span class="swatch solid" style:background={info.shapeColorHex}></span>
             <span class="btn-corner" aria-hidden="true"></span>
           </button>
           {#if paletteOpen}
@@ -1066,11 +1060,7 @@
               paletteOpen = next;
             }}
           >
-            <span
-              class="swatch solid"
-              style:background={wireColour(wire)}
-              class:light-swatch={wireColour(wire).toLowerCase() === "#ffffff"}
-            ></span>
+            <span class="swatch solid" style:background={wireColour(wire)}></span>
             <span class="btn-corner" aria-hidden="true"></span>
           </button>
           {#if paletteOpen}
@@ -1467,11 +1457,7 @@
                 paletteOpen = next;
               }}
             >
-              <span
-                class="swatch solid"
-                style:background={wireColour(wire)}
-                class:light-swatch={wireColour(wire).toLowerCase() === "#ffffff"}
-              ></span>
+              <span class="swatch solid" style:background={wireColour(wire)}></span>
               <span class="btn-corner" aria-hidden="true"></span>
             </button>
             {#if paletteOpen}
@@ -1520,11 +1506,7 @@
               paletteOpen = next;
             }}
           >
-            <span
-              class="swatch solid"
-              style:background={wireColour(wire)}
-              class:light-swatch={wireColour(wire).toLowerCase() === "#ffffff"}
-            ></span>
+            <span class="swatch solid" style:background={wireColour(wire)}></span>
             <span class="btn-corner" aria-hidden="true"></span>
           </button>
           {#if paletteOpen}
@@ -1584,11 +1566,7 @@
               paletteOpen = next;
             }}
           >
-            <span
-              class="swatch solid"
-              style:background={wireColour(wire)}
-              class:light-swatch={wireColour(wire).toLowerCase() === "#ffffff"}
-            ></span>
+            <span class="swatch solid" style:background={wireColour(wire)}></span>
             <span class="btn-corner" aria-hidden="true"></span>
           </button>
           {#if paletteOpen}
@@ -1816,11 +1794,7 @@
                 paletteOpen = next;
               }}
             >
-              <span
-                class="swatch solid"
-                style:background={wireColour(wire)}
-                class:light-swatch={wireColour(wire).toLowerCase() === "#ffffff"}
-              ></span>
+              <span class="swatch solid" style:background={wireColour(wire)}></span>
               <span class="btn-corner" aria-hidden="true"></span>
             </button>
             {#if paletteOpen}
@@ -1892,11 +1866,7 @@
                 paletteOpen = next;
               }}
             >
-              <span
-                class="swatch solid"
-                style:background={curCell.color ?? "#ffffff"}
-                class:light-swatch={(curCell.color ?? "#ffffff").toLowerCase() === "#ffffff"}
-              ></span>
+              <span class="swatch solid" style:background={curCell.color ?? "#ffffff"}></span>
               <span class="btn-corner" aria-hidden="true"></span>
             </button>
             {#if paletteOpen}
@@ -2076,11 +2046,7 @@
                 paletteOpen = next;
               }}
             >
-              <span
-                class="swatch solid"
-                style:background={wireColour(wire)}
-                class:light-swatch={wireColour(wire).toLowerCase() === "#ffffff"}
-              ></span>
+              <span class="swatch solid" style:background={wireColour(wire)}></span>
               <span class="btn-corner" aria-hidden="true"></span>
             </button>
             {#if paletteOpen}
@@ -2187,11 +2153,7 @@
               paletteOpen = next;
             }}
           >
-            <span
-              class="swatch solid"
-              style:background={wireColour(wire)}
-              class:light-swatch={wireColour(wire).toLowerCase() === "#ffffff"}
-            ></span>
+            <span class="swatch solid" style:background={wireColour(wire)}></span>
             <span class="btn-corner" aria-hidden="true"></span>
           </button>
           {#if paletteOpen}
@@ -2298,11 +2260,7 @@
               paletteOpen = next;
             }}
           >
-            <span
-              class="swatch solid"
-              style:background={wireColour(wire)}
-              class:light-swatch={wireColour(wire).toLowerCase() === "#ffffff"}
-            ></span>
+            <span class="swatch solid" style:background={wireColour(wire)}></span>
             <span class="btn-corner" aria-hidden="true"></span>
           </button>
           {#if paletteOpen}
@@ -2444,11 +2402,7 @@
                 paletteOpen = next;
               }}
             >
-              <span
-                class="swatch solid"
-                style:background={wireColour(wire)}
-                class:light-swatch={wireColour(wire).toLowerCase() === "#ffffff"}
-              ></span>
+              <span class="swatch solid" style:background={wireColour(wire)}></span>
               <span class="btn-corner" aria-hidden="true"></span>
             </button>
             {#if paletteOpen}
@@ -2497,11 +2451,7 @@
               paletteOpen = next;
             }}
           >
-            <span
-              class="swatch solid"
-              style:background={wireColour(wire)}
-              class:light-swatch={wireColour(wire).toLowerCase() === "#ffffff"}
-            ></span>
+            <span class="swatch solid" style:background={wireColour(wire)}></span>
             <span class="btn-corner" aria-hidden="true"></span>
           </button>
           {#if paletteOpen}
@@ -2725,11 +2675,7 @@
               paletteOpen = next;
             }}
           >
-            <span
-              class="swatch"
-              style:background={conn.style.stroke}
-              style:border-color="rgba(255,255,255,0.22)"
-            ></span>
+            <span class="swatch solid" style:background={conn.style.stroke}></span>
             <span class="btn-corner" aria-hidden="true"></span>
           </button>
           {#if paletteOpen}
@@ -2791,7 +2737,7 @@
               <ArrowheadGlyph
                 kind={conn.arrowStart !== "none" ? conn.arrowStart : (conn.arrowStartLast ?? "arrow")}
                 direction="left"
-                size={18}
+                size={20}
               />
             </button>
             <button
@@ -2847,7 +2793,7 @@
               <ArrowheadGlyph
                 kind={conn.arrowEnd !== "none" ? conn.arrowEnd : (conn.arrowEndLast ?? "arrow")}
                 direction="right"
-                size={18}
+                size={20}
               />
             </button>
             <button
@@ -3233,11 +3179,7 @@
               paletteOpen = next;
             }}
           >
-            <span
-              class="swatch solid"
-              style:background={wireColour(lead)}
-              class:light-swatch={wireColour(lead).toLowerCase() === "#ffffff"}
-            ></span>
+            <span class="swatch solid" style:background={wireColour(lead)}></span>
             <span class="btn-corner" aria-hidden="true"></span>
           </button>
           {#if paletteOpen}
@@ -3458,9 +3400,6 @@
   }
   .swatch.solid {
     border: 0;
-  }
-  .swatch.light-swatch {
-    box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.2);
   }
   .seg {
     display: flex;

@@ -21,8 +21,11 @@
     const margin = 8;
     const center = tr.left + tr.width / 2;
     const left = Math.max(margin, Math.min(vw - w - margin, center - w / 2));
-    const below = tr.top - h - 9 < margin;
-    const top = below ? tr.bottom + 9 : tr.top - h - 9;
+    // Place toolbar tooltips 9 px from the outer toolbar, not from the inset button.
+    const bar = cur.inPopover ? null : cur.node.closest(".contextbar");
+    const anchor = bar ? bar.getBoundingClientRect() : tr;
+    const below = anchor.top - h - 9 < margin;
+    const top = below ? anchor.bottom + 9 : anchor.top - h - 9;
     const arrowX = Math.max(10, Math.min(w - 10, center - left));
     pos = { left, top, below, arrowX };
   });
@@ -56,9 +59,9 @@
     pointer-events: none;
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: 10px;
     height: 26px;
-    padding: 0 8px;
+    padding: 0 10px;
     border-radius: 4px;
     background: #293744;
     color: #ffffff;
@@ -66,9 +69,7 @@
     font-weight: 400;
     line-height: 1;
     white-space: nowrap;
-    box-shadow:
-      0 4px 12px rgba(10, 18, 26, 0.34),
-      0 0 0 1px rgba(255, 255, 255, 0.06);
+    box-shadow: 0 4px 12px rgba(10, 18, 26, 0.34);
   }
   .whimsy-tip-keys {
     display: inline-flex;
@@ -86,8 +87,8 @@
     background: #4e5c6b;
     color: #ffffff;
     font-family: inherit;
-    font-size: 11px;
-    font-weight: 500;
+    font-size: 12px;
+    font-weight: 400;
     line-height: 1;
   }
   .whimsy-tip-arrow {

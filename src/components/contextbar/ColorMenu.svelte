@@ -181,7 +181,7 @@
           aria-label={c.name}
           onclick={() => onSelect(c.hex)}
         >
-          <span class="cb-swatch-dot" style:background={c.hex} class:light={norm(c.hex) === "#FFFFFF"}></span>
+          <span class="cb-swatch-dot" style:background={c.hex}></span>
         </button>
       {/each}
       <button
@@ -337,9 +337,6 @@
   }
   .cb-swatch-cell.selected .cb-swatch-dot {
     border: 2px solid #ffffff;
-  }
-  .cb-swatch-dot.light {
-    box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.15);
   }
   .cb-plus-dot {
     width: 24px;
