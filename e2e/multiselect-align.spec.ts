@@ -50,7 +50,7 @@ test("four wireframe links: bar order, align top, distribute horizontally, one u
   await selectAll(page);
   expect(await page.evaluate(() => window.__wc!.scene.selection.size)).toBe(4);
   expect(await labels(page)).toEqual([
-    "Duplicate",
+    "Filter selection",
     "Colour",
     "Group",
     "Align left",
@@ -61,12 +61,22 @@ test("four wireframe links: bar order, align top, distribute horizontally, one u
     "Align bottom",
     "Distribute horizontally",
     "Distribute vertically",
-    "Bring to front",
-    "Send to back",
-    "Lock",
-    "Delete",
-    "Deselect",
+    "More",
   ]);
+  await expect(bar(page).getByRole("button", { name: "Filter selection" })).toContainText("4");
+  // Duplicate, Lock and Delete moved into More, as in Whimsical
+  await bar(page).getByRole("button", { name: "More" }).click();
+  const more = page.getByRole("menu", { name: "Selection actions" });
+  await expect(more.getByRole("menuitem", { name: /^Duplicate/ })).toBeVisible();
+  await expect(more.getByRole("menuitem", { name: /^Lock/ })).toBeVisible();
+  await expect(more.getByRole("menuitem", { name: /^Delete/ }).first()).toBeVisible();
+  await more.getByRole("menuitem", { name: "Arrange" }).click();
+  await expect(
+    page.getByRole("menu", { name: "Arrange" }).getByRole("menuitem", { name: "Bring to front" }),
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.mouse.click(1100, 700);
+  await selectAll(page);
   const start = await boxes(page);
   await bar(page).getByRole("button", { name: "Align top" }).click();
   let now = await boxes(page);
@@ -205,4 +215,111 @@ test("multi-selection context menu has no Align submenu; single element shows it
   await page.mouse.click(300, 300, { button: "right" });
   await expect(page.getByRole("menu").first()).toBeVisible();
   await expect(page.getByRole("menuitem", { name: /^Align/ })).toHaveCount(0);
+});
+
+test("mixed shapes and connectors: filter menu narrows the selection, then align", async ({ page }) => {
+  await newBoard(page);
+  await addShape(page, 260, 330);
+  await addShape(page, 560, 250);
+  await addShape(page, 860, 380);
+  await page.evaluate(() => {
+    const e = window.__wc!;
+    const s = e.scene.ordered().filter((x) => x.type === "shape");
+    e.scene.transact("connect", (tx) => {
+      for (const [i, j] of [
+        [0, 1],
+        [1, 2],
+      ]) {
+        const A = s[i]! as (typeof s)[number] & { style: object };
+        const B = s[j]!;
+        tx.add({
+          id: crypto.randomUUID(),
+          type: "connector",
+          x: 0,
+          y: 0,
+          w: 0,
+          h: 0,
+          rotation: 0,
+          groupIds: [],
+          locked: false,
+          style: { ...A.style, strokeStyle: "solid" },
+          routing: "elbow",
+          arrowStart: "none",
+          arrowEnd: "arrow",
+          text: "",
+          points: [],
+          start: { id: A.id, side: "right", x: A.x + A.w, y: A.y + A.h / 2 },
+          end: { id: B.id, side: "left", x: B.x, y: B.y + B.h / 2 },
+        } as never);
+      }
+    });
+  });
+  await selectAll(page);
+  expect(await page.evaluate(() => window.__wc!.scene.selection.size)).toBe(5);
+  expect((await labels(page)).slice(0, 3)).toEqual(["Filter selection", "Group", "Align left"]);
+  await expect(bar(page).getByRole("button", { name: "Filter selection" })).toContainText("5");
+
+  await bar(page).getByRole("button", { name: "Filter selection" }).click();
+  const menu = page.getByRole("menu", { name: "Filter selection" });
+  await expect(menu).toBeVisible();
+  const text = await menu.innerText();
+  expect(text).toMatch(/filter by type/i);
+  expect(text).toMatch(/filter by shape/i);
+  expect(text).toMatch(/filter by colou?r/i);
+  await menu.getByRole("menuitem", { name: /^Shape/ }).click();
+  await page.waitForTimeout(150);
+  expect(await page.evaluate(() => window.__wc!.scene.selected().map((e) => e.type))).toEqual([
+    "shape",
+    "shape",
+    "shape",
+  ]);
+  await expect(menu).toBeHidden();
+
+  await bar(page).getByRole("button", { name: "Align top" }).click();
+  const ys = await page.evaluate(() =>
+    window
+      .__wc!.scene.ordered()
+      .filter((e) => e.type === "shape")
+      .map((e) => e.y),
+  );
+  expect(new Set(ys).size).toBe(1);
+
+  // filtering to connectors leaves a connectors-only bar without align buttons
+  await selectAll(page);
+  await bar(page).getByRole("button", { name: "Filter selection" }).click();
+  await page
+    .getByRole("menu", { name: "Filter selection" })
+    .getByRole("menuitem", { name: /^Connector/ })
+    .click();
+  await page.waitForTimeout(150);
+  expect(await page.evaluate(() => window.__wc!.scene.selected().every((e) => e.type === "connector"))).toBe(
+    true,
+  );
+  expect(await labels(page)).not.toContain("Align left");
+  expect(await labels(page)).toContain("Filter selection");
+});
+
+test("diagram shapes: Filter selection comes first, and filtering by colour narrows", async ({ page }) => {
+  await newBoard(page);
+  await addShape(page, 300, 300);
+  await addShape(page, 600, 420);
+  await addShape(page, 860, 320);
+  await selectAll(page);
+  const l = await labels(page);
+  expect(l[0]).toBe("Filter selection");
+  expect(l.indexOf("Group")).toBeGreaterThan(l.indexOf("Rotate"));
+  expect(l[l.length - 1]).toBe("More");
+  expect(l).not.toContain("Duplicate");
+  await page.evaluate(() => {
+    const e = window.__wc!;
+    const s = e.scene.ordered();
+    e.scene.transact("colour", (tx) =>
+      tx.update(s[2]!.id, { style: { ...s[2]!.style, stroke: "#2987D7", fill: "#d9e9ff" } }),
+    );
+  });
+  await selectAll(page);
+  await bar(page).getByRole("button", { name: "Filter selection" }).click();
+  await page.getByRole("menu", { name: "Filter selection" }).getByRole("menuitem", { name: /^Blue/ }).click();
+  await page.waitForTimeout(150);
+  expect(await page.evaluate(() => window.__wc!.scene.selection.size)).toBe(1);
 });
