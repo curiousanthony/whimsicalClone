@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { cssZoomRatio, toCssPx, uiZoomTick } from "../lib/uiZoom";
+  let barEl: HTMLDivElement | undefined = $state();
   import { Copy, BringToFront, SendToBack, Group, Ungroup, Lock, LockOpen, Trash2, X } from "@lucide/svelte";
   import type { Editor } from "../lib/canvas/editor";
   import { PALETTE, applyStyleKind, styleKindOf, type ShapeStyleKind } from "../lib/canvas/style";
@@ -332,14 +334,27 @@
     // ...placed under the whole map (or above it when there is no room below).
     const map = mindOnly ? (editor.mindMapScreenBounds() ?? b) : b;
     // clear of the whole map, so the bar never covers sibling branches: below it, or above it
+    // With CSS zoom (browser build) the bar is taller or shorter in viewport pixels: use its measured
+    // height so it keeps the same gap and stays on screen. At 100% the original offsets are kept.
+    const zrV = (void $uiZoomTick, cssZoomRatio());
+    const scaled = zrV !== 1 && !!barEl;
+    const barH = scaled ? barEl!.offsetHeight * zrV : 42;
+    const gap = 28;
     const top = mindOnly
-      ? map.y + map.h + 28 <= editor.viewport.h - 64
-        ? map.y + map.h + 28
-        : Math.max(56, map.y - 64)
-      : b.y - 70 >= 56
-        ? b.y - 70
-        : Math.min(b.y + b.h + 28, editor.viewport.h - 64);
-    const left = Math.max(80, Math.min(editor.viewport.w - 560, b.x + b.w / 2 - 230));
+      ? map.y + map.h + gap <= editor.viewport.h - (scaled ? barH + 22 : 64)
+        ? map.y + map.h + gap
+        : Math.max(56, map.y - (scaled ? barH + 22 : 64))
+      : b.y - (scaled ? barH + gap : 70) >= 56
+        ? b.y - (scaled ? barH + gap : 70)
+        : Math.min(b.y + b.h + gap, editor.viewport.h - (scaled ? barH + 22 : 64));
+    // The 460px-wide assumption holds at 100%; with CSS zoom (browser build) the bar is wider or
+    // narrower in viewport pixels, so centre it on its measured width instead.
+    const zr = (void $uiZoomTick, cssZoomRatio());
+    const barW = zr !== 1 && barEl ? barEl.offsetWidth * zr : 460;
+    const left =
+      zr !== 1 && barEl
+        ? Math.max(80, Math.min(editor.viewport.w - barW - 60, b.x + b.w / 2 - barW / 2))
+        : Math.max(80, Math.min(editor.viewport.w - 560, b.x + b.w / 2 - 230));
     const types = new Set(sel.map((e) => e.type));
     const only = types.size === 1 ? first.type : null;
     const conn = only === "connector" ? (first as ConnectorElement) : null;
@@ -500,9 +515,10 @@
 {#if info}
   <!-- svelte-ignore a11y_interactive_supports_focus -->
   <div
-    class="contextbar"
-    style:top="{info.top}px"
-    style:left="{info.left}px"
+    bind:this={barEl}
+    class="contextbar glass"
+    style:top="{toCssPx(info.top, $uiZoomTick)}px"
+    style:left="{toCssPx(info.left, $uiZoomTick)}px"
     role="toolbar"
     aria-label="Selection"
     onmousedown={(e) => {

@@ -1,5 +1,15 @@
 <script lang="ts">
-  import { ChevronLeft, ChevronDown, CloudOff } from "@lucide/svelte";
+  import {
+    ChevronLeft,
+    ChevronDown,
+    CloudOff,
+    Pencil,
+    Info,
+    FolderSearch,
+    Save,
+    Download,
+    House,
+  } from "@lucide/svelte";
   import whimsyIcon from "../assets/whimsy-icon.png";
   import { onMount } from "svelte";
 
@@ -12,6 +22,7 @@
     onInfo,
     onSaveAs,
     onExport,
+    onShowInFinder,
   }: {
     title: string;
     status?: string;
@@ -21,6 +32,8 @@
     onInfo?: () => void;
     onSaveAs?: () => void;
     onExport?: () => void;
+    /** Show in Finder; not provided in the browser build, where the option is hidden. */
+    onShowInFinder?: () => void;
   } = $props();
 
   let menu = $state(false);
@@ -109,7 +122,7 @@
           onclick={(e) => e.stopPropagation()}
           onkeydown={() => {}}
         >
-          <button role="menuitem" onclick={startRename}>Rename</button>
+          <button role="menuitem" onclick={startRename}><Pencil size={15} />Rename</button>
           <button
             role="menuitem"
             onclick={() => {
@@ -117,8 +130,19 @@
               onInfo?.();
             }}
           >
-            Board info
+            <Info size={15} />Board info
           </button>
+          {#if onShowInFinder}
+            <button
+              role="menuitem"
+              onclick={() => {
+                menu = false;
+                onShowInFinder?.();
+              }}
+            >
+              <FolderSearch size={15} />Show in Finder
+            </button>
+          {/if}
           <button
             role="menuitem"
             onclick={() => {
@@ -126,7 +150,7 @@
               onSaveAs?.();
             }}
           >
-            Save as…
+            <Save size={15} />Save as…
           </button>
           <button
             role="menuitem"
@@ -135,7 +159,7 @@
               onExport?.();
             }}
           >
-            Export…
+            <Download size={15} />Export…
           </button>
           <div class="sep"></div>
           <button
@@ -145,7 +169,7 @@
               onHome();
             }}
           >
-            Back to home
+            <House size={15} />Back to home
           </button>
         </div>
       {/if}
@@ -237,7 +261,7 @@
     position: absolute;
     top: 34px;
     left: 0;
-    width: 180px;
+    width: 190px;
     padding: 6px;
     border-radius: 12px;
     background: var(--glass-strong);
@@ -246,12 +270,20 @@
     z-index: 40;
   }
   .menu button {
+    display: flex;
+    align-items: center;
+    gap: 9px;
     border: 0;
     background: transparent;
     text-align: left;
     padding: 6px 9px;
     border-radius: 7px;
     font-size: 13px;
+    white-space: nowrap;
+  }
+  .menu button :global(svg) {
+    flex: none;
+    color: var(--muted, #5f6f7e);
   }
   .menu button:hover {
     background: var(--glass-hover);

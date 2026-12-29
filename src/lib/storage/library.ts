@@ -81,6 +81,15 @@ export class Library {
   status = new Map<string, PathStatus>();
   private listeners = new Set<Listener>();
   private indexWrite: Promise<void> = Promise.resolve();
+  /**
+   * Boards made with "New board" that are still exactly as created: never edited, renamed, moved or
+   * saved elsewhere. Leaving such a board deletes it for good, as if it had never been created.
+   * Persisted in untouched.json so a crash or force-quit while one is open is cleaned up on next launch.
+   */
+  private untouched = new Set<string>();
+  /** Untouched boards whose deletion has started: finished on the next launch even if their files are gone. */
+  private discarding = new Set<string>();
+  private untouchedWrite: Promise<void> = Promise.resolve();
 
   private constructor(
     readonly fs: FileSystem,
@@ -99,11 +108,16 @@ export class Library {
   get indexPath() {
     return joinPath(this.root, "index.json");
   }
+  get untouchedPath() {
+    return joinPath(this.root, "untouched.json");
+  }
 
   static async open(fs: FileSystem): Promise<Library> {
     const lib = new Library(fs, await fs.appDataDir());
     await lib.loadIndex();
     for (const d of [lib.libraryDir, lib.backupDir, lib.root]) await fs.cleanupTemp(d).catch(() => 0);
+    // cleanup trouble must never keep the library (and the Home screen) from loading
+    await lib.discardAbandonedNewBoards().catch(() => {});
     return lib;
   }
 
@@ -129,10 +143,13 @@ export class Library {
       boards: this.boards,
       folders: this.folders,
     } satisfies IndexFile);
-    this.indexWrite = this.indexWrite.then(async () => {
-      await this.fs.writeTextAtomic(this.indexPath + ".bak", snapshot);
-      await this.fs.writeTextAtomic(this.indexPath, snapshot);
-    });
+    // a failed write rejects for its own caller, but must not block later index writes
+    this.indexWrite = this.indexWrite
+      .catch(() => {})
+      .then(async () => {
+        await this.fs.writeTextAtomic(this.indexPath + ".bak", snapshot);
+        await this.fs.writeTextAtomic(this.indexPath, snapshot);
+      });
     this.notify();
     return this.indexWrite;
   }
@@ -143,6 +160,147 @@ export class Library {
   }
   private notify() {
     for (const l of this.listeners) l();
+  }
+
+  // ------------------------------------------------------------------ untouched new boards
+  private async loadUntouched(): Promise<string[]> {
+    try {
+      const ids = JSON.parse(await this.fs.readText(this.untouchedPath)) as unknown;
+      if (!Array.isArray(ids)) return [];
+      const out: string[] = [];
+      for (const x of ids as unknown[]) {
+        if (typeof x === "string") out.push(x);
+        else if (
+          x !== null &&
+          typeof x === "object" &&
+          "deleting" in x &&
+          typeof (x as { deleting: unknown }).deleting === "string"
+        ) {
+          const id = (x as { deleting: string }).deleting;
+          this.discarding.add(id);
+          out.push(id);
+        }
+      }
+      return out;
+    } catch {
+      return [];
+    }
+  }
+  private untouchedVersion = 0;
+  private untouchedDirty = false;
+  private untouchedRetry: ReturnType<typeof setTimeout> | null = null;
+  /**
+   * Writes untouched.json. A failed write stays pending and is retried, so a "kept" board is not
+   * deleted on the next launch just because clearing its marker failed once.
+   */
+  private saveUntouched(): Promise<void> {
+    this.untouchedVersion++;
+    this.untouchedDirty = true;
+    this.untouchedWrite = this.untouchedWrite.then(async () => {
+      if (!this.untouchedDirty) return;
+      const version = this.untouchedVersion;
+      const snapshot = JSON.stringify(
+        [...this.untouched].map((id) => (this.discarding.has(id) ? { deleting: id } : id)),
+      );
+      try {
+        await this.fs.writeTextAtomic(this.untouchedPath, snapshot);
+        // a change made while this write was in flight still needs its own write
+        if (version === this.untouchedVersion) this.untouchedDirty = false;
+      } catch {
+        if (!this.untouchedRetry) {
+          this.untouchedRetry = setTimeout(() => {
+            this.untouchedRetry = null;
+            if (this.untouchedDirty) void this.saveUntouched();
+          }, 2000);
+        }
+      }
+    });
+    return this.untouchedWrite;
+  }
+  /** Remember a board just made with "New board" (call right after createBoard). */
+  async markNewBoard(id: string) {
+    this.untouched.add(id);
+    await this.saveUntouched();
+  }
+  /** The board was edited, renamed, moved or saved elsewhere: it is no longer a throwaway new board. */
+  keepBoard(id: string) {
+    this.discarding.delete(id);
+    if (this.untouched.delete(id)) void this.saveUntouched();
+  }
+  isUntouchedNewBoard(id: string) {
+    return this.untouched.has(id);
+  }
+  /**
+   * Leaving a board: if it is still exactly as "New board" made it and has no content, delete it
+   * permanently (file, backup, thumbnail, index entry), not to the Trash. Returns true if deleted.
+   * `scene` is the live content when the board is open.
+   */
+  async discardIfUntouched(id: string, scene?: SceneData): Promise<boolean> {
+    if (!this.untouched.has(id)) return false;
+    const e = this.get(id);
+    let discard = false;
+    if (e && !e.trashedAt && e.name === "Untitled board" && this.locationOf(e) === "library") {
+      if (this.discarding.has(id)) {
+        // deletion was already decided and may have removed the files: finish it
+        discard = true;
+      } else {
+        let data = scene;
+        if (!data) {
+          try {
+            data = (await this.loadBoard(id, { touch: false })).scene;
+          } catch {
+            data = undefined; // unreadable: never delete what we can't check
+          }
+        }
+        discard = !!data && data.order.length === 0 && Object.keys(data.elements).length === 0;
+      }
+    }
+    if (!discard || !e) {
+      this.untouched.delete(id);
+      this.discarding.delete(id);
+      await this.saveUntouched();
+      return false;
+    }
+    if (!this.untouched.has(id)) return false; // kept while the board was being read
+    if (!this.discarding.has(id)) {
+      this.discarding.add(id);
+      await this.saveUntouched();
+      if (!this.untouched.has(id)) return false;
+    }
+    // keep the marker on disk until deletion and both index writes are complete
+    await this.deleteForever(id);
+    // the previous index is kept as index.json.bak: rewrite it too, so no trace of the board is left
+    await this.saveIndex();
+    this.untouched.delete(id);
+    this.discarding.delete(id);
+    await this.saveUntouched();
+    return true;
+  }
+  /** Startup: boards left open and never touched when the app quit unexpectedly are removed. */
+  private async discardAbandonedNewBoards() {
+    const ids = await this.loadUntouched();
+    if (ids.length === 0) return;
+    for (const id of ids) this.untouched.add(id);
+    for (const id of ids) {
+      try {
+        if (!this.get(id)) {
+          if (this.discarding.has(id)) {
+            await this.saveIndex();
+            await this.saveIndex();
+          }
+          this.untouched.delete(id);
+          this.discarding.delete(id);
+          continue;
+        }
+        await this.discardIfUntouched(id);
+      } catch {
+        // one board's failure must not stop the others; pending deletions are retried next launch
+      }
+    }
+    for (const id of [...this.untouched]) {
+      if (!this.discarding.has(id)) this.untouched.delete(id);
+    }
+    await this.saveUntouched();
   }
 
   // ------------------------------------------------------------------ queries
@@ -304,6 +462,7 @@ export class Library {
     const e = this.require(id);
     const n = name.trim();
     if (!n || n === e.name) return;
+    this.keepBoard(id);
     e.name = n;
     // the name also lives in the file; refresh it from the backup (always readable) if possible
     try {
@@ -316,7 +475,9 @@ export class Library {
   }
 
   async moveToFolder(id: string, folderId: string | null) {
-    this.require(id).folderId = folderId;
+    const e = this.require(id);
+    if (e.folderId !== folderId) this.keepBoard(id);
+    e.folderId = folderId;
     await this.saveIndex();
   }
 
@@ -327,6 +488,7 @@ export class Library {
   async saveAs(id: string, newPath: string, scene: SceneData, opts: { keepCopy?: boolean } = {}) {
     const e = this.require(id);
     if (newPath === e.path) return this.saveBoard(id, scene);
+    this.keepBoard(id);
     const oldPath = e.path;
     const text = serializeBoard(e, scene);
     await this.fs.writeTextAtomic(this.backupPath(id), text);
@@ -342,6 +504,7 @@ export class Library {
   /** Relink…: point a missing/offline board at a file the user picked. */
   async relink(id: string, path: string): Promise<void> {
     const e = this.require(id);
+    this.keepBoard(id);
     const file = parseBoard(await this.fs.readText(path));
     e.path = path;
     e.searchText = searchTextOf(sceneFromFile(file));
@@ -361,6 +524,7 @@ export class Library {
   }
 
   async trash(id: string) {
+    this.keepBoard(id);
     this.require(id).trashedAt = Date.now();
     await this.saveIndex();
   }

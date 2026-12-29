@@ -1,4 +1,5 @@
 mod fsops;
+mod ui_zoom;
 
 use base64::{engine::general_purpose::STANDARD as B64, Engine};
 use std::path::{Path, PathBuf};
@@ -85,6 +86,53 @@ async fn fs_cleanup_temp(dir: String) -> Result<usize, String> {
         .map_err(|e| format!("Io: {e}"))?
 }
 
+/// "Show in Finder": opens Finder with the board file selected. If the file is gone (moved or deleted),
+/// opens the folder it was in instead.
+///
+/// Async, and the existence checks run on a helper thread with a timeout: a board saved on a NAS that
+/// stopped responding must not freeze the window (same approach as `fs_status`).
+#[tauri::command]
+async fn reveal_in_finder(path: String) -> Result<(), String> {
+    let p = PathBuf::from(&path);
+    let probe = p.clone();
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let exists = probe.exists();
+        let parent = probe.parent().map(|d| d.exists()).unwrap_or(false);
+        let _ = tx.send((exists, parent));
+    });
+    // On timeout the volume is not answering: still ask Finder to reveal it rather than block here.
+    let (exists, parent) = tauri::async_runtime::spawn_blocking(move || rx.recv_timeout(Duration::from_secs(3)))
+        .await
+        .map_err(|e| format!("Io: {e}"))?
+        .unwrap_or((true, true));
+    #[cfg(target_os = "macos")]
+    {
+        let mut cmd = std::process::Command::new("open");
+        if exists {
+            cmd.arg("-R").arg(&p);
+        } else if parent {
+            cmd.arg(p.parent().unwrap_or(&p));
+        } else {
+            return Err(format!("NotFound: {path}"));
+        }
+        cmd.spawn().map(|_| ()).map_err(|e| format!("Io: {e}"))
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = exists;
+        let dir = p.parent().map(|d| d.to_path_buf());
+        match dir {
+            Some(d) if parent => std::process::Command::new("xdg-open")
+                .arg(d)
+                .spawn()
+                .map(|_| ())
+                .map_err(|e| format!("Io: {e}")),
+            _ => Err(format!("NotFound: {path}")),
+        }
+    }
+}
+
 /// Opens an element's web link in the default browser or mail app. Only http(s) and mailto links.
 #[tauri::command]
 fn open_url(url: String) -> Result<(), String> {
@@ -110,10 +158,15 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_process::init())
+        .menu(ui_zoom::build_menu)
+        .on_menu_event(|app, event| {
+            ui_zoom::on_menu(app, event.id().as_ref());
+        })
         .setup(|app| {
             // In-app updates (GitHub Releases). Desktop only; verifies downloads with the updater public key.
             #[cfg(desktop)]
             app.handle().plugin(tauri_plugin_updater::Builder::new().build())?;
+            ui_zoom::restore(app.handle());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -126,7 +179,10 @@ pub fn run() {
             fs_remove,
             fs_move,
             fs_cleanup_temp,
-            open_url
+            open_url,
+            reveal_in_finder,
+            ui_zoom::ui_zoom_step,
+            ui_zoom::ui_zoom_get
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
