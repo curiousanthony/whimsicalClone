@@ -19,6 +19,27 @@ export function mindToggle(el: MindNodeElement): { x: number; y: number; r: numb
   return { x: el.x + el.w + MIND_STUB + r, y: el.y + el.h / 2, r };
 }
 
+/** Forgiving click target around a fold circle; the label itself stays available for editing. */
+export function inMindToggle(el: MindNodeElement, p: Point, zoom: number): boolean {
+  const t = mindToggle(el);
+  const d = Math.hypot(p.x - t.x, p.y - t.y);
+  if (d <= t.r) return true;
+  if (p.x <= el.x + el.w && Math.abs(p.y - t.y) <= el.h / 2) return false;
+  // At least 11 screen pixels around the centre, but never reaching the next column when zoomed out.
+  const radius = Math.max(t.r + 3 / zoom, Math.min(Math.max(t.r + 6 / zoom, 11 / zoom), 40));
+  return d <= radius;
+}
+
+/** Continuous hover area from the label, across the gap, to the fold circle and a little beyond it. */
+export function inMindTogglePath(el: MindNodeElement, p: Point, zoom: number): boolean {
+  if (inMindToggle(el, p, zoom)) return true;
+  const t = mindToggle(el);
+  const pad = 4 / zoom;
+  const end = t.x + t.r + Math.max(6 / zoom, Math.min(8 / zoom, 30));
+  const vertical = Math.max(el.h / 2 + pad, Math.min(14 / zoom, el.h / 2 + MIND_GAP_Y / 2));
+  return p.x >= el.x + el.w - pad && p.x <= end && Math.abs(p.y - t.y) <= vertical;
+}
+
 /** One colour per main branch (cycled). */
 export const BRANCH_COLOURS = [
   "#7b4fe0",
