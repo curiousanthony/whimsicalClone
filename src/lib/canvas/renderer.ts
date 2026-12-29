@@ -143,7 +143,14 @@ export function renderScene(ctx: CanvasRenderingContext2D, s: RenderState): Rend
       continue;
     }
     jumpScene = s.elements;
-    drawElement(ctx, el, c.zoom, id === s.editingId, id === s.editingId ? s.editingPart : null);
+    drawElement(
+      ctx,
+      el,
+      c.zoom,
+      id === s.editingId,
+      id === s.editingId ? s.editingPart : null,
+      el.type === "wire" && el.kind === "dropdown" ? "control" : "all",
+    );
     drawn++;
   }
   // Open dropdown menus extend below the control and should stay readable above elements placed there.
@@ -164,7 +171,7 @@ export function renderScene(ctx: CanvasRenderingContext2D, s: RenderState): Rend
     ctx.beginPath();
     ctx.rect(vis.x, el.y + el.h, vis.w, vis.h - el.h);
     ctx.clip();
-    drawElement(ctx, el, c.zoom, id === s.editingId);
+    drawElement(ctx, el, c.zoom, id === s.editingId, null, "menu");
     ctx.restore();
   }
 
@@ -565,6 +572,7 @@ export function drawElement(
   zoom: number,
   editing = false,
   editingPart?: "text" | "label" | { tab: number } | { cell: { row: number; col: number } } | null,
+  dropdownPass: "all" | "control" | "menu" = "all",
 ) {
   const rot = el.type === "shape" ? (el.rotation ?? 0) : 0;
   if (rot) {
@@ -577,7 +585,7 @@ export function drawElement(
     ctx.translate(cx, cy);
     ctx.rotate((rot * Math.PI) / 180);
     ctx.translate(-cx, -cy);
-    drawElement(ctx, { ...local, rotation: 0 } as BoardElement, zoom, editing);
+    drawElement(ctx, { ...local, rotation: 0 } as BoardElement, zoom, editing, null, dropdownPass);
     ctx.restore();
     return;
   }
@@ -605,7 +613,7 @@ export function drawElement(
       drawMindNode(ctx, el, zoom, editing);
       break;
     case "wire":
-      drawWire(ctx, el, zoom, editing, editingPart);
+      drawWire(ctx, el, zoom, editing, editingPart, dropdownPass);
       break;
     case "frame":
       drawFrame(ctx, el, zoom, editing);

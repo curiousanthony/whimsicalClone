@@ -80,9 +80,20 @@
     editor.setDropdownOptions([...ddRows]);
   }
 
+  /** Focus moved into the selection toolbar (for example the icon picker search) keeps the edit active. */
+  function focusStaysInToolbar(next: EventTarget | null) {
+    return next instanceof Element && !!next.closest(".contextbar");
+  }
+
   function onDdBlur(e: FocusEvent) {
     const next = e.relatedTarget as Node | null;
     if (next && ddContainer?.contains(next)) return;
+    if (focusStaysInToolbar(e.relatedTarget)) return;
+    editor.stopEditing();
+  }
+
+  function onTextBlur(e: FocusEvent) {
+    if (focusStaysInToolbar(e.relatedTarget)) return;
     editor.stopEditing();
   }
 </script>
@@ -173,7 +184,7 @@
     bind:value
     oninput={() => editor.setEditText(value)}
     {onkeydown}
-    onblur={() => editor.stopEditing()}></textarea>
+    onblur={onTextBlur}></textarea>
 {/if}
 
 <style>

@@ -453,11 +453,32 @@ export class Editor {
     return () => this.listeners.delete(fn);
   }
   private notify() {
-    if (
-      this.tableTarget &&
-      (this.scene.selection.size !== 1 || !this.scene.selection.has(this.tableTarget.id))
-    ) {
-      this.tableTarget = null;
+    if (this.tableTarget) {
+      const target = this.tableTarget;
+      const el = this.scene.get(target.id);
+      if (
+        this.scene.selection.size !== 1 ||
+        !this.scene.selection.has(target.id) ||
+        !el ||
+        el.type !== "wire" ||
+        el.kind !== "table"
+      ) {
+        this.tableTarget = null;
+      } else {
+        // Undo/redo can shrink the table while a cell, row or column stays targeted.
+        const rows = tableRowsOf(el);
+        const rowCount = Math.max(1, rows.length);
+        const colCount = Math.max(1, rows[0]?.length ?? 1);
+        if (target.kind === "cell") {
+          const row = Math.max(0, Math.min(rowCount - 1, target.row));
+          const col = Math.max(0, Math.min(colCount - 1, target.col));
+          if (row !== target.row || col !== target.col) this.tableTarget = { ...target, row, col };
+        } else if (target.kind === "row" && (target.row < 0 || target.row >= rowCount)) {
+          this.tableTarget = { ...target, row: Math.max(0, Math.min(rowCount - 1, target.row)) };
+        } else if (target.kind === "col" && (target.col < 0 || target.col >= colCount)) {
+          this.tableTarget = { ...target, col: Math.max(0, Math.min(colCount - 1, target.col)) };
+        }
+      }
     }
     this.viewVersion++;
     if (this.notifyQueued) return;

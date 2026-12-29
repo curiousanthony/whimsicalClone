@@ -1,11 +1,11 @@
 import type { BoardElement, SceneData } from "../canvas/types";
 
 /**
- * Board file format, version 2 (`.wcboard`, UTF-8 JSON, pretty-printed so humans and AI agents can read it):
+ * Board file format, version 1 (`.wcboard`, UTF-8 JSON, pretty-printed so humans and AI agents can read it):
  *
  * {
  *   "format": "whimsical-clone/board",
- *   "version": 2,
+ *   "version": 1,
  *   "id": "b…",                 // stable id, also kept in the app index (recognises moved files)
  *   "name": "Product ideas",
  *   "createdAt": "2026-12-15T14:00:00.000Z",
@@ -20,11 +20,16 @@ import type { BoardElement, SceneData } from "../canvas/types";
  * Coordinates are canvas units (1 unit = 1 CSS px at 100 % zoom). Unknown fields are preserved by readers
  * that round-trip elements; newer versions must bump `version` and add a migration in `parseBoard`.
  *
- * Version 2 adds mobile and vertical tabs and makes `variant` the only button-style field.
- * Version 1 files still open: a button that only stored its style in `checked` is migrated to `variant`.
+ * The version stays 1 on purpose. Builds already released reject any version above 1 as damaged and
+ * may then save the older local backup over the file. New fields (mobile and vertical tabs, button
+ * `variant`) are plain JSON properties those builds keep when they save, and a button that only
+ * stored its style in `checked` is migrated to `variant` when opened here.
+ * Version 2 files written by development builds still open.
  */
 export const BOARD_FORMAT = "whimsical-clone/board";
-export const BOARD_VERSION = 2;
+export const BOARD_VERSION = 1;
+/** Highest file version this build can read (development builds wrote version 2). */
+export const BOARD_READ_VERSION = 2;
 export const BOARD_EXT = "wcboard";
 
 export interface BoardFile {
@@ -39,6 +44,11 @@ export interface BoardFile {
 
 export class BoardFormatError extends Error {
   override name = "BoardFormatError";
+}
+
+/** The file was written by a newer app. It is not damaged and must never be replaced by a backup. */
+export class BoardNewerVersionError extends Error {
+  override name = "BoardNewerVersionError";
 }
 
 export function serializeBoard(
@@ -80,8 +90,12 @@ export function parseBoard(text: string): BoardFile {
   if (!raw || typeof raw !== "object") throw new BoardFormatError("Not a board file");
   const f = raw as Partial<BoardFile>;
   if (f.format !== BOARD_FORMAT) throw new BoardFormatError("Not a Whimsy board file");
-  if (typeof f.version !== "number" || f.version > BOARD_VERSION)
+  if (typeof f.version !== "number")
     throw new BoardFormatError(`Board file version ${String(f.version)} needs a newer version of the app`);
+  if (f.version > BOARD_READ_VERSION)
+    throw new BoardNewerVersionError(
+      `Board file version ${String(f.version)} needs a newer version of the app`,
+    );
   if (typeof f.id !== "string" || !Array.isArray(f.elements))
     throw new BoardFormatError("Board file is missing its id or elements");
   const elements = f.elements
@@ -93,7 +107,7 @@ export function parseBoard(text: string): BoardFile {
         typeof e.type === "string" &&
         [e.x, e.y, e.w, e.h].every(Number.isFinite),
     )
-    .map((e) => (f.version === 1 ? migrateV1Element(e) : e));
+    .map((e) => migrateV1Element(e));
   return {
     format: BOARD_FORMAT,
     version: BOARD_VERSION,

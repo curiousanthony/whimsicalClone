@@ -33,15 +33,15 @@ describe("board file format", () => {
     const scene = sceneWith("Hello");
     const text = serializeBoard({ id: "b1", name: "N", createdAt: 0, modifiedAt: 0 }, scene);
     const f = parseBoard(text);
-    expect(f.version).toBe(2);
+    expect(f.version).toBe(1);
     expect(f.format).toBe("whimsical-clone/board");
     expect(sceneFromFile(f)).toEqual(scene);
     expect(text).toContain('"text": "Hello"');
   });
-  it("writes version 2 and migrates a version 1 button style from checked to variant", () => {
+  it("writes version 1 and migrates a version 1 button style from checked to variant", () => {
     const scene = sceneWith("Hello");
     const text = serializeBoard({ id: "b1", name: "N", createdAt: 0, modifiedAt: 0 }, scene);
-    expect(JSON.parse(text).version).toBe(2);
+    expect(JSON.parse(text).version).toBe(1);
 
     const v1 = JSON.stringify({
       format: "whimsical-clone/board",
@@ -83,7 +83,7 @@ describe("board file format", () => {
       ],
     });
     const migrated = parseBoard(v1);
-    expect(migrated.version).toBe(2);
+    expect(migrated.version).toBe(1);
     const byId = Object.fromEntries(migrated.elements.map((e) => [e.id, e]));
     expect((byId["btn-outline"] as { variant?: string }).variant).toBe("outline");
     expect((byId["btn-solid"] as { variant?: string }).variant).toBe("solid");

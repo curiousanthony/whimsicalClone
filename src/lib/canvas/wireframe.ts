@@ -866,10 +866,8 @@ export function makeWire(kind: WireKind, r: Rect, extra: Partial<WireElement> = 
     defaults.fillStyle = "fill";
     defaults.icon = "image";
   }
-  if (kind === "line") {
-    defaults.p1 = { x: 0, y: r.h / 2 };
-    defaults.p2 = { x: r.w, y: r.h / 2 };
-  }
+  // Lines keep no stored endpoints until an end is dragged: lineEndpointsOf then follows the
+  // final box, so drag creation and vertical click placement span the whole line.
   if (kind === "annotation") {
     defaults.fillStyle = "outline";
     defaults.showAuthor = true;
@@ -1145,6 +1143,7 @@ export function drawWire(
   zoom: number,
   editing: boolean,
   editingPart?: "text" | "label" | { tab: number } | { cell: { row: number; col: number } } | null,
+  dropdownPass: "all" | "control" | "menu" = "all",
 ) {
   const { x, y, w, h } = el;
   const lw = 1.5;
@@ -1389,10 +1388,10 @@ export function drawWire(
       ctx.fill();
       const opts = dropdownOptionsOf(el);
       const displayed = el.text || opts[0] || "";
-      if (showText && displayed) {
+      if (dropdownPass !== "menu" && showText && displayed) {
         singleLineLabel(ctx, displayed, t.box, { ...el.font, align: "left" }, t.colour, zoom);
       }
-      if (el.open && !dis && !editingText) {
+      if (dropdownPass !== "control" && el.open && !dis && !editingText) {
         const menuItems = opts.length > 1 ? opts.slice(1) : ["Option 1", "Option 2"];
         const rowH = 30;
         const my = y + h + 4;
@@ -1537,8 +1536,8 @@ export function drawWire(
         ctx.lineWidth = 1;
         ctx.stroke();
       }
-      const pad = Math.max(2.5, sh * 0.12);
-      const kr = (sh - pad * 2) / 2;
+      const pad = Math.min(Math.max(2.5, sh * 0.12), sh / 2);
+      const kr = Math.max(0, (sh - pad * 2) / 2);
       ctx.beginPath();
       ctx.arc(isOn ? x + sw - pad - kr : x + pad + kr, y + sh / 2, kr, 0, Math.PI * 2);
       ctx.fillStyle = isDis ? "#f1f5f9" : "#ffffff";
