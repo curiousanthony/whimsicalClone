@@ -44,48 +44,104 @@ export interface LoremLayout {
 }
 
 /**
- * Generates deterministic Latin lines that fit inside (w × h) at the element's font settings.
- * Larger boxes naturally produce multiple paragraphs separated by blank lines.
+ * Whimsical's Text, lorem / Text, block metrics, measured at 100% zoom from the reference captures:
+ * XS 13 px text on 16 px lines with 13 px bars, M 18 px on 24 px lines with 19 px bars,
+ * XL 26 px on 36 px lines with 30 px bars. Other sizes follow the same proportions.
+ */
+const LOREM_METRICS: { size: number; line: number; bar: number; gap: number }[] = [
+  { size: 13, line: 16, bar: 13, gap: 4 },
+  { size: 15, line: 20, bar: 16, gap: 4.5 },
+  { size: 18, line: 24, bar: 19, gap: 5 },
+  { size: 22, line: 30, bar: 24, gap: 6 },
+  { size: 26, line: 36, bar: 30, gap: 7 },
+  { size: 32, line: 44, bar: 37, gap: 9 },
+  { size: 40, line: 55, bar: 46, gap: 11 },
+  { size: 48, line: 66, bar: 55, gap: 13 },
+  { size: 56, line: 77, bar: 64, gap: 15 },
+  { size: 64, line: 88, bar: 73, gap: 17 },
+  { size: 72, line: 99, bar: 82, gap: 19 },
+  { size: 84, line: 116, bar: 96, gap: 22 },
+];
+
+function metricsFor(size: number) {
+  let best = LOREM_METRICS[2]!;
+  for (const m of LOREM_METRICS) if (Math.abs(m.size - size) < Math.abs(best.size - size)) best = m;
+  const k = size / best.size;
+  return { line: best.line * k, bar: best.bar * k, gap: best.gap * k };
+}
+
+export function loremLineHeight(font: Pick<TextStyle, "size">): number {
+  return Math.max(8, Math.round(metricsFor(font.size).line));
+}
+
+export function blockBarHeight(font: Pick<TextStyle, "size" | "bold">): number {
+  const bar = metricsFor(font.size).bar;
+  return Math.max(4, Math.round(font.bold ? bar * 1.15 : bar));
+}
+
+export function blockWordGap(font: Pick<TextStyle, "size">): number {
+  return Math.max(2, Math.round(metricsFor(font.size).gap));
+}
+
+/** Horizontal inset of the text/bars from the box edge (Whimsical: none). */
+export const LOREM_PAD_X = 0;
+
+/**
+ * Top of the first line box. Lines are stacked at `lineHeight`; a line is only drawn when its
+ * whole line box fits inside the height, so resizing never leaves a half-clipped line.
+ */
+export const LOREM_PAD_TOP = 0;
+
+// Whimsical paragraphs are short: about 3-5 lines each at M in a 300 px box.
+const PARAGRAPH_SENTENCES = [1, 2, 1, 1, 2];
+
+/** Deterministic paragraph stream for a seed, independent of the box size. */
+function paragraphStream(seed: number, count: number): string[] {
+  const rand = mulberry32(seed || 1);
+  const out: string[] = [];
+  let cursor = Math.floor(rand() * LATIN_SENTENCES.length);
+  for (let p = 0; p < count; p++) {
+    const n = PARAGRAPH_SENTENCES[p % PARAGRAPH_SENTENCES.length]!;
+    const parts: string[] = [];
+    for (let i = 0; i < n; i++) {
+      parts.push(LATIN_SENTENCES[cursor % LATIN_SENTENCES.length]!);
+      cursor += 1 + Math.floor(rand() * 2);
+    }
+    out.push(parts.join(" "));
+  }
+  return out;
+}
+
+/**
+ * Lays out the placeholder text stream for a seed inside (w × h).
+ * The stream depends only on the seed: width re-wraps it and height reveals or hides whole lines,
+ * so restoring a size restores the same text. Paragraphs are separated by one blank line.
  */
 export function generateLoremLayout(w: number, h: number, font: TextStyle, seed: number): LoremLayout {
-  const lineHeight = Math.max(12, Math.round(font.size * 1.45));
-  const maxLines = Math.max(1, Math.floor((h + 2) / lineHeight));
-  const maxW = Math.max(24, w - 4);
-  const rand = mulberry32(seed || 1);
-
+  const lineHeight = loremLineHeight(font);
+  const slots = Math.max(0, Math.floor((h - LOREM_PAD_TOP + 0.01) / lineHeight));
+  const maxW = Math.max(8, w - LOREM_PAD_X * 2);
   const lines: string[] = [];
-  let cursor = Math.floor(rand() * LATIN_SENTENCES.length);
-  let paraIndex = 0;
-
-  while (lines.length < maxLines) {
-    // Build a paragraph of 2..4 sentences
-    const sentCount = 2 + Math.floor(rand() * 3);
-    const parts: string[] = [];
-    for (let i = 0; i < sentCount; i++) {
-      parts.push(LATIN_SENTENCES[cursor % LATIN_SENTENCES.length]!);
-      cursor += 1 + Math.floor(rand() * 3);
-    }
-    const wrapped = wrapText(parts.join(" "), maxW, font);
-    // Keep paragraphs around 3..5 lines when space allows multiple paragraphs
-    const targetParaLines = maxLines > 5 ? 3 + (paraIndex % 2) : maxLines;
-    const take = wrapped.slice(0, Math.min(targetParaLines, maxLines - lines.length));
-    for (const ln of take) lines.push(ln);
-    paraIndex++;
-    // Add blank line between paragraphs if there is room for at least 1 more line after it
-    if (lines.length + 1 < maxLines && maxLines > 5) {
+  if (slots === 0) return { lines, lineHeight };
+  const paras = paragraphStream(seed, Math.ceil(slots / 2) + 2);
+  for (let p = 0; p < paras.length && lines.length < slots; p++) {
+    if (p > 0) {
+      // Blank line between paragraphs; skip it when it would be the last visible slot.
+      if (lines.length + 1 >= slots) break;
       lines.push("");
     }
+    for (const ln of wrapText(paras[p]!, maxW, font)) {
+      if (lines.length >= slots) break;
+      lines.push(ln);
+    }
   }
-
-  // Trim any trailing empty line
-  while (lines.length > 1 && lines[lines.length - 1] === "") lines.pop();
+  while (lines.length > 0 && lines[lines.length - 1] === "") lines.pop();
   return { lines, lineHeight };
 }
 
 /** Exact visible Latin text for Convert To Text (works in both lorem and block modes). */
 export function visibleLoremText(el: WireElement): string {
   const { lines } = generateLoremLayout(el.w, el.h, el.font, el.seed ?? 1);
-  // Join contiguous lines within a paragraph with spaces, keep paragraph breaks as double newlines
   const paragraphs: string[] = [];
   let cur: string[] = [];
   for (const ln of lines) {
@@ -108,23 +164,16 @@ export interface BlockWord {
 }
 
 /** Word-shaped block positions for a single wrapped line in Text, block mode. */
-export function blockLineWords(
-  line: string,
-  boxW: number,
-  font: TextStyle,
-  isLastLine: boolean,
-): BlockWord[] {
+export function blockLineWords(line: string, boxW: number, font: TextStyle): BlockWord[] {
   const trimmed = line.trim();
   if (!trimmed) return [];
   const measure = measurer(font);
-  const rawWords = trimmed.split(/\s+/).filter(Boolean);
-  // In block mode, shorten the last line of a paragraph slightly if it's nearly full so it looks natural
-  const words = isLastLine && rawWords.length > 2 ? rawWords.slice(0, rawWords.length - 1) : rawWords;
-  const gap = Math.max(3, Math.round(font.size * 0.32));
+  const words = trimmed.split(/\s+/).filter(Boolean);
+  const gap = blockWordGap(font);
   const widths: number[] = [];
   let totalW = 0;
   for (let i = 0; i < words.length; i++) {
-    const ww = Math.max(Math.round(font.size * 0.7), Math.round(measure(words[i]!)));
+    const ww = Math.max(Math.round(font.size * 0.6), Math.round(measure(words[i]!)));
     const nextTotal = totalW + (i > 0 ? gap : 0) + ww;
     if (nextTotal > boxW && i > 0) break;
     widths.push(Math.min(ww, boxW));

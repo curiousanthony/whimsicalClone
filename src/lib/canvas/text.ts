@@ -20,11 +20,11 @@ export const TEXT_SIZES_ALL = [
 ] as const;
 
 export const LOREM_TEXT_SIZES = [
-  { id: "xs", label: "XS", size: 10 },
-  { id: "s", label: "S", size: 12 },
-  { id: "m", label: "M", size: 14 },
-  { id: "l", label: "L", size: 18 },
-  { id: "xl", label: "XL", size: 24 },
+  { id: "xs", label: "XS", size: 13 },
+  { id: "s", label: "S", size: 15 },
+  { id: "m", label: "M", size: 18 },
+  { id: "l", label: "L", size: 22 },
+  { id: "xl", label: "XL", size: 26 },
   { id: "xxl", label: "XXL", size: 32 },
   { id: "3xl", label: "3XL", size: 40 },
   { id: "4xl", label: "4XL", size: 48 },

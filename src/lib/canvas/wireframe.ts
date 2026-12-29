@@ -4,7 +4,14 @@
  * The look is this app's own; the element set and keys follow Whimsical's wireframes.
  */
 import { drawIcon, hasIcon } from "./icons";
-import { blockLineWords, generateLoremLayout, nextLoremSeed } from "./lorem";
+import {
+  blockBarHeight,
+  blockLineWords,
+  generateLoremLayout,
+  LOREM_PAD_TOP,
+  LOREM_PAD_X,
+  nextLoremSeed,
+} from "./lorem";
 import { newId } from "./ids";
 import { defaultStyle } from "./style";
 import { FONT_FAMILY, LINE_HEIGHT, fontCss, textWidth, wrapText } from "./text";
@@ -216,24 +223,24 @@ export const WIRE_AVATAR_SIZES: Record<WireSize, number> = {
 };
 
 export const WIRE_TAG_SIZES: Record<WireSize, { h: number; font: number; padX: number; icon: number }> = {
-  xs: { h: 20, font: 10, padX: 8, icon: 10 },
-  s: { h: 24, font: 12, padX: 10, icon: 12 },
-  m: { h: 30, font: 13, padX: 12, icon: 14 },
-  l: { h: 36, font: 15, padX: 14, icon: 16 },
-  xl: { h: 42, font: 17, padX: 16, icon: 18 },
-  xxl: { h: 50, font: 20, padX: 20, icon: 20 },
+  xs: { h: 20, font: 12, padX: 7, icon: 10 },
+  s: { h: 24, font: 14, padX: 9, icon: 12 },
+  m: { h: 30, font: 18, padX: 11, icon: 14 },
+  l: { h: 36, font: 21, padX: 13, icon: 16 },
+  xl: { h: 42, font: 25, padX: 15, icon: 18 },
+  xxl: { h: 50, font: 30, padX: 18, icon: 20 },
 };
 
 export const WIRE_TOOLTIP_SIZES: Record<
   WireSize,
   { font: number; padX: number; padY: number; arrow: number }
 > = {
-  xs: { font: 10, padX: 8, padY: 5, arrow: 5 },
-  s: { font: 12, padX: 12, padY: 7, arrow: 6 },
-  m: { font: 14, padX: 14, padY: 8, arrow: 7 },
-  l: { font: 16, padX: 16, padY: 10, arrow: 8 },
-  xl: { font: 18, padX: 18, padY: 12, arrow: 9 },
-  xxl: { font: 22, padX: 22, padY: 14, arrow: 10 },
+  xs: { font: 12, padX: 10, padY: 5, arrow: 5 },
+  s: { font: 15, padX: 13, padY: 7, arrow: 6 },
+  m: { font: 17, padX: 15, padY: 8, arrow: 7 },
+  l: { font: 20, padX: 17, padY: 10, arrow: 8 },
+  xl: { font: 23, padX: 19, padY: 12, arrow: 9 },
+  xxl: { font: 28, padX: 23, padY: 14, arrow: 10 },
 };
 
 export const WIRE_STARS_SIZES: Record<WireSize, { star: number; gap: number }> = {
@@ -721,8 +728,22 @@ export function tagBoundsForText(
   };
 }
 
+/** Stars label metrics matched to Whimsical (M: 15 px bold label, 22 px band above the stars). */
+export function starsLabelFontSize(el: WireElement): number {
+  const star = WIRE_STARS_SIZES[wireSizeOf(el)].star;
+  return Math.max(10, Math.round((star * 15) / 16));
+}
+
+export function starsLabelBand(el: WireElement): number {
+  return Math.round((WIRE_STARS_SIZES[wireSizeOf(el)].star * 22) / 16);
+}
+
 export function wireLabelRect(el: WireElement): Rect | null {
   if (!el.showLabel) return null;
+  if (el.kind === "stars") {
+    const band = starsLabelBand(el);
+    return { x: el.x, y: el.y - band, w: Math.max(el.w, 120), h: band };
+  }
   return { x: el.x, y: el.y - 24, w: Math.max(el.w, 120), h: 20 };
 }
 
@@ -999,8 +1020,9 @@ function wireFont(kind: WireKind): TextStyle {
   if (kind === "annotation") return { size: 14, bold: false, align: "left" };
   if (kind === "tabs-mobile") return { size: 11, bold: false, align: "center" };
   if (kind === "avatar") return { size: 14, bold: true, align: "center" };
-  if (kind === "tooltip") return { size: 12, bold: false, align: "center" };
-  if (kind === "tag") return { size: 13, bold: false, align: "center" };
+  if (kind === "tooltip") return { size: 15, bold: false, align: "center" };
+  if (kind === "tag") return { size: 18, bold: false, align: "center" };
+  if (kind === "lorem" || kind === "block") return { size: 18, bold: false, align: "left" };
   return { size: 14, bold: false, align: "left" };
 }
 
@@ -1379,6 +1401,20 @@ function drawAboveLabel(ctx: CanvasRenderingContext2D, el: WireElement, zoom: nu
   const r = wireLabelRect(el);
   if (!r) return;
   const dis = isWireDisabled(el);
+  if (el.kind === "stars") {
+    // Whimsical draws the stars label bold, left aligned, ~2 px in from the left edge.
+    const size = starsLabelFontSize(el);
+    ctx.save();
+    ctx.font = `600 ${size}px ${FONT_FAMILY}`;
+    const tinted = !!el.style.stroke && el.style.stroke.toLowerCase() !== WF.line.toLowerCase();
+    ctx.fillStyle = dis ? WF.disabledText : tinted ? el.style.stroke : "#4d5d6c";
+    ctx.textBaseline = "alphabetic";
+    ctx.textAlign = "left";
+    const band = r.h;
+    ctx.fillText(el.label || "Label", el.x + 2, el.y - band + Math.round(band * 0.72));
+    ctx.restore();
+    return;
+  }
   singleLineLabel(
     ctx,
     el.label || "Label",
@@ -1394,6 +1430,70 @@ function hexToRgba(hex: string, alpha: number): string {
   if (!m) return `rgba(100, 116, 139, ${alpha})`;
   const n = parseInt(m[1]!, 16);
   return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`;
+}
+
+/**
+ * Whimsical's map placeholder: a 30-degree rotated street grid (40 px pitch, 8 px white streets)
+ * whose 32 px blocks are sometimes merged into 2x1, 1x2, 2x2 or 3x1 blocks. The layout repeats
+ * every 9 cells along each grid axis and is anchored to the component's top-left corner, so
+ * resizing reveals or crops the same pattern instead of scaling it.
+ * Each entry is [column, row, width in cells, height in cells] of a merged block in one 9x9 tile.
+ */
+const MAP_TILE: readonly (readonly [number, number, number, number])[] = [
+  [1, 1, 2, 2],
+  [3, 3, 2, 1],
+  [5, 3, 2, 2],
+  [0, 4, 2, 1],
+  [4, 5, 3, 1],
+  [0, 6, 2, 2],
+  [2, 6, 1, 2],
+  [7, 6, 1, 2],
+  [8, 6, 1, 2],
+  [5, 7, 2, 1],
+  [3, 8, 2, 1],
+];
+const MAP_PITCH = 40;
+const MAP_STREET = 8;
+const MAP_TILE_CELLS = 9;
+
+function drawWireMap(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number) {
+  ctx.save();
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, h, 3);
+  ctx.clip();
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(x, y, w, h);
+  // Measured offset: the reference pattern sits 1 px right and 1 px down from the ideal grid origin.
+  ctx.translate(x + 1, y + 1);
+  const cos = Math.cos(Math.PI / 6);
+  const sin = Math.sin(Math.PI / 6);
+  // Grid axes: columns run 30 degrees above the horizontal toward the right, rows 60 degrees below.
+  ctx.transform(cos, -sin, sin, cos, 0, 0);
+  ctx.fillStyle = "#eff2f5";
+  const span = Math.hypot(w, h) + MAP_PITCH * 2;
+  const reach = Math.ceil(span / MAP_PITCH) + MAP_TILE_CELLS;
+  const tiles = Math.ceil(reach / MAP_TILE_CELLS) + 1;
+  const block = MAP_PITCH - MAP_STREET;
+  const merged = new Set<string>();
+  for (const [ci, cj, cw, ch] of MAP_TILE)
+    for (let di = 0; di < cw; di++) for (let dj = 0; dj < ch; dj++) merged.add(`${ci + di},${cj + dj}`);
+  const rects: [number, number, number, number][] = [];
+  for (let ti = -tiles; ti <= tiles; ti++) {
+    for (let tj = -tiles; tj <= tiles; tj++) {
+      for (const [ci, cj, cw, ch] of MAP_TILE)
+        rects.push([ci + ti * MAP_TILE_CELLS, cj + tj * MAP_TILE_CELLS, cw, ch]);
+      for (let ci = 0; ci < MAP_TILE_CELLS; ci++)
+        for (let cj = 0; cj < MAP_TILE_CELLS; cj++)
+          if (!merged.has(`${ci},${cj}`))
+            rects.push([ci + ti * MAP_TILE_CELLS, cj + tj * MAP_TILE_CELLS, 1, 1]);
+    }
+  }
+  for (const [ci, cj, cw, ch] of rects) {
+    const gx = MAP_PITCH * ci;
+    const gy = MAP_PITCH * cj;
+    ctx.fillRect(gx, gy, block + (cw - 1) * MAP_PITCH, block + (ch - 1) * MAP_PITCH);
+  }
+  ctx.restore();
 }
 
 export function drawWire(
@@ -2348,7 +2448,7 @@ export function drawWire(
     }
 
     case "lorem": {
-      const col = accent ?? "#4d5d6c";
+      const col = accent ?? "#293744";
       const { lines, lineHeight } = generateLoremLayout(w, h, el.font, el.seed ?? 1);
       ctx.save();
       ctx.beginPath();
@@ -2356,15 +2456,22 @@ export function drawWire(
       ctx.clip();
       ctx.font = fontCss(el.font);
       ctx.fillStyle = col;
-      ctx.textBaseline = "middle";
+      // Alphabetic baseline placed so the glyph band sits like Whimsical's inside each line box.
+      ctx.textBaseline = "alphabetic";
       ctx.textAlign = el.font.align;
-      const ax = el.font.align === "center" ? x + w / 2 : el.font.align === "right" ? x + w - 2 : x + 2;
+      const ax =
+        el.font.align === "center"
+          ? x + w / 2
+          : el.font.align === "right"
+            ? x + w - LOREM_PAD_X
+            : x + LOREM_PAD_X;
+      const baselineInLine = Math.round(lineHeight / 2 + el.font.size * 0.36) + 2;
       for (let i = 0; i < lines.length; i++) {
         const ln = lines[i]!;
         if (!ln) continue;
-        const ly = y + i * lineHeight + lineHeight / 2;
-        if (ly - lineHeight / 2 > y + h) break;
-        ctx.fillText(ln, ax, ly);
+        const top = y + LOREM_PAD_TOP + i * lineHeight;
+        if (top + lineHeight > y + h + 0.01) break;
+        ctx.fillText(ln, ax, top + baselineInLine);
       }
       ctx.restore();
       break;
@@ -2373,7 +2480,7 @@ export function drawWire(
     case "block": {
       const col = accent ?? "#4d5d6c";
       const { lines, lineHeight } = generateLoremLayout(w, h, el.font, el.seed ?? 1);
-      const barH = Math.max(6, Math.round(el.font.size * (el.font.bold ? 0.96 : 0.78)));
+      const barH = blockBarHeight(el.font);
       ctx.save();
       ctx.beginPath();
       ctx.rect(x, y, w, h);
@@ -2382,12 +2489,12 @@ export function drawWire(
       for (let i = 0; i < lines.length; i++) {
         const ln = lines[i]!;
         if (!ln) continue;
-        const isParaEnd = i === lines.length - 1 || lines[i + 1] === "";
-        const ly = y + i * lineHeight + (lineHeight - barH) / 2;
-        if (ly > y + h) break;
-        const words = blockLineWords(ln, Math.max(16, w - 4), el.font, isParaEnd);
+        const top = y + LOREM_PAD_TOP + i * lineHeight;
+        if (top + lineHeight > y + h + 0.01) break;
+        const ly = Math.round(top + (lineHeight - barH) / 2 + 2.5);
+        const words = blockLineWords(ln, Math.max(8, w - LOREM_PAD_X * 2), el.font);
         for (const word of words) {
-          const bx = x + 2 + word.x;
+          const bx = x + LOREM_PAD_X + word.x;
           if (el.font.italic) {
             ctx.save();
             ctx.translate(bx + word.w / 2, ly + barH / 2);
@@ -2455,7 +2562,7 @@ export function drawWire(
           ctx,
           el.text,
           { x: b.x + 6, y: b.y + 4, w: Math.max(8, b.w - 12), h: Math.max(8, b.h - 8) },
-          el.font,
+          { ...el.font, size: spec.font },
           txtCol,
           zoom,
           "middle",
@@ -2474,9 +2581,9 @@ export function drawWire(
       ctx.save();
       for (let i = 0; i < 5; i++) {
         const cx = x + i * (starSz + gap) + starSz / 2;
-        const cy = y + h / 2;
-        const outerR = starSz * 0.5;
-        const innerR = outerR * 0.42;
+        const cy = y + h / 2 + starSz / 16;
+        const outerR = starSz * 0.53;
+        const innerR = outerR * 0.6;
         ctx.beginPath();
         for (let k = 0; k < 10; k++) {
           const r = k % 2 === 0 ? outerR : innerR;
@@ -2495,59 +2602,13 @@ export function drawWire(
     }
 
     case "map": {
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(x, y, w, h);
-      ctx.clip();
-
-      // Base city-block background
-      ctx.fillStyle = "#eef2f6";
-      ctx.fillRect(x, y, w, h);
-
-      // World-anchored diagonal street grid relative to (x, y) so resizing reveals more map instead of stretching
-      ctx.translate(x, y);
-      ctx.rotate(-0.46); // ~-26 deg matching Whimsical's diagonal streets
-      const span = Math.hypot(w, h) + 260;
-
-      // Subtle darker blocks for depth
-      ctx.fillStyle = "#e3e9ef";
-      const blockStepX = 56;
-      const blockStepY = 42;
-      for (let gx = -span; gx < span; gx += blockStepX) {
-        for (let gy = -span; gy < span; gy += blockStepY) {
-          const ix = Math.round(gx / blockStepX);
-          const iy = Math.round(gy / blockStepY);
-          if ((ix * 7 + iy * 13) % 5 === 0) {
-            ctx.fillRect(gx + 5, gy + 5, blockStepX - 10, blockStepY - 10);
-          }
-        }
-      }
-
-      // White streets (primary avenues + secondary cross-streets)
-      ctx.strokeStyle = "#ffffff";
-      ctx.lineCap = "square";
-      for (let gx = -span; gx < span; gx += blockStepX) {
-        const ix = Math.round(gx / blockStepX);
-        ctx.lineWidth = ix % 3 === 0 ? 9 : 5;
-        ctx.beginPath();
-        ctx.moveTo(gx, -span);
-        ctx.lineTo(gx, span);
-        ctx.stroke();
-      }
-      for (let gy = -span; gy < span; gy += blockStepY) {
-        const iy = Math.round(gy / blockStepY);
-        ctx.lineWidth = iy % 3 === 0 ? 9 : 5;
-        ctx.beginPath();
-        ctx.moveTo(-span, gy);
-        ctx.lineTo(span, gy);
-        ctx.stroke();
-      }
-      ctx.restore();
+      drawWireMap(ctx, x, y, w, h);
       break;
     }
 
     case "tag": {
-      const col = accent ?? "#4d5d6c";
+      // Whimsical's default tag fill is a lighter slate than buttons and tooltips.
+      const col = accent ?? "#798897";
       const fillSt = wireFillStyleOf(el);
       const spec = WIRE_TAG_SIZES[wireSizeOf(el)];
       const r = h / 2;
@@ -2582,11 +2643,14 @@ export function drawWire(
         textW = Math.max(8, textW - spec.icon - 6);
       }
       if (showText && el.text) {
+        // Whimsical lets the tag label use the side padding before truncating ("Tag" at 18 px is
+        // slightly wider than the 47 px pill minus 2 x 11 px), so only ellipsize past the pill itself.
+        const labelW = Math.max(textW, w - 4 - (hasIc ? spec.icon + 6 : 0));
         singleLineLabel(
           ctx,
           el.text,
-          { x: textX, y, w: textW, h },
-          { ...el.font, align: hasIc ? "left" : "center" },
+          { x: textX + textW / 2 - labelW / 2, y, w: labelW, h },
+          { ...el.font, size: spec.font, align: hasIc ? "left" : "center" },
           txtCol,
           zoom,
         );

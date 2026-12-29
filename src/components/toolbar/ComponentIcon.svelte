@@ -64,15 +64,18 @@
   {:else if kind === "tabs-vertical"}
     <path d="M4 6h5v12H4zM12 8h8M12 12h8M12 16h6" />
   {:else if kind === "textarea"}
-    <rect x="3" y="4" width="18" height="16" rx="2" />
-    <path d="M16 17l3-3" stroke-width="1.5" />
+    <path d="M20 13V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h7" />
+    <path d="M21.4 15.6a1.6 1.6 0 0 0-2.3 2.3L14 23l-1 .2.2-1z" stroke-width="1.5" />
   {:else if kind === "lorem"}
     <path
-      d="M8 18c2.2 0 4.2-2.8 5.6-6.5 1-2.6 1.2-5.2-.1-5.8-1.4-.6-2.7 1.3-3.1 4.2-.5 3.6.5 8.1 3.8 8.1 1.4 0 2.5-.6 3.3-1.4"
+      d="M15.8 8.2c.6-2.4-1.4-4-3.2-3.1-1.6.8-1.4 2.8.4 3.3 1.6.4 3.4-.2 3.2-1.8M13.2 8.6c-.6 3.4-1.2 6.6-2.4 8.8-1 1.8-3.2 2.2-3.6.6-.3-1.2 1-1.8 2-1.2M10.8 17.4c1 1.6 3.6 1.8 5.4.2M9.6 15.2c-1.8.2-3.6 1-4.4 2.6"
+      stroke-width="2.3"
     />
-    <path d="M7.5 16.5c-1 .9-1.8 1.5-2.5 1.5" />
   {:else if kind === "block"}
-    <path d="M3 7h6M11 7h10M3 12h11M16 12h5M3 17h8M13 17h5" stroke-width="2.2" />
+    <path
+      d="M3 7h5M10.5 7h4M17 7h4M3 12h3M8.5 12h7M18 12h3M3 17h6M11.5 17h5.5M19.5 17H21"
+      stroke-width="2.4"
+    />
   {:else if kind === "slider"}
     <path d="M3 12h6M15 12h6" />
     <circle cx="12" cy="12" r="3" />
@@ -80,16 +83,11 @@
     <path d="M3 12h10" stroke-width="3" />
     <path d="M14 12h7" stroke-opacity="0.45" stroke-width="2" />
   {:else if kind === "overlay"}
-    <rect x="4" y="4" width="16" height="16" rx="1.5" />
     <g fill="currentColor" stroke="none">
-      <rect x="4" y="4" width="4" height="4" />
-      <rect x="12" y="4" width="4" height="4" />
-      <rect x="8" y="8" width="4" height="4" />
-      <rect x="16" y="8" width="4" height="4" />
-      <rect x="4" y="12" width="4" height="4" />
-      <rect x="12" y="12" width="4" height="4" />
-      <rect x="8" y="16" width="4" height="4" />
-      <rect x="16" y="16" width="4" height="4" />
+      <rect x="3.5" y="3.5" width="7.5" height="7.5" rx="1.6" />
+      <rect x="13" y="3.5" width="7.5" height="7.5" rx="1.6" />
+      <rect x="3.5" y="13" width="7.5" height="7.5" rx="1.6" />
+      <rect x="13" y="13" width="7.5" height="7.5" rx="1.6" />
     </g>
   {:else if kind === "table"}
     <rect x="3" y="4" width="18" height="16" rx="1.5" />
@@ -98,18 +96,25 @@
     <rect x="3" y="7" width="18" height="10" rx="5" />
     <circle cx="16" cy="12" r="2.8" fill="currentColor" stroke="none" />
   {:else if kind === "tooltip"}
-    <path d="M4 6h16v10h-9l-3 3v-3H4z" />
+    <path
+      d="M6 5h12a2.5 2.5 0 0 1 2.5 2.5v6A2.5 2.5 0 0 1 18 16h-7l-4 3.5V16H6a2.5 2.5 0 0 1-2.5-2.5v-6A2.5 2.5 0 0 1 6 5z"
+    />
   {:else if kind === "stars"}
     <path d="M12 3.5l2.6 5.3 5.8.8-4.2 4.1 1 5.8L12 16.8l-5.2 2.7 1-5.8-4.2-4.1 5.8-.8z" />
   {:else if kind === "video"}
     <rect x="3" y="5" width="18" height="14" rx="2" />
     <path d="M10 9l5 3-5 3z" fill="currentColor" stroke="none" />
   {:else if kind === "map"}
-    <path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2z" />
-    <path d="M9 4v14M15 6v14" />
+    <path d="M3 6.5 8.5 4l7 2.5L21 4v13.5L15.5 20l-7-2.5L3 20z" fill="currentColor" fill-opacity="0.25" />
+    <path d="M8.5 4v13.5M15.5 6.5V20" />
+    <path
+      d="M12 7.2c-1.5 0-2.6 1.1-2.6 2.5 0 1.9 2.6 4.3 2.6 4.3s2.6-2.4 2.6-4.3c0-1.4-1.1-2.5-2.6-2.5z"
+      fill="#2b3440"
+      stroke-width="1.4"
+    />
   {:else if kind === "tag"}
-    <rect x="3" y="7" width="18" height="10" rx="5" />
-    <path d="M8 12h8" stroke-width="1.6" />
+    <path d="M8.5 5.5h10A2.5 2.5 0 0 1 21 8v8a2.5 2.5 0 0 1-2.5 2.5h-10L3 12z" />
+    <circle cx="8.5" cy="12" r="1.4" fill="currentColor" stroke="none" />
   {/if}
 </svg>
 

@@ -88,7 +88,7 @@ describe("Missing Whimsical wireframe components", () => {
     expect(el.kind).toBe("lorem");
     expect(el.w).toBe(300);
     expect(el.h).toBe(100);
-    expect(el.font.size).toBe(14);
+    expect(el.font.size).toBe(18);
     expect(e.editingId).toBe(null);
 
     // Double-click does not open text editing
