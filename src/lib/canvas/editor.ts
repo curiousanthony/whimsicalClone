@@ -70,6 +70,8 @@ import {
   MIND_PAD,
   mindIconSpace,
   mindToggle,
+  inMindToggle,
+  inMindTogglePath,
   nodeSize,
   subtree,
 } from "./mindmap";
@@ -406,6 +408,7 @@ export class Editor {
   /** Drawing-mode toolbar state (strokes arrive in Phase 7). */
   draw: DrawSettings = { tool: "marker", thick: false, colour: "#2f80ed", detectShapes: false };
   hoverId: ElementId | null = null;
+  private lastPressMindToggle = false;
   /** Element whose text is being edited in the overlay, and the open edit transaction. */
   editingId: ElementId | null = null;
   editPart: WireEditPart | null = null;
@@ -561,6 +564,13 @@ export class Editor {
     if (this.spaceHeld || this.tool === "hand") return "grab";
     if (this.zHeld) return "zoom-in";
     if (i.kind === "resize") return handleCursor(i.handle);
+    if (
+      i.kind === "idle" &&
+      this.tool === "select" &&
+      this.pointerScreen &&
+      this.mindToggleAt(this.toWorld(this.pointerScreen))
+    )
+      return "pointer";
     if (this.editingTabsEndAvailable() && this.hoverTabEnd) return "pointer";
     if (this.hoverHandle) return handleCursor(this.hoverHandle);
     if (
@@ -1044,6 +1054,7 @@ export class Editor {
   // ---------------------------------------------------------------- pointer
   pointerDown(p: PointerInput) {
     if (this.interaction.kind !== "idle") return;
+    this.lastPressMindToggle = false;
     const screen = { x: p.x, y: p.y };
     const world = screenToWorld(this.camera, screen);
     if (p.button === 1 || this.spaceHeld || this.tool === "hand") {
@@ -1117,6 +1128,9 @@ export class Editor {
     // the circle after a mind map label: a count on a folded branch, a ring on an open one (hover)
     const toggle = this.mindToggleAt(world);
     if (toggle) {
+      this.lastPressMindToggle = true;
+      this.hoverId = toggle;
+      this.pointerScreen = screen;
       this.mindToggleCollapse(toggle);
       return this.notify();
     }
@@ -1309,6 +1323,11 @@ export class Editor {
   doubleClick(p: PointerInput) {
     if (this.tool !== "select" || this.scene.inTransaction) return;
     const world = screenToWorld(this.camera, { x: p.x, y: p.y });
+    // Each press on a fold circle already toggles it; don't also create text or start editing.
+    if (this.lastPressMindToggle) {
+      this.lastPressMindToggle = false;
+      return;
+    }
     const hit = this.hitTest(world);
     if (hit && hit.type === "wire" && !hit.locked) {
       if (hit.showLabel) {
@@ -1370,10 +1389,23 @@ export class Editor {
         const dotsFor = handle || inkTool ? null : this.dotsTarget(screen, world);
         if (dotsFor !== this.dotsFor) this.dotsFor = dotsFor;
         const hoverDot = dotsFor ? this.dotAt(screen) : null;
+        // Fold circles take pointer presses before quick-add triggers and selection handles.
+        let onMindToggle: ElementId | null = null;
+        if (this.tool === "select" && !inkTool && (handle || hoverDot)) {
+          onMindToggle = this.mindToggleAt(world);
+          const previous = this.hoverId ? this.scene.get(this.hoverId) : undefined;
+          if (
+            !onMindToggle &&
+            isMind(previous) &&
+            !previous.hidden &&
+            inMindTogglePath(previous, world, this.camera.zoom) &&
+            childrenOf(this.scene.data.elements, this.scene.data.order, previous.id).length > 0
+          )
+            onMindToggle = previous.id;
+        }
         const hover =
-          this.tool === "select" && !inkTool && !handle && !hoverDot
-            ? (this.hitTest(world)?.id ?? this.mindToggleAt(world))
-            : null;
+          onMindToggle ??
+          (this.tool === "select" && !inkTool && !handle && !hoverDot ? this.hoverAt(world) : null);
         if (
           hover !== this.hoverId ||
           handle !== this.hoverHandle ||
@@ -2218,20 +2250,73 @@ export class Editor {
   /**
    * Mind map node whose fold circle is under `world`: the count circle of a collapsed node, or the
    * ring an open node with children shows while hovered or selected (Whimsical, 06b reference).
+   * `reveal` also finds an open ring when the pointer moves straight to where it appears.
    */
-  mindToggleAt(world: Point): ElementId | null {
+  mindToggleAt(world: Point, reveal = false): ElementId | null {
     const d = this.scene.data;
-    const tol = 3 / this.camera.zoom;
-    for (let i = d.order.length - 1; i >= 0; i--) {
-      const el = d.elements[d.order[i]!]!;
-      if (el.type !== "mindnode" || el.hidden) continue;
+    const matches = (el: BoardElement | undefined): el is MindNodeElement => {
+      if (!isMind(el) || el.hidden) return false;
+      if (!inMindToggle(el, world, this.camera.zoom)) return false;
+      // The extra margin around a circle must not take clicks meant for a neighbouring label.
       const t = mindToggle(el);
-      if (Math.hypot(world.x - t.x, world.y - t.y) > t.r + tol) continue;
-      if (el.collapsed) return el.id;
-      const active = this.hoverId === el.id || this.scene.selection.has(el.id);
-      if (active && childrenOf(d.elements, d.order, el.id).length > 0) return el.id;
+      if (Math.hypot(world.x - t.x, world.y - t.y) > t.r) {
+        const label = this.mindLabelAt(world);
+        if (label && label !== el.id) return false;
+      }
+      if (el.collapsed) return true;
+      const active = reveal || this.hoverId === el.id || this.scene.selection.has(el.id);
+      return active && childrenOf(d.elements, d.order, el.id).length > 0;
+    };
+    // When zoomed out, neighbouring targets can touch: keep the one the user is already on.
+    const current = this.hoverId ? d.elements[this.hoverId] : undefined;
+    if (matches(current)) return current.id;
+    for (let i = d.order.length - 1; i >= 0; i--) {
+      const el = d.elements[d.order[i]!];
+      if (matches(el)) return el.id;
     }
     return null;
+  }
+
+  /** Mind map label whose actual bounds contain the pointer, ignoring the surrounding hit margin. */
+  private mindLabelAt(world: Point): ElementId | null {
+    const d = this.scene.data;
+    for (let i = d.order.length - 1; i >= 0; i--) {
+      const el = d.elements[d.order[i]!];
+      if (isMind(el) && !el.hidden && rectContainsPoint(el, world)) return el.id;
+    }
+    return null;
+  }
+
+  /** Hover follows a mind map node across the gap to its fold circle. */
+  private hoverAt(world: Point): ElementId | null {
+    let hit = this.hitTest(world);
+    // At low zoom, neighbouring labels' hit margins overlap; the label actually under the pointer wins.
+    if (isMind(hit) && !rectContainsPoint(hit, world)) {
+      const label = this.mindLabelAt(world);
+      if (label) hit = this.scene.get(label) ?? hit;
+    }
+    const under = hit;
+    const blocked = (id: ElementId): boolean =>
+      !!under && under.id !== id && (!isMind(under) || rectContainsPoint(under, world));
+    const activeToggle = this.mindToggleAt(world);
+    if (activeToggle && !blocked(activeToggle)) return activeToggle;
+
+    const previous = this.hoverId ? this.scene.get(this.hoverId) : undefined;
+    if (
+      isMind(previous) &&
+      !previous.hidden &&
+      !blocked(previous.id) &&
+      !rectContainsPoint(previous, world) &&
+      inMindTogglePath(previous, world, this.camera.zoom) &&
+      (previous.collapsed ||
+        childrenOf(this.scene.data.elements, this.scene.data.order, previous.id).length > 0)
+    ) {
+      return previous.id;
+    }
+
+    const direct = this.mindToggleAt(world, true);
+    if (direct && !blocked(direct)) return direct;
+    return hit?.id ?? activeToggle ?? null;
   }
 
   private selectedMind(): MindNodeElement | null {
