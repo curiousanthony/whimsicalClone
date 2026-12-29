@@ -1,6 +1,8 @@
 name: Release
 
-# Every push to main publishes a signed macOS build as the latest GitHub Release.
+# Releases are cut by hand from the Actions tab ("Run workflow" on main), so several
+# merges can ship together as one release. Each run publishes a signed macOS build
+# as the latest GitHub Release.
 # The app checks https://github.com/curiousanthony/whimsy/releases/latest/download/latest.json
 # on startup and offers "Update & restart" when the release version is newer than the installed one.
 #
@@ -11,8 +13,6 @@ name: Release
 # Optional: TAURI_SIGNING_PRIVATE_KEY_PASSWORD (empty for a key generated without a password).
 
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 permissions:
