@@ -17,6 +17,7 @@
   import UpdateBanner from "./components/UpdateBanner.svelte";
   import { createUpdater } from "./lib/updater/backend";
   import { STARTUP_CHECK_DELAY_MS } from "./lib/updater/updater";
+  import { installUiZoom } from "./lib/uiZoom";
 
   interface OpenBoard {
     entry: BoardEntry;
@@ -49,6 +50,7 @@
   }
 
   onMount(() => {
+    const unzoom = installUiZoom();
     let unsubLib = () => {};
     let unlisten: (() => void) | undefined;
     void (async () => {
@@ -65,7 +67,9 @@
         const { getCurrentWindow } = await import("@tauri-apps/api/window");
         // flush the open board before the window closes (⌘Q / red button)
         unlisten = await getCurrentWindow().onCloseRequested(async () => {
-          if (open) await open.session.close();
+          await serialize(async () => {
+            if (open) await leaveBoard(open);
+          });
         });
       }
     })();
@@ -77,6 +81,7 @@
     const onFocus = () => lib && !open && void lib.refreshStatus();
     window.addEventListener("focus", onFocus);
     return () => {
+      unzoom();
       unsubLib();
       unlisten?.();
       window.removeEventListener("focus", onFocus);
@@ -84,8 +89,49 @@
     };
   });
 
-  async function openBoard(id: string) {
+  /**
+   * Boards opened in this session that were made with "New board": their first content change
+   * (even if later undone or deleted) makes them a real board that is kept.
+   */
+  const freshBoards = new Map<string, { scene: Scene; revision: number; unsub: () => void }>(); // eslint-disable-line svelte/prefer-svelte-reactivity -- not reactive state
+  function watchFreshBoard(id: string, scene: Scene) {
+    const f = { scene, revision: scene.revision, unsub: () => {} };
+    f.unsub = scene.subscribe(() => {
+      if (scene.revision !== f.revision) {
+        lib?.keepBoard(id);
+        f.unsub();
+        freshBoards.delete(id);
+      }
+    });
+    freshBoards.set(id, f);
+  }
+  /** Leaving a board: close its session, then drop it if it is a new board nobody touched. */
+  async function leaveBoard(o: OpenBoard) {
+    await o.session.close();
+    const f = freshBoards.get(o.entry.id);
+    if (f) {
+      f.unsub();
+      freshBoards.delete(o.entry.id);
+    }
+    if (lib?.isUntouchedNewBoard(o.entry.id)) {
+      if (f && f.scene.revision !== f.revision) lib.keepBoard(o.entry.id);
+      else await lib.discardIfUntouched(o.entry.id, o.editor.scene.toJSON());
+    }
+  }
+
+  function openBoard(id: string, opts: { fresh?: boolean } = {}) {
+    return serialize(() => openBoardNow(id, opts));
+  }
+
+  async function openBoardNow(id: string, opts: { fresh?: boolean } = {}) {
     if (!lib) return;
+    // opening another board leaves the current one (normally boards are opened from Home)
+    if (open && open.entry.id !== id) {
+      const prev = open;
+      open = null;
+      infoOpen = false;
+      await leaveBoard(prev);
+    }
     try {
       const loaded = await lib.loadBoard(id);
       const scene = new Scene(loaded.scene);
@@ -100,18 +146,34 @@
             : `Opened the local copy: ${describeProblem(loaded.problem)}. Your edits are kept and saved when it's back.`;
         if (loaded.problem === "damaged") void session.save();
       }
+      if (opts.fresh) watchFreshBoard(id, scene);
       open = { entry: loaded.entry, editor, session, notice };
     } catch (e) {
       say(e instanceof Error ? e.message : String(e));
     }
   }
 
+  /**
+   * Board transitions (open, new, back to Home) run one after another, so a board can't be reopened
+   * while the previous visit is still being closed and possibly discarded.
+   */
+  let transition: Promise<unknown> = Promise.resolve();
+  function serialize<T>(fn: () => Promise<T>): Promise<T> {
+    const next = transition.then(fn, fn);
+    transition = next.catch(() => {});
+    return next;
+  }
+
   async function goHome() {
+    await serialize(leaveToHome);
+  }
+
+  async function leaveToHome() {
     if (!open) return;
     const o = open;
     open = null;
     infoOpen = false;
-    await o.session.close();
+    await leaveBoard(o);
     void lib?.refreshStatus();
   }
 
@@ -122,11 +184,13 @@
 
   const actions: HomeActions = {
     open: (id) => void openBoard(id),
-    newBoard: async (folderId) => {
-      if (!lib) return;
-      const e = await lib.createBoard({ folderId });
-      await openBoard(e.id);
-    },
+    newBoard: (folderId) =>
+      void serialize(async () => {
+        if (!lib) return;
+        const e = await lib.createBoard({ folderId });
+        await lib.markNewBoard(e.id);
+        await openBoardNow(e.id, { fresh: true });
+      }),
     saveAs: async (id) => {
       const e = lib?.get(id);
       if (!lib || !e) return;
@@ -152,6 +216,18 @@
         say(`Export failed: ${err instanceof Error ? err.message : String(err)}`);
       }
     },
+    showInFinder: !isTauri()
+      ? undefined
+      : async (id) => {
+          const e = lib?.get(id);
+          if (!e || !isTauri()) return;
+          try {
+            const { invoke } = await import("@tauri-apps/api/core");
+            await invoke("reveal_in_finder", { path: e.path });
+          } catch (err) {
+            say(`Couldn't show it in Finder: ${err instanceof Error ? err.message : String(err)}`);
+          }
+        },
     relink: async (id) => {
       if (!lib) return;
       const path = await dialogs.openBoardPath("Find the board file");
@@ -216,6 +292,7 @@
         onInfo={() => (infoOpen = true)}
         onSaveAs={() => open && actions.saveAs(open.entry.id)}
         onExport={() => open && actions.exportBoard(open.entry.id)}
+        onShowInFinder={isTauri() ? () => open && actions.showInFinder?.(open.entry.id) : undefined}
         onCheckUpdates={() => void updater.check(true)}
       />
     {/key}

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { toCssPx } from "../../lib/uiZoom";
   import BarIcon from "./BarIcon.svelte";
   import { barTip } from "./tooltip.svelte";
   export interface SizeOption {
@@ -56,7 +57,7 @@
       }
       // Neither side fits: use the larger side and scroll inside the menu.
       up = above > below;
-      node.style.maxHeight = `${Math.max(80, Math.floor(up ? above : below))}px`;
+      node.style.maxHeight = `${Math.max(80, Math.floor(toCssPx(up ? above : below)))}px`;
       node.style.overflowY = "auto";
     };
     place();

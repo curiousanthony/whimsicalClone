@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { toCssPx } from "../../lib/uiZoom";
   import { CONNECTOR_ARROWHEADS, type Arrowhead, type ConnectorArrowheadKind } from "../../lib/canvas/types";
   import ArrowheadGlyph from "./ArrowheadGlyph.svelte";
   import { barTip } from "./tooltip.svelte";
@@ -31,9 +32,9 @@
   function keepOnScreen(node: HTMLElement) {
     const r = node.getBoundingClientRect();
     const pad = 8;
-    if (r.left < pad) node.style.left = `calc(50% + ${pad - r.left}px)`;
+    if (r.left < pad) node.style.left = `calc(50% + ${toCssPx(pad - r.left)}px)`;
     else if (r.right > window.innerWidth - pad)
-      node.style.left = `calc(50% - ${r.right - (window.innerWidth - pad)}px)`;
+      node.style.left = `calc(50% - ${toCssPx(r.right - (window.innerWidth - pad))}px)`;
     return {};
   }
 </script>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { cssZoomRatio, uiZoomTick } from "../../lib/uiZoom";
   import { barTooltipState } from "./tooltip.svelte";
 
   let tipEl: HTMLDivElement | undefined = $state();
@@ -13,19 +14,21 @@
 
   $effect(() => {
     const cur = active;
+    const z = (void $uiZoomTick, cssZoomRatio());
     if (!cur || !tipEl) return;
-    const tr = cur.rect;
+    // Browser UI zoom uses CSS zoom; native Mac webview zoom keeps z = 1.
+    const tr = z === 1 ? cur.rect : cur.node.getBoundingClientRect();
     const w = tipEl.offsetWidth || 80;
     const h = tipEl.offsetHeight || 26;
-    const vw = window.innerWidth;
+    const vw = window.innerWidth / z;
     const margin = 8;
-    const center = tr.left + tr.width / 2;
+    const center = (tr.left + tr.width / 2) / z;
     const left = Math.max(margin, Math.min(vw - w - margin, center - w / 2));
     // Place toolbar tooltips 9 px from the outer toolbar, not from the inset button.
     const bar = cur.inPopover ? null : cur.node.closest(".contextbar");
     const anchor = bar ? bar.getBoundingClientRect() : tr;
-    const below = anchor.top - h - 9 < margin;
-    const top = below ? anchor.bottom + 9 : anchor.top - h - 9;
+    const below = anchor.top / z - h - 9 < margin;
+    const top = below ? anchor.bottom / z + 9 : anchor.top / z - h - 9;
     const arrowX = Math.max(10, Math.min(w - 10, center - left));
     pos = { left, top, below, arrowX };
   });

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { cssZoomRatio, toCssPx, uiZoomTick } from "../lib/uiZoom";
   import { untrack } from "svelte";
   import { Link, X } from "@lucide/svelte";
   import type { Editor } from "../lib/canvas/editor";
@@ -11,7 +12,9 @@
     const current = editor.scene.selected().find((e) => e.link)?.link ?? "";
     const b = editor.selectionScreenBounds();
     const { w, h } = editor.viewport;
-    const left = b ? Math.max(12, Math.min(w - 352, b.x + b.w / 2 - 170)) : 200;
+    // the popover is 340px wide in CSS pixels, wider or narrower in viewport pixels under CSS zoom
+    const popW = 340 * cssZoomRatio();
+    const left = b ? Math.max(12, Math.min(w - popW - 12, b.x + b.w / 2 - popW / 2)) : 200;
     const top = b ? (b.y + b.h + 64 < h ? b.y + b.h + 14 : Math.max(60, b.y - 58)) : 120;
     return { current, left, top };
   });
@@ -29,7 +32,13 @@
 </script>
 
 <div class="scrim" role="presentation" onpointerdown={onClose}></div>
-<div class="pop glass" role="dialog" aria-label="Link" style:left="{left}px" style:top="{top}px">
+<div
+  class="pop glass"
+  role="dialog"
+  aria-label="Link"
+  style:left="{toCssPx(left, $uiZoomTick)}px"
+  style:top="{toCssPx(top, $uiZoomTick)}px"
+>
   <Link size={15} />
   <input
     bind:this={input}

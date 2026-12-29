@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { toCssPx, uiZoomTick } from "../lib/uiZoom";
   import { onMount } from "svelte";
   import whimsyIcon from "../assets/whimsy-icon.png";
   import {
@@ -20,6 +21,14 @@
     Upload,
     Undo2,
     Server,
+    FolderOpen,
+    Pencil,
+    FolderInput,
+    Info,
+    FolderSearch,
+    Save,
+    Download,
+    Copy,
   } from "@lucide/svelte";
   import type { BoardEntry, Library } from "../lib/storage/library";
   import { relativeTime } from "../lib/time";
@@ -54,6 +63,81 @@
   let query = $state("");
   let searchEl: HTMLInputElement;
   let menuFor = $state<string | null>(null);
+  /** Right-click: the menu opens at the cursor (viewport coords). Null: opened with "…", anchored to the card. */
+  let menuCursor = $state<{ x: number; y: number } | null>(null);
+  let menuPos = $state<{ x: number; y: number }>({ x: 0, y: 0 });
+
+  function closeMenu() {
+    menuFor = null;
+    moveFor = null;
+    menuCursor = null;
+  }
+  /** Moves a cursor-placed menu to <body>, so no scrolling or filtered ancestor can clip or offset it. */
+  function portal(node: HTMLElement, _at: { x: number; y: number } | null) {
+    const home = node.parentElement;
+    const place = (_next: { x: number; y: number } | null = _at) => {
+      void _next;
+      if (menuCursor) {
+        if (node.parentElement !== document.body) document.body.appendChild(node);
+      } else if (home && node.parentElement !== home) {
+        // back to the "…" menu anchored to the card
+        home.appendChild(node);
+      }
+    };
+    place();
+    return {
+      update: place,
+      destroy() {
+        node.remove();
+      },
+    };
+  }
+  /** Keeps a cursor-placed menu fully inside the window. */
+  let cursorMenuEl = $state<HTMLElement | null>(null);
+  /** "…" menu on a card near the bottom of the window opens upward instead of running off-screen. */
+  function placeAtCursor(node: HTMLElement) {
+    cursorMenuEl = node;
+    return {
+      destroy() {
+        if (cursorMenuEl === node) cursorMenuEl = null;
+      },
+    };
+  }
+  // Re-clamp whenever the cursor, the menu size (e.g. "Move to folder" expands) or the window changes.
+  $effect(() => {
+    const c = menuCursor;
+    const node = cursorMenuEl;
+    void moveFor;
+    void $uiZoomTick;
+    if (!node) return;
+    if (!c) {
+      const fit = () => {
+        node.classList.remove("up");
+        const r = node.getBoundingClientRect();
+        const up = r.bottom > window.innerHeight - 8 && r.height + 8 < r.top;
+        node.classList.toggle("up", up);
+      };
+      fit();
+      const ro = new ResizeObserver(fit);
+      ro.observe(node);
+      return () => ro.disconnect();
+    }
+    const clamp = () => {
+      const r = node.getBoundingClientRect();
+      const pad = 8;
+      const x = Math.max(pad, Math.min(c.x, window.innerWidth - r.width - pad));
+      const y = Math.max(pad, Math.min(c.y, window.innerHeight - r.height - pad));
+      if (x !== menuPos.x || y !== menuPos.y) menuPos = { x, y };
+    };
+    clamp();
+    const ro = new ResizeObserver(clamp);
+    ro.observe(node);
+    window.addEventListener("resize", clamp);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener("resize", clamp);
+    };
+  });
   let moveFor = $state<string | null>(null);
   let infoFor = $state<string | null>(null);
   let renaming = $state<string | null>(null);
@@ -200,14 +284,19 @@
       }
     };
     const onClick = () => {
-      menuFor = null;
-      moveFor = null;
+      closeMenu();
     };
+    // scrolling the board grid would leave a cursor-placed menu floating away from its card
+    const onScroll = () => {
+      if (menuCursor) closeMenu();
+    };
+    window.addEventListener("scroll", onScroll, true);
     window.addEventListener("keydown", onKey);
     window.addEventListener("click", onClick);
     return () => {
       window.removeEventListener("keydown", onKey);
       window.removeEventListener("click", onClick);
+      window.removeEventListener("scroll", onScroll, true);
     };
   });
 </script>
@@ -402,6 +491,8 @@
               e.stopPropagation();
               menuFor = b.id;
               moveFor = null;
+              menuCursor = { x: e.clientX, y: e.clientY };
+              menuPos = { x: e.clientX, y: e.clientY };
             }}
           >
             <button
@@ -453,8 +544,10 @@
                 aria-label="Board actions"
                 onclick={(e) => {
                   e.stopPropagation();
-                  menuFor = menuFor === b.id ? null : b.id;
+                  const same = menuFor === b.id && !menuCursor;
+                  menuFor = same ? null : b.id;
                   moveFor = null;
+                  menuCursor = null;
                 }}
               >
                 <Ellipsis size={16} />
@@ -470,9 +563,18 @@
             {#if menuFor === b.id}
               <div
                 class="menu glass"
+                class:at-cursor={!!menuCursor}
+                style:left={menuCursor ? `${toCssPx(menuPos.x, $uiZoomTick)}px` : undefined}
+                style:top={menuCursor ? `${toCssPx(menuPos.y, $uiZoomTick)}px` : undefined}
+                use:portal={menuCursor}
+                use:placeAtCursor
                 role="menu"
                 tabindex="-1"
                 onclick={(e) => e.stopPropagation()}
+                oncontextmenu={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                }}
                 onkeydown={() => {}}
               >
                 {#if view.kind === "trash"}
@@ -493,7 +595,7 @@
                       deleteForever(b);
                     }}
                   >
-                    Delete forever
+                    <Trash2 size={15} /> Delete forever
                   </button>
                 {:else}
                   <button
@@ -503,11 +605,11 @@
                       actions.open(b.id);
                     }}
                   >
-                    Open
+                    <FolderOpen size={15} /> Open
                   </button>
-                  <button role="menuitem" onclick={() => startRename(b)}>Rename</button>
+                  <button role="menuitem" onclick={() => startRename(b)}><Pencil size={15} /> Rename</button>
                   <button role="menuitem" onclick={() => (moveFor = moveFor === b.id ? null : b.id)}>
-                    Move to folder ›
+                    <FolderInput size={15} /> Move to folder ›
                   </button>
                   {#if moveFor === b.id}
                     <div class="submenu">
@@ -542,8 +644,19 @@
                       infoFor = b.id;
                     }}
                   >
-                    Board info
+                    <Info size={15} /> Board info
                   </button>
+                  {#if actions.showInFinder}
+                    <button
+                      role="menuitem"
+                      onclick={() => {
+                        closeMenu();
+                        actions.showInFinder?.(b.id);
+                      }}
+                    >
+                      <FolderSearch size={15} /> Show in Finder
+                    </button>
+                  {/if}
                   <button
                     role="menuitem"
                     onclick={() => {
@@ -551,7 +664,7 @@
                       actions.saveAs(b.id);
                     }}
                   >
-                    Save as…
+                    <Save size={15} /> Save as…
                   </button>
                   <button
                     role="menuitem"
@@ -560,7 +673,7 @@
                       actions.exportBoard(b.id);
                     }}
                   >
-                    Export…
+                    <Download size={15} /> Export…
                   </button>
                   <button
                     role="menuitem"
@@ -569,7 +682,7 @@
                       lib.duplicate(b.id);
                     }}
                   >
-                    Duplicate
+                    <Copy size={15} /> Duplicate
                   </button>
                   <div class="msep"></div>
                   <button
@@ -580,7 +693,7 @@
                       lib.trash(b.id);
                     }}
                   >
-                    Move to Trash
+                    <Trash2 size={15} /> Move to Trash
                   </button>
                 {/if}
               </div>
@@ -956,7 +1069,7 @@
     position: absolute;
     right: 6px;
     top: calc(100% - 34px);
-    width: 190px;
+    width: 200px;
     padding: 6px;
     border-radius: 12px;
     background: var(--glass-strong);
@@ -964,16 +1077,33 @@
     display: flex;
     flex-direction: column;
   }
+  .menu.up {
+    top: auto;
+    bottom: 30px;
+  }
+  .menu.at-cursor {
+    position: fixed;
+    right: auto;
+    z-index: 90;
+  }
   .menu button {
     display: flex;
     align-items: center;
-    gap: 7px;
+    gap: 9px;
+    white-space: nowrap;
     border: 0;
     background: transparent;
     text-align: left;
     padding: 6px 9px;
     border-radius: 7px;
     font-size: 13px;
+  }
+  .menu button :global(svg) {
+    flex: none;
+    color: var(--muted);
+  }
+  .menu button.danger :global(svg) {
+    color: var(--danger);
   }
   .menu button:hover {
     background: var(--glass-hover);
