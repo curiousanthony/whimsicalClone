@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { toCssPx, uiZoomTick } from "../lib/uiZoom";
   import { untrack } from "svelte";
   import { Link, X } from "@lucide/svelte";
   import type { Editor } from "../lib/canvas/editor";
@@ -29,7 +30,13 @@
 </script>
 
 <div class="scrim" role="presentation" onpointerdown={onClose}></div>
-<div class="pop glass" role="dialog" aria-label="Link" style:left="{left}px" style:top="{top}px">
+<div
+  class="pop glass"
+  role="dialog"
+  aria-label="Link"
+  style:left="{toCssPx(left, $uiZoomTick)}px"
+  style:top="{toCssPx(top, $uiZoomTick)}px"
+>
   <Link size={15} />
   <input
     bind:this={input}

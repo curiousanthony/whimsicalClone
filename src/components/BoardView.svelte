@@ -27,6 +27,7 @@
     onInfo,
     onSaveAs,
     onExport,
+    onShowInFinder,
     onCheckUpdates,
   }: {
     editor: Editor;
@@ -40,6 +41,7 @@
     onInfo?: () => void;
     onSaveAs?: () => void;
     onExport?: () => void;
+    onShowInFinder?: () => void;
     onCheckUpdates?: () => void;
   } = $props();
 
@@ -96,7 +98,7 @@
 <main class="board" data-mode={mode}>
   <CanvasView {editor} {version} onContextMenu={(x, y) => (menuAt = { x, y })} onNotice={say} />
   <TextEditor {editor} {version} />
-  <Titlebar {title} {status} {offline} {onHome} {onRename} {onInfo} {onSaveAs} {onExport} />
+  <Titlebar {title} {status} {offline} {onHome} {onRename} {onInfo} {onSaveAs} {onExport} {onShowInFinder} />
   {#if notice}<div class="notice glass" role="alert">{notice}</div>{/if}
   <Toolbar {editor} {version} onNotice={say} />
   <ContextBar {editor} {version} />

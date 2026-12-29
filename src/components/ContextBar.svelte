@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { cssZoomRatio, toCssPx, uiZoomTick } from "../lib/uiZoom";
+  let barEl: HTMLDivElement | undefined = $state();
   import { Copy, BringToFront, SendToBack, Group, Ungroup, Lock, LockOpen, Trash2, X } from "@lucide/svelte";
   import type { Editor } from "../lib/canvas/editor";
   import { PALETTE, applyStyleKind, styleKindOf, type ShapeStyleKind } from "../lib/canvas/style";
@@ -119,7 +121,14 @@
       : b.y - 70 >= 56
         ? b.y - 70
         : Math.min(b.y + b.h + 28, editor.viewport.h - 64);
-    const left = Math.max(80, Math.min(editor.viewport.w - 460, b.x + b.w / 2 - 200));
+    // The 400px-wide assumption holds at 100%; with CSS zoom (browser build) the bar is wider or
+    // narrower in viewport pixels, so centre it on its measured width instead.
+    const zr = (void $uiZoomTick, cssZoomRatio());
+    const barW = zr !== 1 && barEl ? barEl.offsetWidth * zr : 400;
+    const left =
+      zr !== 1 && barEl
+        ? Math.max(80, Math.min(editor.viewport.w - barW - 60, b.x + b.w / 2 - barW / 2))
+        : Math.max(80, Math.min(editor.viewport.w - 460, b.x + b.w / 2 - 200));
     const types = new Set(sel.map((e) => e.type));
     const only = types.size === 1 ? first.type : null;
     const conn = only === "connector" ? (first as ConnectorElement) : null;
@@ -212,9 +221,10 @@
 />
 {#if info}
   <div
+    bind:this={barEl}
     class="contextbar glass"
-    style:top="{info.top}px"
-    style:left="{info.left}px"
+    style:top="{toCssPx(info.top, $uiZoomTick)}px"
+    style:left="{toCssPx(info.left, $uiZoomTick)}px"
     role="toolbar"
     aria-label="Selection"
   >

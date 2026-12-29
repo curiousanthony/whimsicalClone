@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { toCssPx, uiZoomTick } from "../lib/uiZoom";
   import { untrack } from "svelte";
   import {
     AlignCenterHorizontal,
@@ -480,8 +481,8 @@
   role="menu"
   aria-label="Context menu"
   bind:this={menu}
-  style:left="{pos.x}px"
-  style:top="{pos.y}px"
+  style:left="{toCssPx(pos.x, $uiZoomTick)}px"
+  style:top="{toCssPx(pos.y, $uiZoomTick)}px"
 >
   {#each items as it, i (i)}
     {#if it === "sep"}
