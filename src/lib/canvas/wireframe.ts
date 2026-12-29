@@ -119,16 +119,24 @@ export const WIRE_LABELS: Record<WireKind, string> = {
   table: "Table",
 };
 
+export const WIRE_BUTTON_SIZE_ORDER: readonly WireSize[] = ["xs", "s", "m", "l", "xl", "xxl"];
+
 export const WIRE_BUTTON_SIZES: Record<WireSize, { h: number; minW: number; font: number; icon: number }> = {
+  xs: { h: 24, minW: 56, font: 11, icon: 12 },
   s: { h: 32, minW: 72, font: 13, icon: 14 },
   m: { h: 40, minW: 88, font: 14, icon: 16 },
   l: { h: 48, minW: 112, font: 16, icon: 18 },
+  xl: { h: 56, minW: 136, font: 18, icon: 20 },
+  xxl: { h: 68, minW: 164, font: 22, icon: 24 },
 };
 
 export const WIRE_AVATAR_SIZES: Record<WireSize, number> = {
+  xs: 24,
   s: 32,
   m: 48,
   l: 64,
+  xl: 80,
+  xxl: 96,
 };
 
 export const DEFAULT_MOBILE_TAB_ICONS = ["house", "search", "bell", "user", "heart", "settings"] as const;
@@ -192,7 +200,7 @@ export function isWireDisabled(el: WireElement): boolean {
 
 export function wireSizeOf(el: WireElement): WireSize {
   // Unknown presets (hand-edited or future files) fall back to M so drawing never throws.
-  return el.size === "s" || el.size === "l" ? el.size : "m";
+  return el.size && el.size in WIRE_BUTTON_SIZES ? el.size : "m";
 }
 
 export function avatarShapeOf(el: WireElement): WireAvatarShape {
@@ -537,8 +545,13 @@ export function drawWire(ctx: CanvasRenderingContext2D, el: WireElement, zoom: n
       ctx.beginPath();
       ctx.roundRect(x, y, w, h, 4);
       if (v === "solid") {
-        ctx.fillStyle = dis ? WF.mid : (accent ?? "#4d5d6c");
+        const bg = dis ? WF.mid : (accent ?? "#4d5d6c");
+        ctx.fillStyle = bg;
         ctx.fill();
+        if (!dis && (bg.toLowerCase() === "#ffffff" || bg.toLowerCase() === "#fff")) {
+          ctx.strokeStyle = WF.line;
+          ctx.stroke();
+        }
       } else if (v === "outline") {
         ctx.fillStyle = dis ? WF.disabledFill : "#ffffff";
         ctx.fill();

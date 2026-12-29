@@ -167,7 +167,7 @@ export const WIRE_KINDS = [
 export type WireKind = (typeof WIRE_KINDS)[number];
 
 export type WireButtonVariant = "solid" | "outline" | "text";
-export type WireSize = "s" | "m" | "l";
+export type WireSize = "xs" | "s" | "m" | "l" | "xl" | "xxl";
 export type WireState = "normal" | "disabled" | "focused" | "error";
 export type WireAvatarShape = "circle" | "square";
 

@@ -285,12 +285,12 @@ test("wireframe components get colour and prop controls, frames preview and land
   await page.mouse.click(700, 420);
   const bar = page.getByRole("toolbar", { name: "Selection" });
   await expect(bar.getByRole("button", { name: "Colour" })).toBeVisible();
-  await expect(bar.getByRole("radio", { name: "Solid" })).toBeVisible();
+  await expect(bar.getByRole("radio", { name: "Fill" })).toBeVisible();
   await expect(bar.getByRole("radio", { name: "Outline" })).toBeVisible();
   await bar.getByRole("button", { name: "Colour" }).click();
-  await page.getByRole("button", { name: "Blue", exact: true }).click();
+  await page.getByRole("option", { name: "Blue", exact: true }).click();
   const btn = await page.evaluate(() => window.__wc!.scene.ordered().find((e) => e.type === "wire")!);
-  expect(btn.style.stroke).toBe("#2f80ed");
+  expect(btn.style.stroke).toBe("#2987d7");
   await page.screenshot({ path: "docs/media/parity-2/31-wireframe-button-colour.png" });
 
   // Solid / Outline changes the button fill
@@ -302,7 +302,7 @@ test("wireframe components get colour and prop controls, frames preview and land
           .variant,
     ),
   ).toBe("outline");
-  await bar.getByRole("radio", { name: "Solid" }).click();
+  await bar.getByRole("radio", { name: "Fill" }).click();
   await page.waitForTimeout(150);
   const blue = await page.evaluate(() => {
     const e = window.__wc!;
@@ -353,8 +353,9 @@ test("wireframe components get colour and prop controls, frames preview and land
     ),
   ).toBe(true);
   await bar.getByRole("button", { name: "Colour" }).click();
+  await page.getByRole("button", { name: "Add custom color" }).click();
   await page.getByLabel("Custom colour hex").fill("#e5484d");
-  await page.getByLabel("Custom colour hex").dispatchEvent("change");
+  await page.getByRole("button", { name: "Save" }).click();
   expect(
     await page.evaluate(
       () =>

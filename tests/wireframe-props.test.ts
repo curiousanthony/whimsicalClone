@@ -1,3 +1,11 @@
+import {
+  DEFAULT_RECENT_ICONS,
+  WHIMSICAL_ICON_CATEGORIES,
+  hasIcon,
+  searchIcons,
+} from "../src/lib/canvas/icons";
+import { WHIMSICAL_COLORS } from "../src/lib/canvas/style";
+import { WIRE_BUTTON_SIZE_ORDER, WIRE_BUTTON_SIZES } from "../src/lib/canvas/wireframe";
 import { describe, expect, it } from "vitest";
 import { Editor } from "../src/lib/canvas/editor";
 import { textWidth } from "../src/lib/canvas/text";
@@ -191,9 +199,9 @@ describe("wireframe component props (Whimsical parity)", () => {
     expect(rDd.open).toBe(true);
   });
 
-  it("falls back to the medium preset when a saved size is not S, M or L", () => {
+  it("falls back to the medium preset when a saved size is unknown", () => {
     const btn = makeWire("button", { x: 0, y: 0, w: 88, h: 40 });
-    expect(wireSizeOf({ ...btn, size: "xl" as WireElement["size"] })).toBe("m");
+    expect(wireSizeOf({ ...btn, size: "mega" as WireElement["size"] })).toBe("m");
     expect(avatarShapeOf({ ...btn, avatarShape: "hex" as WireElement["avatarShape"] })).toBe("circle");
   });
 
@@ -224,5 +232,46 @@ describe("wireframe component props (Whimsical parity)", () => {
     // 4 px gap + 3 default options × 30 px + 8 px menu padding
     expect(wireVisualRect(open)).toEqual({ x: 10, y: 20, w: 200, h: 40 + 4 + 3 * 30 + 8 });
     expect(wireVisualRect({ ...open, disabled: true }).h).toBe(40);
+  });
+});
+
+describe("Whimsical button sizes, colours, and full icon picker data", () => {
+  it("supports all six Whimsical button sizes XS..XXL with strictly increasing proportions", () => {
+    expect(WIRE_BUTTON_SIZE_ORDER).toEqual(["xs", "s", "m", "l", "xl", "xxl"]);
+    for (let i = 1; i < WIRE_BUTTON_SIZE_ORDER.length; i++) {
+      const prev = WIRE_BUTTON_SIZES[WIRE_BUTTON_SIZE_ORDER[i - 1]!];
+      const curr = WIRE_BUTTON_SIZES[WIRE_BUTTON_SIZE_ORDER[i]!];
+      expect(curr.h).toBeGreaterThan(prev.h);
+      expect(curr.minW).toBeGreaterThan(prev.minW);
+      expect(curr.font).toBeGreaterThan(prev.font);
+      expect(curr.icon).toBeGreaterThan(prev.icon);
+    }
+    const b = makeWire("button", { x: 0, y: 0, w: 88, h: 40 });
+    expect(buttonSizePatch(b, "xs").h).toBe(24);
+    expect(buttonSizePatch(b, "xxl").h).toBe(68);
+  });
+
+  it("exposes Whimsical's 15 named swatches", () => {
+    expect(WHIMSICAL_COLORS).toHaveLength(15);
+    expect(WHIMSICAL_COLORS[0]).toEqual({ name: "White", hex: "#FFFFFF" });
+    expect(WHIMSICAL_COLORS[3]).toEqual({ name: "Slate", hex: "#4D5D6C" });
+    expect(WHIMSICAL_COLORS[14]).toEqual({ name: "Yellow", hex: "#F0C54F" });
+  });
+
+  it("maps all 37 Whimsical icon categories and searches by name and Lucide tags", () => {
+    expect(WHIMSICAL_ICON_CATEGORIES).toHaveLength(37);
+    for (const cat of WHIMSICAL_ICON_CATEGORIES) {
+      expect(cat.icons.length).toBeGreaterThan(0);
+    }
+    expect(DEFAULT_RECENT_ICONS).toHaveLength(6);
+    for (const name of DEFAULT_RECENT_ICONS) {
+      expect(hasIcon(name)).toBe(true);
+    }
+    // Name search
+    expect(searchIcons("star")).toContain("star");
+    // Lucide tag search ("love" matches heart icons via tags)
+    expect(searchIcons("emotion")).toContain("heart");
+    // No match returns empty
+    expect(searchIcons("zzzznonexistenticon12345")).toEqual([]);
   });
 });

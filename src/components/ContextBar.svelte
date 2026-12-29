@@ -16,7 +16,12 @@
   import { copyPng, copyText } from "../lib/canvas/exportImage";
   import { mermaidOf, textOf } from "../lib/canvas/menu";
   import { STICKY_COLOURS } from "../lib/canvas/elements";
-  import { TEXT_SIZES } from "../lib/canvas/text";
+  import { TEXT_SIZES, TEXT_SIZES_ALL } from "../lib/canvas/text";
+  import ColorMenu from "./contextbar/ColorMenu.svelte";
+  import IconPicker from "./contextbar/IconPicker.svelte";
+  import MoreDotsIcon from "./contextbar/MoreDotsIcon.svelte";
+  import SizeStepper from "./contextbar/SizeStepper.svelte";
+  import StateDropdown from "./contextbar/StateDropdown.svelte";
   import type {
     Arrowhead,
     ConnectorElement,
@@ -36,8 +41,6 @@
   import { ICON_PATHS } from "../lib/canvas/icon-data";
   import {
     DEVICE_LABELS,
-    WIRE_BUTTON_ICONS,
-    WIRE_INPUT_ICONS,
     activeTabOf,
     addTabPatch,
     avatarShapeOf,
@@ -64,17 +67,45 @@
   let arrowMenu = $state<"start" | "end" | null>(null);
   let wireIconOpen = $state(false);
   let wireStateOpen = $state(false);
-  const WIRE_STATES: [WireState, string][] = [
-    ["normal", "Normal"],
-    ["focused", "Focused"],
-    ["error", "Error"],
-    ["disabled", "Disabled"],
-  ];
+  let sizeMenuOpen = $state(false);
+  let textMode = $state(false);
+  let textSizeOpen = $state(false);
+  const BUTTON_STATE_OPTIONS = [
+    { id: "normal", label: "Normal" },
+    { id: "disabled", label: "Disabled" },
+  ] as const;
+  const WIRE_STATE_OPTIONS = [
+    { id: "normal", label: "Normal" },
+    { id: "focused", label: "Focused" },
+    { id: "error", label: "Error" },
+    { id: "disabled", label: "Disabled" },
+  ] as const;
+  const BUTTON_SIZE_OPTIONS = [
+    { id: "xs", label: "XS" },
+    { id: "s", label: "S" },
+    { id: "m", label: "M" },
+    { id: "l", label: "L" },
+    { id: "xl", label: "XL" },
+    { id: "xxl", label: "XXL" },
+  ] as const;
+  const TEXT_SIZE_OPTIONS = TEXT_SIZES_ALL.map((t) => ({ id: t.id, label: t.label }));
   const WIRE_SIZES_LIST: [WireSize, string, string][] = [
     ["s", "S", "Small"],
     ["m", "M", "Medium"],
     ["l", "L", "Large"],
   ];
+  function textSizeIdOf(px: number): string {
+    let best: (typeof TEXT_SIZES_ALL)[number] = TEXT_SIZES_ALL[2];
+    let dist = Infinity;
+    for (const t of TEXT_SIZES_ALL) {
+      const d = Math.abs(t.size - px);
+      if (d < dist) {
+        dist = d;
+        best = t;
+      }
+    }
+    return best.id;
+  }
   /** Open palettes and menus below the bar, or above it when they would run off the bottom. */
   function keepOnScreen(node: HTMLElement) {
     const place = () => {
@@ -91,6 +122,8 @@
     moreOpen = false;
     wireIconOpen = false;
     wireStateOpen = false;
+    sizeMenuOpen = false;
+    textSizeOpen = false;
   }
   function setWireState(st: WireState) {
     editor.updateSelected("Component state", () => ({
@@ -180,6 +213,7 @@
       shapeOpen = false;
       arrowMenu = null;
       sub = null;
+      textMode = false;
     }
     lastSelectionKey = key;
   });
@@ -301,23 +335,66 @@
     if (
       e.key === "Escape" &&
       !editor.editingId &&
-      (moreOpen || paletteOpen || shapeOpen || arrowMenu || wireIconOpen || wireStateOpen)
+      (moreOpen ||
+        paletteOpen ||
+        shapeOpen ||
+        arrowMenu ||
+        wireIconOpen ||
+        wireStateOpen ||
+        sizeMenuOpen ||
+        textSizeOpen ||
+        textMode)
     ) {
       e.preventDefault();
       e.stopPropagation();
-      moreOpen = false;
-      paletteOpen = false;
-      shapeOpen = false;
-      arrowMenu = null;
-      wireIconOpen = false;
-      wireStateOpen = false;
-      sub = null;
+      if (textSizeOpen) {
+        textSizeOpen = false;
+      } else if (
+        moreOpen ||
+        paletteOpen ||
+        shapeOpen ||
+        arrowMenu ||
+        wireIconOpen ||
+        wireStateOpen ||
+        sizeMenuOpen
+      ) {
+        moreOpen = false;
+        paletteOpen = false;
+        shapeOpen = false;
+        arrowMenu = null;
+        wireIconOpen = false;
+        wireStateOpen = false;
+        sizeMenuOpen = false;
+        sub = null;
+      } else if (textMode) {
+        textMode = false;
+      }
+      return;
+    }
+    const tgt = e.target as HTMLElement | null;
+    const inField = tgt && (tgt.tagName === "INPUT" || tgt.tagName === "TEXTAREA" || tgt.isContentEditable);
+    if (
+      !inField &&
+      !editor.editingId &&
+      e.shiftKey &&
+      !e.metaKey &&
+      !e.ctrlKey &&
+      !e.altKey &&
+      e.key.toLowerCase() === "x" &&
+      info?.wire &&
+      (info.wire.kind === "button" || info.wire.kind === "input")
+    ) {
+      e.preventDefault();
+      e.stopPropagation();
+      const next = !wireIconOpen;
+      closeWirePopovers();
+      wireIconOpen = next;
     }
   }}
 />
 {#if info}
   <div
-    class="contextbar glass"
+    class="contextbar"
     style:top="{info.top}px"
     style:left="{info.left}px"
     role="toolbar"
@@ -349,7 +426,7 @@
           </svg>
         </button>
         {#if shapeOpen}
-          <div class="palette glass shapes" role="listbox" aria-label="Shapes" use:keepOnScreen>
+          <div class="palette shapes" role="listbox" aria-label="Shapes" use:keepOnScreen>
             {#each SHAPE_KINDS as k (k)}
               <button
                 class="pcell shape"
@@ -402,7 +479,7 @@
           ></span>
         </button>
         {#if paletteOpen}
-          <div class="palette glass" role="listbox" aria-label="Colours" use:keepOnScreen>
+          <div class="palette" role="listbox" aria-label="Colours" use:keepOnScreen>
             {#each PALETTE as c (c.name)}
               <button
                 class="pcell"
@@ -481,7 +558,7 @@
           <span class="swatch" style:background={info.fill} style:border-color="rgba(41,56,69,.25)"></span>
         </button>
         {#if paletteOpen}
-          <div class="palette glass sticky" role="listbox" aria-label="Colours" use:keepOnScreen>
+          <div class="palette sticky" role="listbox" aria-label="Colours" use:keepOnScreen>
             {#each STICKY_COLOURS as c (c.name)}
               <button
                 class="pcell"
@@ -513,93 +590,106 @@
         {/each}
       </div>
       <span class="csep"></span>
-    {:else if info.wire}
+    {:else if info.wire && info.wire.kind === "button"}
       {@const wire = info.wire}
-      {#if wireHasLabel(wire.kind)}
-        <button
-          class="cbtn txt big"
-          aria-label="Edit text"
-          title="Edit text"
-          onclick={() => editor.startEditing(wire.id)}
-        >
-          T
-        </button>
-      {/if}
-      <div class="pal-wrap">
+      {@const bv = buttonVariant(wire)}
+      {@const bs = wireSizeOf(wire)}
+      {@const bst = isWireDisabled(wire) ? "disabled" : "normal"}
+      {#if textMode}
         <button
           class="cbtn"
-          aria-label="Colour"
-          title="Colour"
+          aria-label="Finish editing"
+          title="Finish editing  Esc"
           onclick={() => {
-            const next = !paletteOpen;
-            closeWirePopovers();
-            paletteOpen = next;
+            textMode = false;
+            textSizeOpen = false;
           }}
         >
-          <span class="swatch" style:background={wireColour(wire)} style:border-color={wireColour(wire)}
-          ></span>
+          <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
+            <path d="M10 3.5 5.5 8 10 12.5" />
+          </svg>
         </button>
-        {#if paletteOpen}
-          <div class="palette glass" role="listbox" aria-label="Colours" use:keepOnScreen>
-            {#each PALETTE as c (c.name)}
-              <button
-                class="pcell"
-                class:on={c.stroke === wire.style.stroke}
-                title={c.name}
-                aria-label={c.name}
-                onclick={() => setWireColour(c.name === "White" ? "#ffffff" : c.stroke)}
-                style:background={c.stroke}
-                style:border-color={c.stroke}
-              ></button>
-            {/each}
-            <label class="custom">
-              <span>Custom</span>
-              <input
-                type="color"
-                aria-label="Custom colour"
-                value={hexOf(wireColour(wire))}
-                oninput={(e) => setWireColour((e.currentTarget as HTMLInputElement).value)}
-              />
-              <input
-                class="hex"
-                type="text"
-                aria-label="Custom colour hex"
-                placeholder="#hex"
-                value={wireColour(wire)}
-                onchange={(e) => setWireColour((e.currentTarget as HTMLInputElement).value)}
-                onkeydown={(e) => e.stopPropagation()}
-              />
-            </label>
-          </div>
-        {/if}
-      </div>
-
-      {#if wire.kind === "button"}
-        {@const bv = buttonVariant(wire)}
-        {@const bs = wireSizeOf(wire)}
-        <div class="seg group" role="radiogroup" aria-label="Button size">
-          {#each WIRE_SIZES_LIST as [sz, short, full] (sz)}
-            <button
-              class="cbtn sm txt"
-              class:active={bs === sz}
-              role="radio"
-              aria-checked={bs === sz}
-              aria-label={full}
-              title={full}
-              onclick={() => editor.updateSelected("Button size", () => buttonSizePatch(wire, sz))}
-            >
-              {short}
-            </button>
-          {/each}
+        <span class="csep"></span>
+        <SizeStepper
+          value={textSizeIdOf(wire.font.size)}
+          options={TEXT_SIZE_OPTIONS}
+          open={textSizeOpen}
+          ariaLabel="Text size"
+          onToggle={() => {
+            const next = !textSizeOpen;
+            closeWirePopovers();
+            textSizeOpen = next;
+          }}
+          onSelect={(id) => {
+            const spec = TEXT_SIZES_ALL.find((t) => t.id === id);
+            if (spec) editor.setFont({ size: spec.size });
+            textSizeOpen = false;
+          }}
+        />
+        <span class="csep"></span>
+        <div class="seg group" role="group" aria-label="Text formatting">
+          <button
+            class="cbtn sm txt"
+            class:active={wire.font.bold}
+            aria-pressed={wire.font.bold}
+            aria-label="Bold"
+            title="Bold"
+            onclick={() => editor.setFont({ bold: !wire.font.bold })}
+          >
+            B
+          </button>
         </div>
+        <span class="csep"></span>
+        <button
+          class="cbtn sm txt wide"
+          aria-label="Edit label"
+          title="Edit label text"
+          onclick={() => {
+            textMode = false;
+            editor.startEditing(wire.id);
+          }}
+        >
+          Edit label
+        </button>
+      {:else}
+        <button
+          class="cbtn txt big"
+          aria-label="Text options"
+          title="Text options"
+          onclick={() => {
+            closeWirePopovers();
+            textMode = true;
+          }}
+        >
+          <svg viewBox="0 0 18 18" width="16" height="16" aria-hidden="true">
+            <path d="M4 4h10M9 4v10M6.5 14h5M4 4v2M14 4v2" />
+          </svg>
+        </button>
+        <span class="csep"></span>
+        <SizeStepper
+          value={bs}
+          options={BUTTON_SIZE_OPTIONS}
+          open={sizeMenuOpen}
+          ariaLabel="Button size"
+          onToggle={() => {
+            const next = !sizeMenuOpen;
+            closeWirePopovers();
+            sizeMenuOpen = next;
+          }}
+          onSelect={(id) => {
+            editor.updateSelected("Button size", () => buttonSizePatch(wire, id as WireSize));
+            sizeMenuOpen = false;
+          }}
+        />
+        <span class="csep"></span>
         <div class="seg group" role="radiogroup" aria-label="Button style">
           <button
             class="cbtn sm"
             class:active={bv === "solid"}
             role="radio"
             aria-checked={bv === "solid"}
-            aria-label="Solid"
-            title="Solid"
+            aria-label="Fill"
+            title="Fill"
             onclick={() =>
               editor.updateSelected("Button style", () => ({
                 variant: "solid" as WireButtonVariant,
@@ -626,96 +716,155 @@
             class:active={bv === "text"}
             role="radio"
             aria-checked={bv === "text"}
-            aria-label="Text"
-            title="Text"
+            aria-label="Link"
+            title="Link"
             onclick={() =>
               editor.updateSelected("Button style", () => ({
                 variant: "text" as WireButtonVariant,
               }))}
           >
-            <svg viewBox="0 0 16 16" width="15" height="15">
-              <path d="M2 10 Q5 6 8 10 T14 10" />
+            <svg viewBox="0 0 18 18" width="16" height="16" aria-hidden="true">
+              <path d="M3 8.5c1-1.3 2-1.3 3 0s2 1.3 3 0 2-1.3 3 0 2 1.3 3 0" />
+              <path d="M3 13h12" opacity="0.6" />
             </svg>
           </button>
         </div>
+        <span class="csep"></span>
         <div class="pal-wrap">
           <button
-            class="cbtn sm txt wide"
-            class:active={!!wire.icon}
-            aria-label="Button icon"
-            title="Icon"
+            class="cbtn has-corner"
+            class:open={paletteOpen}
+            aria-label="Colour"
+            title="Colour"
+            aria-expanded={paletteOpen}
+            onclick={() => {
+              const next = !paletteOpen;
+              closeWirePopovers();
+              paletteOpen = next;
+            }}
+          >
+            <span
+              class="swatch solid"
+              style:background={wireColour(wire)}
+              class:light-swatch={wireColour(wire).toLowerCase() === "#ffffff"}
+            ></span>
+            <span class="btn-corner" aria-hidden="true"></span>
+          </button>
+          {#if paletteOpen}
+            <ColorMenu
+              value={wireColour(wire)}
+              onSelect={(hex) => setWireColour(hex)}
+              onClose={() => (paletteOpen = false)}
+            />
+          {/if}
+        </div>
+        <span class="csep"></span>
+        <div class="pal-wrap">
+          <button
+            class="cbtn has-corner"
+            class:open={wireIconOpen}
+            aria-label={wire.icon ? "Change icon" : "Add icon"}
+            title={wire.icon ? "Change icon  ⇧X" : "Add icon  ⇧X"}
+            aria-expanded={wireIconOpen}
             onclick={() => {
               const next = !wireIconOpen;
               closeWirePopovers();
               wireIconOpen = next;
             }}
           >
-            {wire.icon ? "Icon ✓" : "Icon"}
+            {#if wire.icon}
+              <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true">
+                {#each ICON_PATHS[wire.icon] ?? [] as d (d)}
+                  <path {d} />
+                {/each}
+              </svg>
+            {:else}
+              <svg viewBox="0 0 22 22" width="18" height="18" aria-hidden="true">
+                <path
+                  d="M7 9.8C4.8 8.3 3.5 7 3.5 5.4a2 2 0 0 1 3.5-1.3A2 2 0 0 1 10.5 5.4c0 1.6-1.3 2.9-3.5 4.4Z"
+                />
+                <path d="M14 11.5V5.5l4-1v6" />
+                <circle cx="12.7" cy="11.5" r="1.3" />
+                <circle cx="16.7" cy="10.5" r="1.3" />
+                <path d="M8.5 14.5a3 3 0 1 0 3.2 3.6 2.3 2.3 0 0 1-3.2-3.6Z" />
+              </svg>
+            {/if}
+            <span class="btn-corner" aria-hidden="true"></span>
           </button>
           {#if wireIconOpen}
-            <div class="palette glass wire-icons" role="listbox" aria-label="Button icons" use:keepOnScreen>
-              <button
-                class="pcell shape"
-                class:on={!wire.icon}
-                title="No icon"
-                aria-label="No icon"
-                onclick={() => {
-                  editor.updateSelected("Button icon", () => ({ icon: undefined }));
-                  wireIconOpen = false;
-                }}
-              >
-                <X size={14} />
-              </button>
-              {#each WIRE_BUTTON_ICONS as name (name)}
-                <button
-                  class="pcell shape"
-                  class:on={wire.icon === name}
-                  title={name}
-                  aria-label="Icon {name}"
-                  onclick={() => {
-                    editor.updateSelected("Button icon", () => buttonIconPatch(wire, name));
-                  }}
-                >
-                  <svg viewBox="0 0 24 24" width="16" height="16">
-                    {#each ICON_PATHS[name] ?? [] as d (d)}
-                      <path {d} />
-                    {/each}
-                  </svg>
-                </button>
-              {/each}
-              {#if wire.icon}
-                <div class="icon-side-row">
-                  <span>Side</span>
-                  <button
-                    class="cbtn sm txt"
-                    class:active={(wire.iconSide ?? "left") === "left"}
-                    onclick={() => editor.updateSelected("Icon side", () => ({ iconSide: "left" }))}
-                  >
-                    Left
-                  </button>
-                  <button
-                    class="cbtn sm txt"
-                    class:active={wire.iconSide === "right"}
-                    onclick={() => editor.updateSelected("Icon side", () => ({ iconSide: "right" }))}
-                  >
-                    Right
-                  </button>
-                </div>
-              {/if}
-            </div>
+            <IconPicker
+              value={wire.icon}
+              side={wire.iconSide ?? "left"}
+              showSideToggle={true}
+              onSelect={(name) => editor.updateSelected("Button icon", () => buttonIconPatch(wire, name))}
+              onSideChange={(side) => editor.updateSelected("Icon side", () => ({ iconSide: side }))}
+              onRemove={() => editor.updateSelected("Button icon", () => buttonIconPatch(wire, undefined))}
+              onClose={() => (wireIconOpen = false)}
+            />
           {/if}
         </div>
+        <span class="csep"></span>
+        <StateDropdown
+          value={bst}
+          options={BUTTON_STATE_OPTIONS}
+          open={wireStateOpen}
+          ariaLabel="State"
+          onToggle={() => {
+            const next = !wireStateOpen;
+            closeWirePopovers();
+            wireStateOpen = next;
+          }}
+          onSelect={(id) => {
+            const dis = id === "disabled";
+            editor.updateSelected("State", () => ({
+              disabled: dis,
+              state: dis ? "disabled" : "normal",
+            }));
+            wireStateOpen = false;
+          }}
+        />
+      {/if}
+    {:else if info.wire}
+      {@const wire = info.wire}
+      {#if wireHasLabel(wire.kind)}
         <button
-          class="cbtn sm txt wide"
-          class:active={isWireDisabled(wire)}
-          aria-pressed={isWireDisabled(wire)}
-          aria-label="Disabled"
-          title="Disabled state"
-          onclick={() => toggleWireDisabled(wire)}
+          class="cbtn txt big"
+          aria-label="Edit text"
+          title="Edit text"
+          onclick={() => editor.startEditing(wire.id)}
         >
-          Disabled
+          T
         </button>
-      {:else if wire.kind === "tabs" || wire.kind === "tabs-mobile" || wire.kind === "tabs-vertical"}
+      {/if}
+      <div class="pal-wrap">
+        <button
+          class="cbtn has-corner"
+          class:open={paletteOpen}
+          aria-label="Colour"
+          title="Colour"
+          onclick={() => {
+            const next = !paletteOpen;
+            closeWirePopovers();
+            paletteOpen = next;
+          }}
+        >
+          <span
+            class="swatch solid"
+            style:background={wireColour(wire)}
+            class:light-swatch={wireColour(wire).toLowerCase() === "#ffffff"}
+          ></span>
+          <span class="btn-corner" aria-hidden="true"></span>
+        </button>
+        {#if paletteOpen}
+          <ColorMenu
+            value={wireColour(wire)}
+            onSelect={(hex) => setWireColour(hex)}
+            onClose={() => (paletteOpen = false)}
+          />
+        {/if}
+      </div>
+
+      {#if wire.kind === "tabs" || wire.kind === "tabs-mobile" || wire.kind === "tabs-vertical"}
         {@const names = tabNamesOf(wire)}
         {@const activeIdx = activeTabOf(wire)}
         <div class="seg group" role="radiogroup" aria-label="Active tab">
@@ -768,84 +917,59 @@
         {/if}
       {:else if wire.kind === "input" || wire.kind === "textarea"}
         {@const st = wireStateOf(wire)}
-        <div class="pal-wrap">
-          <button
-            class="cbtn sm txt wide"
-            class:active={st !== "normal"}
-            aria-label="Component state"
-            title="State"
-            onclick={() => {
-              const next = !wireStateOpen;
-              closeWirePopovers();
-              wireStateOpen = next;
-            }}
-          >
-            {WIRE_STATES.find(([k]) => k === st)?.[1] ?? "Normal"} ▾
-          </button>
-          {#if wireStateOpen}
-            <div class="more glass wire-state-menu" role="menu" aria-label="Component state" use:keepOnScreen>
-              {#each WIRE_STATES as [k, lbl] (k)}
-                <button
-                  role="menuitemradio"
-                  aria-checked={st === k}
-                  class:on={st === k}
-                  onclick={() => setWireState(k)}
-                >
-                  <span>{lbl}</span>
-                  {#if st === k}<span>✓</span>{/if}
-                </button>
-              {/each}
-            </div>
-          {/if}
-        </div>
+        <StateDropdown
+          value={st}
+          options={WIRE_STATE_OPTIONS}
+          open={wireStateOpen}
+          ariaLabel="Component state"
+          onToggle={() => {
+            const next = !wireStateOpen;
+            closeWirePopovers();
+            wireStateOpen = next;
+          }}
+          onSelect={(id) => setWireState(id as WireState)}
+        />
         {#if wire.kind === "input"}
           <div class="pal-wrap">
             <button
-              class="cbtn sm txt wide"
-              class:active={!!wire.icon}
-              aria-label="Input icon"
-              title="Leading icon"
+              class="cbtn has-corner"
+              class:open={wireIconOpen}
+              aria-label={wire.icon ? "Change icon" : "Add icon"}
+              title={wire.icon ? "Change icon  ⇧X" : "Add icon  ⇧X"}
+              aria-expanded={wireIconOpen}
               onclick={() => {
                 const next = !wireIconOpen;
                 closeWirePopovers();
                 wireIconOpen = next;
               }}
             >
-              {wire.icon ? "Icon ✓" : "Icon"}
+              {#if wire.icon}
+                <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true">
+                  {#each ICON_PATHS[wire.icon] ?? [] as d (d)}
+                    <path {d} />
+                  {/each}
+                </svg>
+              {:else}
+                <svg viewBox="0 0 22 22" width="18" height="18" aria-hidden="true">
+                  <path
+                    d="M7 9.8C4.8 8.3 3.5 7 3.5 5.4a2 2 0 0 1 3.5-1.3A2 2 0 0 1 10.5 5.4c0 1.6-1.3 2.9-3.5 4.4Z"
+                  />
+                  <path d="M14 11.5V5.5l4-1v6" />
+                  <circle cx="12.7" cy="11.5" r="1.3" />
+                  <circle cx="16.7" cy="10.5" r="1.3" />
+                  <path d="M8.5 14.5a3 3 0 1 0 3.2 3.6 2.3 2.3 0 0 1-3.2-3.6Z" />
+                </svg>
+              {/if}
+              <span class="btn-corner" aria-hidden="true"></span>
             </button>
             {#if wireIconOpen}
-              <div class="palette glass wire-icons" role="listbox" aria-label="Input icons" use:keepOnScreen>
-                <button
-                  class="pcell shape"
-                  class:on={!wire.icon}
-                  title="No icon"
-                  aria-label="No icon"
-                  onclick={() => {
-                    editor.updateSelected("Input icon", () => ({ icon: undefined }));
-                    wireIconOpen = false;
-                  }}
-                >
-                  <X size={14} />
-                </button>
-                {#each WIRE_INPUT_ICONS as name (name)}
-                  <button
-                    class="pcell shape"
-                    class:on={wire.icon === name}
-                    title={name}
-                    aria-label="Icon {name}"
-                    onclick={() => {
-                      editor.updateSelected("Input icon", () => ({ icon: name }));
-                      wireIconOpen = false;
-                    }}
-                  >
-                    <svg viewBox="0 0 24 24" width="16" height="16">
-                      {#each ICON_PATHS[name] ?? [] as d (d)}
-                        <path {d} />
-                      {/each}
-                    </svg>
-                  </button>
-                {/each}
-              </div>
+              <IconPicker
+                value={wire.icon}
+                showSideToggle={false}
+                onSelect={(name) => editor.updateSelected("Input icon", () => ({ icon: name }))}
+                onRemove={() => editor.updateSelected("Input icon", () => ({ icon: undefined }))}
+                onClose={() => (wireIconOpen = false)}
+              />
             {/if}
           </div>
         {/if}
@@ -1063,7 +1187,7 @@
           <span class="swatch" style:background={icon.style.stroke}></span>
         </button>
         {#if paletteOpen}
-          <div class="palette glass" role="listbox" aria-label="Colours" use:keepOnScreen>
+          <div class="palette" role="listbox" aria-label="Colours" use:keepOnScreen>
             {#each PALETTE as c (c.name)}
               <button
                 class="pcell"
@@ -1137,7 +1261,7 @@
           ></span>
         </button>
         {#if paletteOpen}
-          <div class="palette glass" role="listbox" aria-label="Colours" use:keepOnScreen>
+          <div class="palette" role="listbox" aria-label="Colours" use:keepOnScreen>
             {#each PALETTE as c (c.name)}
               <button
                 class="pcell"
@@ -1224,7 +1348,7 @@
           </svg>
         </button>
         {#if arrowMenu === "start"}
-          <div class="palette glass heads" role="listbox" aria-label="Start arrowheads" use:keepOnScreen>
+          <div class="palette heads" role="listbox" aria-label="Start arrowheads" use:keepOnScreen>
             {#each ARROWS as [a, label] (a)}
               <button
                 class="pcell shape"
@@ -1279,7 +1403,7 @@
           </svg>
         </button>
         {#if arrowMenu === "end"}
-          <div class="palette glass heads" role="listbox" aria-label="End arrowheads" use:keepOnScreen>
+          <div class="palette heads" role="listbox" aria-label="End arrowheads" use:keepOnScreen>
             {#each ARROWS as [a, label] (a)}
               <button
                 class="pcell shape"
@@ -1356,14 +1480,20 @@
       </div>
       <span class="csep"></span>
     {/if}
-    <button class="cbtn" aria-label="Duplicate" title="Duplicate  ⌘D" onclick={() => editor.duplicate()}>
-      <Copy size={17} />
-    </button>
-    {#if info.shapes || info.conn || info.wire}
+    {#if !(info.wire?.kind === "button" && textMode)}
+      <span class="csep"></span>
+      <button class="cbtn" aria-label="Duplicate" title="Duplicate  ⌘D" onclick={() => editor.duplicate()}>
+        <Copy size={16} />
+      </button>
+    {/if}
+    {#if info.wire?.kind === "button" && textMode}
+      <!-- Button Text Options bar has no trailing actions -->
+    {:else if info.shapes || info.conn || info.wire}
+      <span class="csep"></span>
       <div class="pal-wrap">
         <button
           class="cbtn"
-          class:active={moreOpen}
+          class:open={moreOpen}
           aria-label="More actions"
           title="More actions"
           aria-expanded={moreOpen}
@@ -1374,26 +1504,14 @@
             (shapeOpen = false),
             (arrowMenu = null),
             (wireIconOpen = false),
-            (wireStateOpen = false)
+            (wireStateOpen = false),
+            (sizeMenuOpen = false)
           )}
         >
-          <svg
-            viewBox="0 0 20 20"
-            width="18"
-            height="18"
-            aria-hidden="true"
-            fill="currentColor"
-            stroke="none"
-          >
-            <circle cx="4.5" cy="10" r="1.7" /><circle cx="10" cy="10" r="1.7" /><circle
-              cx="15.5"
-              cy="10"
-              r="1.7"
-            />
-          </svg>
+          <MoreDotsIcon size={18} />
         </button>
         {#if moreOpen}
-          <div class="more glass" role="menu" aria-label="Selection actions" use:keepOnScreen>
+          <div class="more" role="menu" aria-label="Selection actions" use:keepOnScreen>
             <button role="menuitem" onclick={() => run(() => editor.copy())}>
               <span>Copy</span><kbd>⌘C</kbd>
             </button>
@@ -1406,7 +1524,7 @@
                 <span>Copy as…</span><span class="arrow">›</span>
               </button>
               {#if sub === "copyas"}
-                <div class="more glass submenu" role="menu" aria-label="Copy as">
+                <div class="more submenu" role="menu" aria-label="Copy as">
                   <button
                     role="menuitem"
                     onclick={() =>
@@ -1442,7 +1560,7 @@
             <button role="menuitem" onclick={() => run(() => editor.deleteSelection())}>
               <span>Delete</span><kbd>⌫</kbd>
             </button>
-            {#if info.shapes}
+            {#if info.shapes || info.wire}
               <button role="menuitem" onclick={() => run(() => deleteKeepingConnections(editor))}>
                 <span>Delete keeping connections</span><kbd>⌘⌫</kbd>
               </button>
@@ -1471,7 +1589,7 @@
                 <span>Arrange</span><span class="arrow">›</span>
               </button>
               {#if sub === "arrange"}
-                <div class="more glass submenu" role="menu" aria-label="Arrange">
+                <div class="more submenu" role="menu" aria-label="Arrange">
                   <button role="menuitem" onclick={() => run(() => editor.reorder("front"))}>
                     <span>Bring to front</span>
                   </button>
@@ -1496,29 +1614,61 @@
                 <span>Align</span><span class="arrow">›</span>
               </button>
               {#if sub === "align"}
-                <div class="more glass submenu" role="menu" aria-label="Align">
-                  <button role="menuitem" onclick={() => run(() => align(editor, "left"))}>
+                <div class="more submenu" role="menu" aria-label="Align">
+                  <button
+                    role="menuitem"
+                    disabled={info.count < 2}
+                    onclick={() => run(() => align(editor, "left"))}
+                  >
                     <span>Align left</span>
                   </button>
-                  <button role="menuitem" onclick={() => run(() => align(editor, "center"))}>
-                    <span>Align centre</span>
+                  <button
+                    role="menuitem"
+                    disabled={info.count < 2}
+                    onclick={() => run(() => align(editor, "center"))}
+                  >
+                    <span>Center horizontally</span>
                   </button>
-                  <button role="menuitem" onclick={() => run(() => align(editor, "right"))}>
+                  <button
+                    role="menuitem"
+                    disabled={info.count < 2}
+                    onclick={() => run(() => align(editor, "right"))}
+                  >
                     <span>Align right</span>
                   </button>
-                  <button role="menuitem" onclick={() => run(() => align(editor, "top"))}>
+                  <button
+                    role="menuitem"
+                    disabled={info.count < 2}
+                    onclick={() => run(() => align(editor, "top"))}
+                  >
                     <span>Align top</span>
                   </button>
-                  <button role="menuitem" onclick={() => run(() => align(editor, "middle"))}>
-                    <span>Align middle</span>
+                  <button
+                    role="menuitem"
+                    disabled={info.count < 2}
+                    onclick={() => run(() => align(editor, "middle"))}
+                  >
+                    <span>Center vertically</span>
                   </button>
-                  <button role="menuitem" onclick={() => run(() => align(editor, "bottom"))}>
+                  <button
+                    role="menuitem"
+                    disabled={info.count < 2}
+                    onclick={() => run(() => align(editor, "bottom"))}
+                  >
                     <span>Align bottom</span>
                   </button>
-                  <button role="menuitem" onclick={() => run(() => distribute(editor, "h"))}>
+                  <button
+                    role="menuitem"
+                    disabled={info.count < 3}
+                    onclick={() => run(() => distribute(editor, "h"))}
+                  >
                     <span>Distribute horizontally</span>
                   </button>
-                  <button role="menuitem" onclick={() => run(() => distribute(editor, "v"))}>
+                  <button
+                    role="menuitem"
+                    disabled={info.count < 3}
+                    onclick={() => run(() => distribute(editor, "v"))}
+                  >
                     <span>Distribute vertically</span>
                   </button>
                 </div>
@@ -1528,7 +1678,7 @@
             <button role="menuitem" onclick={() => run(() => editor.toggleLock())}>
               <span>{info.locked ? "Unlock" : "Lock"}</span><kbd>⌘⇧L</kbd>
             </button>
-            {#if info.shapes}
+            {#if info.shapes || info.wire}
               <button role="menuitem" onclick={() => run(() => wrapInSection(editor))}>
                 <span>Wrap in section</span>
               </button>
@@ -1547,7 +1697,8 @@
         {@const lead = info.wires[0]!}
         <div class="pal-wrap">
           <button
-            class="cbtn"
+            class="cbtn has-corner"
+            class:open={paletteOpen}
             aria-label="Colour"
             title="Colour"
             onclick={() => {
@@ -1556,46 +1707,42 @@
               paletteOpen = next;
             }}
           >
-            <span class="swatch" style:background={wireColour(lead)} style:border-color={wireColour(lead)}
+            <span
+              class="swatch solid"
+              style:background={wireColour(lead)}
+              class:light-swatch={wireColour(lead).toLowerCase() === "#ffffff"}
             ></span>
+            <span class="btn-corner" aria-hidden="true"></span>
           </button>
           {#if paletteOpen}
-            <div class="palette glass" role="listbox" aria-label="Colours" use:keepOnScreen>
-              {#each PALETTE as c (c.name)}
-                <button
-                  class="pcell"
-                  class:on={c.stroke === lead.style.stroke}
-                  title={c.name}
-                  aria-label={c.name}
-                  onclick={() => setWireColour(c.name === "White" ? "#ffffff" : c.stroke)}
-                  style:background={c.stroke}
-                  style:border-color={c.stroke}
-                ></button>
-              {/each}
-            </div>
+            <ColorMenu
+              value={wireColour(lead)}
+              onSelect={(hex) => setWireColour(hex)}
+              onClose={() => (paletteOpen = false)}
+            />
           {/if}
         </div>
         {#if info.multiButtons}
-          <div class="seg group" role="radiogroup" aria-label="Button size">
-            {#each WIRE_SIZES_LIST as [sz, short, full] (sz)}
-              <button
-                class="cbtn sm txt"
-                class:active={info.wires.every((w) => wireSizeOf(w) === sz)}
-                role="radio"
-                aria-checked={info.wires.every((w) => wireSizeOf(w) === sz)}
-                aria-label={full}
-                title={full}
-                onclick={() =>
-                  editor.updateSelected("Button size", (e) =>
-                    e.type === "wire" && e.kind === "button" ? buttonSizePatch(e, sz) : {},
-                  )}
-              >
-                {short}
-              </button>
-            {/each}
-          </div>
+          {@const leadSize = wireSizeOf(lead)}
+          <SizeStepper
+            value={leadSize}
+            options={BUTTON_SIZE_OPTIONS}
+            open={sizeMenuOpen}
+            ariaLabel="Button size"
+            onToggle={() => {
+              const next = !sizeMenuOpen;
+              closeWirePopovers();
+              sizeMenuOpen = next;
+            }}
+            onSelect={(id) => {
+              editor.updateSelected("Button size", (e) =>
+                e.type === "wire" && e.kind === "button" ? buttonSizePatch(e, id as WireSize) : {},
+              );
+              sizeMenuOpen = false;
+            }}
+          />
           <div class="seg group" role="radiogroup" aria-label="Button style">
-            {#each [["solid", "Solid"], ["outline", "Outline"], ["text", "Text"]] as [v, name] (v)}
+            {#each [["solid", "Fill"], ["outline", "Outline"], ["text", "Link"]] as [v, name] (v)}
               <button
                 class="cbtn sm txt"
                 class:active={info.wires.every((w) => buttonVariant(w) === v)}
@@ -1612,21 +1759,24 @@
               </button>
             {/each}
           </div>
-          <button
-            class="cbtn sm txt wide"
-            class:active={info.wires.every((w) => isWireDisabled(w))}
-            aria-pressed={info.wires.every((w) => isWireDisabled(w))}
-            aria-label="Disabled"
-            title="Disabled state"
-            onclick={() => {
-              const next = !info.wires.every((w) => isWireDisabled(w));
-              editor.updateSelected("Disabled", (e) =>
+          <StateDropdown
+            value={info.wires.every((w) => isWireDisabled(w)) ? "disabled" : "normal"}
+            options={BUTTON_STATE_OPTIONS}
+            open={wireStateOpen}
+            ariaLabel="State"
+            onToggle={() => {
+              const next = !wireStateOpen;
+              closeWirePopovers();
+              wireStateOpen = next;
+            }}
+            onSelect={(id) => {
+              const next = id === "disabled";
+              editor.updateSelected("State", (e) =>
                 e.type === "wire" ? { disabled: next, state: next ? "disabled" : "normal" } : {},
               );
+              wireStateOpen = false;
             }}
-          >
-            Disabled
-          </button>
+          />
         {/if}
         <span class="csep"></span>
       {/if}
@@ -1681,51 +1831,94 @@
 
 <style>
   .contextbar {
+    --cb-bg: #293744;
+    --cb-hover: #3a4a59;
+    --cb-active: #2987d7;
+    --cb-sep: #3f4d5b;
+    --cb-input-bg: #0f171f;
+    --cb-muted: #93a3b1;
     position: absolute;
     display: flex;
     align-items: center;
     gap: 2px;
-    padding: 5px;
-    border-radius: 14px;
+    padding: 4px 6px;
+    border-radius: 10px;
+    background: var(--cb-bg);
+    box-shadow:
+      0 8px 24px rgba(10, 18, 26, 0.38),
+      0 0 0 1px rgba(255, 255, 255, 0.06);
     z-index: 12;
-    color: var(--ink);
+    color: #ffffff;
   }
   .cbtn {
+    position: relative;
     min-width: 32px;
-    height: 32px;
+    height: 30px;
     padding: 0 7px;
     border: 0;
-    border-radius: 9px;
+    border-radius: 6px;
     background: transparent;
-    display: grid;
+    color: #ffffff;
+    display: inline-grid;
     place-items: center;
+    cursor: pointer;
+    transition:
+      background 0.1s ease,
+      color 0.1s ease;
   }
   .cbtn.sm {
     min-width: 28px;
-    padding: 0 5px;
+    padding: 0 6px;
   }
-  .cbtn:hover {
-    background: var(--glass-hover);
+  .cbtn.has-corner {
+    padding-right: 9px;
+  }
+  .btn-corner {
+    position: absolute;
+    right: 3px;
+    bottom: 3px;
+    width: 0;
+    height: 0;
+    border-style: solid;
+    border-width: 0 0 5px 5px;
+    border-color: transparent transparent rgba(255, 255, 255, 0.55) transparent;
+    pointer-events: none;
+  }
+  .cbtn:hover:not(:disabled),
+  .cbtn.open {
+    background: var(--cb-hover);
+  }
+  .cbtn:focus-visible {
+    outline: 2px solid var(--cb-active);
+    outline-offset: -2px;
   }
   .cbtn.active {
-    background: var(--accent);
-    color: #fff;
+    background: var(--cb-active);
+    color: #ffffff;
   }
   .csep {
     width: 1px;
-    height: 20px;
-    background: currentColor;
-    opacity: 0.15;
-    margin: 0 3px;
+    height: 18px;
+    background: var(--cb-sep);
+    margin: 0 4px;
+    flex-shrink: 0;
   }
   .swatch {
-    width: 20px;
-    height: 20px;
+    width: 18px;
+    height: 18px;
     border-radius: 50%;
     border: 2px solid;
+    box-sizing: border-box;
+  }
+  .swatch.solid {
+    border: 0;
+  }
+  .swatch.light-swatch {
+    box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.2);
   }
   .seg {
     display: flex;
+    align-items: center;
     gap: 2px;
   }
   .kind {
@@ -1733,6 +1926,7 @@
     height: 14px;
     border-radius: 3px;
     border: 1.5px solid currentColor;
+    box-sizing: border-box;
   }
   .kind.fill {
     background: currentColor;
@@ -1742,7 +1936,7 @@
   }
   .kind.transparent {
     border-style: dotted;
-    opacity: 0.7;
+    opacity: 0.75;
   }
   .pal-wrap {
     position: relative;
@@ -1750,40 +1944,53 @@
   .palette.up,
   .more.up {
     top: auto;
-    bottom: 42px;
+    bottom: calc(100% + 10px);
   }
-
   .palette {
     position: absolute;
-    top: 42px;
+    top: calc(100% + 10px);
     left: -5px;
     display: grid;
-    grid-template-columns: repeat(5, 26px);
+    grid-template-columns: repeat(5, 28px);
     gap: 6px;
     padding: 10px;
-    border-radius: 14px;
-    background: var(--glass-strong);
+    border-radius: 11px;
+    background: var(--cb-bg);
+    box-shadow:
+      0 12px 32px rgba(10, 18, 26, 0.48),
+      0 0 0 1px rgba(255, 255, 255, 0.06);
+    color: #ffffff;
+    z-index: 30;
   }
   .pcell {
-    width: 26px;
-    height: 26px;
+    width: 28px;
+    height: 28px;
     border-radius: 50%;
     border: 2px solid;
     padding: 0;
+    cursor: pointer;
+    box-sizing: border-box;
+  }
+  .pcell:hover {
+    transform: scale(1.06);
+  }
+  .pcell:focus-visible {
+    outline: 2px solid #ffffff;
+    outline-offset: 1px;
   }
   .pcell.on {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--cb-active);
     outline-offset: 2px;
   }
   .cbtn svg {
     fill: none;
     stroke: currentColor;
-    stroke-width: 1.6;
+    stroke-width: 1.65;
     stroke-linecap: round;
     stroke-linejoin: round;
   }
   .cbtn.txt {
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 600;
     min-width: 26px;
   }
@@ -1799,17 +2006,21 @@
     grid-template-columns: repeat(7, 1fr);
   }
   .cbtn.txt.big {
-    font-size: 16px;
-    font-weight: 500;
+    font-size: 15px;
+    font-weight: 600;
   }
   .chev {
     margin-left: 2px;
     opacity: 0.7;
   }
   .seg.group {
-    background: rgba(41, 56, 69, 0.06);
-    border-radius: 9px;
-    padding: 1px;
+    background: rgba(255, 255, 255, 0.08);
+    border-radius: 6px;
+    padding: 0;
+    gap: 0;
+  }
+  .seg.group .cbtn {
+    border-radius: 6px;
   }
   .palette.shapes,
   .palette.heads {
@@ -1821,12 +2032,16 @@
   .pcell.shape {
     width: 30px;
     height: 30px;
-    border-radius: 7px;
+    border-radius: 6px;
     border: 0;
     display: grid;
     place-items: center;
     background: transparent;
-    color: inherit;
+    color: #ffffff;
+  }
+  .pcell.shape:hover {
+    background: var(--cb-hover);
+    transform: none;
   }
   .pcell.shape svg {
     fill: none;
@@ -1834,8 +2049,8 @@
     stroke-width: 1.6;
   }
   .pcell.shape.on {
-    background: var(--accent);
-    color: #fff;
+    background: var(--cb-active);
+    color: #ffffff;
     outline: none;
   }
   .custom {
@@ -1844,7 +2059,10 @@
     align-items: center;
     gap: 6px;
     font-size: 12px;
+    color: #d6e0e9;
     margin-top: 4px;
+    padding-top: 6px;
+    border-top: 1px solid var(--cb-sep);
   }
   .custom input[type="color"] {
     width: 26px;
@@ -1852,28 +2070,38 @@
     padding: 0;
     border: 0;
     background: transparent;
+    cursor: pointer;
   }
   .custom .hex {
-    width: 76px;
+    width: 82px;
     height: 26px;
-    border-radius: 7px;
-    border: 1px solid rgba(41, 56, 69, 0.18);
-    padding: 0 6px;
+    border-radius: 5px;
+    border: 1px solid var(--cb-sep);
+    padding: 0 7px;
     font: inherit;
-    background: rgba(255, 255, 255, 0.7);
+    color: #ffffff;
+    background: var(--cb-input-bg);
+  }
+  .custom .hex:focus {
+    outline: 2px solid var(--cb-active);
+    outline-offset: -1px;
   }
   .more {
     position: absolute;
-    top: 42px;
-    right: -5px;
-    min-width: 250px;
+    top: calc(100% + 10px);
+    right: -6px;
+    min-width: 248px;
     padding: 6px;
-    border-radius: 12px;
-    background: var(--glass-strong);
+    border-radius: 11px;
+    background: var(--cb-bg);
+    box-shadow:
+      0 12px 32px rgba(10, 18, 26, 0.5),
+      0 0 0 1px rgba(255, 255, 255, 0.06);
     display: flex;
     flex-direction: column;
-    z-index: 20;
-    color: var(--ink);
+    gap: 1px;
+    z-index: 30;
+    color: #ffffff;
   }
   .more button {
     display: flex;
@@ -1882,62 +2110,63 @@
     gap: 16px;
     border: 0;
     background: transparent;
-    border-radius: 7px;
-    padding: 6px 10px;
+    border-radius: 6px;
+    padding: 7px 10px;
     font: inherit;
     font-size: 13px;
-    color: inherit;
+    font-weight: 500;
+    color: #ffffff;
     text-align: left;
     white-space: nowrap;
+    cursor: pointer;
+    transition: background 0.1s ease;
   }
   .more button:hover:not(:disabled) {
-    background: var(--accent);
-    color: #fff;
+    background: var(--cb-hover);
+    color: #ffffff;
+  }
+  .more button:focus-visible {
+    outline: 2px solid var(--cb-active);
+    outline-offset: -2px;
   }
   .more button:disabled {
-    opacity: 0.4;
+    color: var(--cb-muted);
+    opacity: 0.48;
+    cursor: default;
   }
   .more kbd {
     font: inherit;
-    font-size: 12px;
+    font-size: 11px;
+    font-weight: 600;
+    color: #c5d1dc;
+    background: rgba(255, 255, 255, 0.11);
+    border-radius: 4px;
+    padding: 2px 5px;
+    letter-spacing: 0.02em;
+  }
+  .more button:disabled kbd {
     opacity: 0.55;
   }
   .msep {
     height: 1px;
-    background: currentColor;
-    opacity: 0.12;
-    margin: 5px 4px;
+    background: var(--cb-sep);
+    margin: 5px -6px;
   }
   .subwrap {
     position: relative;
   }
+  .subwrap > button {
+    width: 100%;
+  }
   .more.submenu {
     top: -6px;
-    right: 100%;
-    min-width: 200px;
+    right: calc(100% + 4px);
+    min-width: 204px;
   }
-  .palette.wire-icons {
-    grid-template-columns: repeat(4, 30px);
-  }
-  .icon-side-row {
-    grid-column: 1 / -1;
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    margin-top: 4px;
-    padding-top: 6px;
-    border-top: 1px solid rgba(41, 56, 69, 0.12);
-    font-size: 11px;
-    font-weight: 600;
-  }
-  .icon-side-row span {
-    margin-right: auto;
-    opacity: 0.7;
-  }
-  .more.wire-state-menu {
-    left: 0;
-    right: auto;
-    min-width: 140px;
+  .arrow {
+    color: var(--cb-muted);
+    font-size: 15px;
+    line-height: 1;
   }
   .val-readout {
     display: inline-flex;
@@ -1945,11 +2174,12 @@
     padding: 0 5px;
     font-size: 11px;
     font-weight: 600;
-    opacity: 0.8;
+    color: #d6e0e9;
     user-select: none;
   }
   .cbtn:disabled {
-    opacity: 0.35;
+    color: var(--cb-muted);
+    opacity: 0.4;
     pointer-events: none;
   }
 </style>

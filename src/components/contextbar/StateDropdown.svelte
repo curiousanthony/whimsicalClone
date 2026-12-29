@@ -1,0 +1,200 @@
+<script lang="ts">
+  export interface StateOption {
+    id: string;
+    label: string;
+  }
+
+  let {
+    value,
+    options,
+    open = false,
+    caption = "State",
+    ariaLabel = "State",
+    onToggle,
+    onSelect,
+  }: {
+    value: string;
+    options: readonly StateOption[];
+    open?: boolean;
+    caption?: string;
+    ariaLabel?: string;
+    onToggle: () => void;
+    onSelect: (id: string) => void;
+  } = $props();
+
+  let current = $derived(options.find((o) => o.id === value) ?? options[0]!);
+
+  let up = $state(false);
+  function keepOnScreen(node: HTMLElement) {
+    up = false;
+    const r = node.getBoundingClientRect();
+    if (r.bottom > window.innerHeight - 8 && r.top - r.height > 8) up = true;
+    return {};
+  }
+</script>
+
+<div class="cb-state-wrap">
+  <button
+    class="cb-state-btn"
+    class:open
+    type="button"
+    aria-label={ariaLabel}
+    title="{caption}: {current.label}"
+    aria-haspopup="menu"
+    aria-expanded={open}
+    onclick={onToggle}
+  >
+    <span class="cb-state-cap">{caption}</span>
+    <span class="cb-state-val">{current.label}</span>
+    <span class="cb-corner" aria-hidden="true"></span>
+  </button>
+
+  {#if open}
+    <div class="cb-state-menu" role="menu" aria-label={ariaLabel} class:up use:keepOnScreen>
+      <span class="cb-caret" aria-hidden="true"></span>
+      {#each options as opt (opt.id)}
+        {@const checked = opt.id === value}
+        <button
+          class="cb-state-row"
+          type="button"
+          role="menuitemradio"
+          aria-checked={checked}
+          onclick={() => onSelect(opt.id)}
+        >
+          <span class="cb-state-check" aria-hidden="true">
+            {#if checked}
+              <svg viewBox="0 0 16 16" width="13" height="13">
+                <path d="M3 8.5l3.2 3.2L13 4.8" />
+              </svg>
+            {/if}
+          </span>
+          <span>{opt.label}</span>
+        </button>
+      {/each}
+    </div>
+  {/if}
+</div>
+
+<style>
+  .cb-state-wrap {
+    position: relative;
+  }
+  .cb-state-btn {
+    position: relative;
+    height: 32px;
+    padding: 2px 12px 2px 8px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: #ffffff;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+    line-height: 1.1;
+    cursor: pointer;
+    transition: background 0.1s ease;
+  }
+  .cb-state-btn:hover,
+  .cb-state-btn.open {
+    background: var(--cb-hover, #3a4a59);
+  }
+  .cb-state-btn:focus-visible {
+    outline: 2px solid var(--cb-active, #2987d7);
+    outline-offset: -2px;
+  }
+  .cb-state-cap {
+    font-size: 9px;
+    font-weight: 500;
+    color: var(--cb-muted, #9fb0c0);
+  }
+  .cb-state-val {
+    font-size: 12px;
+    font-weight: 600;
+    color: #ffffff;
+  }
+  .cb-corner {
+    position: absolute;
+    right: 3px;
+    bottom: 4px;
+    width: 0;
+    height: 0;
+    border-style: solid;
+    border-width: 0 0 5px 5px;
+    border-color: transparent transparent rgba(255, 255, 255, 0.55) transparent;
+  }
+  .cb-state-menu {
+    position: absolute;
+    top: calc(100% + 10px);
+    left: 50%;
+    transform: translateX(-50%);
+    min-width: 124px;
+    padding: 6px;
+    border-radius: 10px;
+    background: var(--cb-bg, #293744);
+    box-shadow:
+      0 12px 32px rgba(10, 18, 26, 0.48),
+      0 0 0 1px rgba(255, 255, 255, 0.06);
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    z-index: 30;
+    color: #ffffff;
+  }
+  .cb-state-menu.up {
+    top: auto;
+    bottom: calc(100% + 10px);
+  }
+  .cb-caret {
+    position: absolute;
+    top: -5px;
+    left: 50%;
+    width: 10px;
+    height: 10px;
+    background: var(--cb-bg, #293744);
+    transform: translateX(-50%) rotate(45deg);
+    border-radius: 1px;
+    pointer-events: none;
+  }
+  .cb-state-menu.up .cb-caret {
+    top: auto;
+    bottom: -5px;
+  }
+  .cb-state-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: #ffffff;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 500;
+    padding: 7px 10px 7px 8px;
+    cursor: pointer;
+    text-align: left;
+    white-space: nowrap;
+  }
+  .cb-state-row:hover {
+    background: var(--cb-hover, #3a4a59);
+  }
+  .cb-state-row:focus-visible {
+    outline: 2px solid var(--cb-active, #2987d7);
+    outline-offset: -2px;
+  }
+  .cb-state-check {
+    width: 14px;
+    height: 14px;
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+  }
+  .cb-state-check svg {
+    fill: none;
+    stroke: #ffffff;
+    stroke-width: 2.2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+</style>

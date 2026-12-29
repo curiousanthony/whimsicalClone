@@ -8,7 +8,7 @@ async function newBoard(page: Page) {
   await page.waitForTimeout(200);
 }
 
-test("button props: Disabled toggle, Solid/Outline/Text variants, S/M/L sizes, icon, colour, undo & reload", async ({
+test("button props: Whimsical dark bar, T text options, XS..XXL sizes, Fill/Outline/Link, custom colour, full icon picker, State, undo & reload", async ({
   page,
 }) => {
   await newBoard(page);
@@ -20,41 +20,110 @@ test("button props: Disabled toggle, Solid/Outline/Text variants, S/M/L sizes, i
   const bar = page.getByRole("toolbar", { name: "Selection" });
   await expect(bar).toBeVisible();
 
-  // Size L
-  await bar.getByRole("radio", { name: "Large" }).click();
+  // Verify dark bar styling
+  const barBg = await bar.evaluate((el) => getComputedStyle(el).backgroundColor);
+  expect(barBg).toBe("rgb(41, 55, 68)");
+
+  // T Text options bar: swap, toggle bold, step text size, Escape returns to main bar
+  await bar.getByRole("button", { name: "Text options" }).click();
+  await expect(bar.getByRole("button", { name: "Finish editing" })).toBeVisible();
+  const boldBtn = bar.getByRole("button", { name: "Bold" });
+  await expect(boldBtn).toHaveAttribute("aria-pressed", "true");
+  await boldBtn.click();
+  await expect(boldBtn).toHaveAttribute("aria-pressed", "false");
+  await boldBtn.click();
+  await page.keyboard.press("Escape");
+  await expect(bar.getByRole("button", { name: "Text options" })).toBeVisible();
+
+  // Size stepper: XXL (disabled +), XS (disabled -), then L
+  await bar.getByRole("button", { name: "Select size" }).click();
+  await page.getByRole("option", { name: "XXL", exact: true }).click();
+  expect(await page.evaluate(() => window.__wc!.scene.selected()[0]!.h)).toBe(68);
+  await expect(bar.getByRole("button", { name: "Increase size" })).toBeDisabled();
+
+  await bar.getByRole("button", { name: "Select size" }).click();
+  await page.getByRole("option", { name: "XS", exact: true }).click();
+  expect(await page.evaluate(() => window.__wc!.scene.selected()[0]!.h)).toBe(24);
+  await expect(bar.getByRole("button", { name: "Decrease size" })).toBeDisabled();
+
+  await bar.getByRole("button", { name: "Select size" }).click();
+  await page.getByRole("option", { name: "L", exact: true }).click();
   expect(await page.evaluate(() => window.__wc!.scene.selected()[0]!.h)).toBe(48);
 
-  // Add icon
-  await bar.getByRole("button", { name: "Button icon" }).click();
-  await page.getByRole("button", { name: "Icon arrow-right" }).click();
+  // Full icon picker via Shift+X: autofocus, category, search (incl. tag), recents, L/R, Remove
+  await page.keyboard.press("Shift+X");
+  const picker = page.getByRole("dialog", { name: "Icon picker" });
+  await expect(picker).toBeVisible();
+  await expect(picker.getByLabel("Search icons")).toBeFocused();
+
+  // Category view with blue header & leave button
+  await picker.getByRole("button", { name: "Arrows", exact: true }).click();
+  await expect(picker.getByRole("button", { name: "Leave Arrows category" })).toBeVisible();
+  await picker.getByRole("option", { name: "arrow-right", exact: true }).click();
   expect(await page.evaluate(() => (window.__wc!.scene.selected()[0] as { icon?: string }).icon)).toBe(
     "arrow-right",
   );
+  await picker.getByRole("button", { name: "Leave Arrows category" }).click();
 
-  // Colour Blue
+  // Search by tag ("love" -> heart) and pick heart
+  await picker.getByLabel("Search icons").fill("emotion");
+  await picker.getByRole("option", { name: "heart", exact: true }).click();
+  await picker.getByLabel("Search icons").fill("");
+  // Switch to R immediately
+  await picker.getByRole("radio", { name: "Icon right" }).click();
+  expect(
+    await page.evaluate(() => (window.__wc!.scene.selected()[0] as { iconSide?: string }).iconSide),
+  ).toBe("right");
+  // Remove closes picker
+  await picker.getByRole("button", { name: "Remove" }).click();
+  await expect(picker).toHaveCount(0);
+  expect(
+    await page.evaluate(() => (window.__wc!.scene.selected()[0] as { icon?: string }).icon),
+  ).toBeUndefined();
+
+  // Pick from recents (heart moved to front)
+  await bar.getByRole("button", { name: "Add icon" }).click();
+  await page
+    .getByRole("dialog", { name: "Icon picker" })
+    .getByRole("option", { name: "arrow-right", exact: true })
+    .click();
+  await page.keyboard.press("Escape"); // close picker without deselecting
+  await expect(bar).toBeVisible();
+
+  // Colour Blue + Custom colour
   await bar.getByRole("button", { name: "Colour" }).click();
-  await page.getByRole("button", { name: "Blue", exact: true }).click();
+  await page.getByRole("option", { name: "Blue", exact: true }).click();
+  expect(await page.evaluate(() => window.__wc!.scene.selected()[0]!.style.stroke)).toBe("#2987d7");
 
-  // Toggle Disabled on & off
-  const disBtn = bar.getByRole("button", { name: "Disabled" });
-  await disBtn.click();
-  await expect(disBtn).toHaveAttribute("aria-pressed", "true");
+  await bar.getByRole("button", { name: "Colour" }).click();
+  await page.getByRole("button", { name: "Add custom color" }).click();
+  await page.getByLabel("Custom colour hex").fill("#8B5CF6");
+  await page.getByRole("button", { name: "Save" }).click();
+  expect(await page.evaluate(() => window.__wc!.scene.selected()[0]!.style.stroke)).toBe("#8b5cf6");
+
+  // Colour back to Blue and set State -> Disabled
+  await bar.getByRole("button", { name: "Colour" }).click();
+  await page.getByRole("option", { name: "Blue", exact: true }).click();
+
+  await bar.getByRole("button", { name: "State" }).click();
+  await page.getByRole("menuitemradio", { name: "Disabled" }).click();
   expect(
     await page.evaluate(() => (window.__wc!.scene.selected()[0] as { disabled?: boolean }).disabled),
   ).toBe(true);
   await page.screenshot({ path: "docs/media/wireframe-props/01-button-disabled-props.png" });
 
-  // Switch to Text variant and re-enable
-  await disBtn.click();
-  await expect(disBtn).toHaveAttribute("aria-pressed", "false");
-  await bar.getByRole("radio", { name: "Text" }).click();
+  // Switch to Link variant and Normal state
+  await bar.getByRole("button", { name: "State" }).click();
+  await page.getByRole("menuitemradio", { name: "Normal" }).click();
+  await bar.getByRole("radio", { name: "Link" }).click();
   expect(await page.evaluate(() => (window.__wc!.scene.selected()[0] as { variant?: string }).variant)).toBe(
     "text",
   );
 
-  // Switch back to Solid + Disabled and verify persistence across reload
-  await bar.getByRole("radio", { name: "Solid" }).click();
-  await disBtn.click();
+  // Switch back to Fill + Disabled and verify persistence across reload
+  await bar.getByRole("radio", { name: "Fill" }).click();
+  await bar.getByRole("button", { name: "State" }).click();
+  await page.getByRole("menuitemradio", { name: "Disabled" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Saved" })).toBeVisible();
   await page.getByRole("button", { name: "Back to home" }).click();
   await page.reload();
@@ -102,7 +171,7 @@ test("mobile tabs matches Whimsical: icons + labels, active tab selector, add/re
 
   // Colour Purple
   await bar.getByRole("button", { name: "Colour" }).click();
-  await page.getByRole("button", { name: "Violet", exact: true }).click();
+  await page.getByRole("option", { name: "Purple", exact: true }).click();
 
   await page.screenshot({ path: "docs/media/wireframe-props/02-mobile-tabs-whimsical.png" });
 
@@ -116,21 +185,23 @@ test("mobile tabs matches Whimsical: icons + labels, active tab selector, add/re
   await expect(iconsBtn).toHaveAttribute("aria-pressed", "true");
 });
 
-test("form & navigation props: input states, dropdown open, checkbox/switch disabled, desktop & vertical tabs", async ({
+test("form & navigation props: input states, full input icon picker, dropdown open, checkbox/switch disabled, desktop & vertical tabs", async ({
   page,
 }) => {
   await newBoard(page);
   await page.keyboard.press("w");
   const bar = page.getByRole("toolbar", { name: "Selection" });
 
-  // 1. Place Text input -> Error state + Search icon
+  // 1. Place Text input -> Error state + Search icon via IconPicker
   await page.keyboard.press("p");
   await page.mouse.click(340, 220);
   await page.keyboard.press("Escape"); // stop text edit
   await bar.getByRole("button", { name: "Component state" }).click();
   await page.getByRole("menuitemradio", { name: "Error" }).click();
-  await bar.getByRole("button", { name: "Input icon" }).click();
-  await page.getByRole("button", { name: "Icon search" }).click();
+  await bar.getByRole("button", { name: "Add icon" }).click();
+  const picker1 = page.getByRole("dialog", { name: "Icon picker" });
+  await picker1.getByRole("option", { name: "search", exact: true }).click();
+  await page.keyboard.press("Escape");
   expect(
     await page.evaluate(() => {
       const e = window.__wc!.scene.selected()[0] as { state?: string; icon?: string };
@@ -138,14 +209,17 @@ test("form & navigation props: input states, dropdown open, checkbox/switch disa
     }),
   ).toEqual({ state: "error", icon: "search" });
 
-  // 2. Place second Text input -> Focused state + Mail icon
+  // 2. Place second Text input -> Focused state + Mail icon via search
   await page.keyboard.press("p");
   await page.mouse.click(340, 285);
   await page.keyboard.press("Escape");
   await bar.getByRole("button", { name: "Component state" }).click();
   await page.getByRole("menuitemradio", { name: "Focused" }).click();
-  await bar.getByRole("button", { name: "Input icon" }).click();
-  await page.getByRole("button", { name: "Icon mail" }).click();
+  await bar.getByRole("button", { name: "Add icon" }).click();
+  const picker2 = page.getByRole("dialog", { name: "Icon picker" });
+  await picker2.getByLabel("Search icons").fill("mail");
+  await picker2.getByRole("option", { name: "mail", exact: true }).click();
+  await page.keyboard.press("Escape");
 
   // 3. Place Dropdown -> Open menu
   await page.keyboard.press("e");
@@ -189,7 +263,7 @@ test("form & navigation props: input states, dropdown open, checkbox/switch disa
   await page.mouse.click(740, 385);
   await bar.getByRole("radio", { name: "Active tab 2" }).click();
   await bar.getByRole("button", { name: "Colour" }).click();
-  await page.getByRole("button", { name: "Blue", exact: true }).click();
+  await page.getByRole("option", { name: "Blue", exact: true }).click();
   expect(
     await page.evaluate(() => (window.__wc!.scene.selected()[0] as { activeTab?: number }).activeTab),
   ).toBe(1);
@@ -272,8 +346,8 @@ test("icon picker stays on screen when the selection is near the bottom", async 
   await page.mouse.click(1100, 700);
   await page.keyboard.press("Escape");
   const bar = page.getByRole("toolbar", { name: "Selection" });
-  await bar.getByRole("button", { name: "Button icon" }).click();
-  const pop = page.getByRole("listbox", { name: "Button icons" });
+  await bar.getByRole("button", { name: "Add icon" }).click();
+  const pop = page.getByRole("dialog", { name: "Icon picker" });
   await expect(pop).toBeVisible();
   const box = await pop.boundingBox();
   expect(box).not.toBeNull();
@@ -308,7 +382,7 @@ test("an open dropdown menu stays clickable above a component placed under it", 
   expect(sel).toEqual([dd.id]);
 });
 
-test("multi-selected buttons share size, style, colour and disabled", async ({ page }) => {
+test("multi-selected buttons share size, style, colour and state", async ({ page }) => {
   await newBoard(page);
   await page.keyboard.press("w");
   await page.keyboard.press("b");
@@ -326,9 +400,11 @@ test("multi-selected buttons share size, style, colour and disabled", async ({ p
   await page.keyboard.up("Shift");
   const bar = page.getByRole("toolbar", { name: "Selection" });
   await expect(bar.getByRole("radio", { name: "Text size XL" })).toHaveCount(0);
-  await bar.getByRole("radio", { name: "Large" }).click();
+  await bar.getByRole("button", { name: "Select size" }).click();
+  await page.getByRole("option", { name: "L", exact: true }).click();
   await bar.getByRole("radio", { name: "Outline" }).click();
-  await bar.getByRole("button", { name: "Disabled" }).click();
+  await bar.getByRole("button", { name: "State" }).click();
+  await page.getByRole("menuitemradio", { name: "Disabled" }).click();
   const buttons = await page.evaluate(() =>
     window.__wc!.scene.ordered().map((e) => {
       const w = e as { size?: string; variant?: string; disabled?: boolean; h: number };
@@ -339,4 +415,51 @@ test("multi-selected buttons share size, style, colour and disabled", async ({ p
     { size: "l", variant: "outline", disabled: true, h: 48 },
     { size: "l", variant: "outline", disabled: true, h: 48 },
   ]);
+});
+
+test("dark selection bar applies consistently across shapes, stickies, text, connectors and mind map", async ({
+  page,
+}) => {
+  await newBoard(page);
+  const bar = page.getByRole("toolbar", { name: "Selection" });
+
+  // Shape
+  await page.keyboard.press("r");
+  await page.mouse.click(300, 300);
+  await page.keyboard.press("Escape");
+  await expect(bar).toBeVisible();
+  expect(await bar.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe("rgb(41, 55, 68)");
+
+  // Sticky
+  await page.keyboard.press("n");
+  await page.mouse.click(500, 300);
+  await page.keyboard.press("Escape");
+  await expect(bar).toBeVisible();
+  expect(await bar.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe("rgb(41, 55, 68)");
+
+  // Text
+  await page.keyboard.press("t");
+  await page.mouse.click(700, 300);
+  await page.keyboard.type("Hello");
+  await page.keyboard.press("Escape");
+  await page.mouse.click(715, 310);
+  await expect(bar).toBeVisible();
+  expect(await bar.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe("rgb(41, 55, 68)");
+
+  // Connector
+  await page.keyboard.press("c");
+  await page.mouse.move(300, 480);
+  await page.mouse.down();
+  await page.mouse.move(520, 480, { steps: 5 });
+  await page.mouse.up();
+  await expect(bar).toBeVisible();
+  expect(await bar.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe("rgb(41, 55, 68)");
+
+  // Mind map node
+  await page.keyboard.press("m");
+  await page.mouse.click(700, 480);
+  await page.keyboard.type("Root");
+  await page.keyboard.press("Escape");
+  await expect(bar).toBeVisible();
+  expect(await bar.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe("rgb(41, 55, 68)");
 });
