@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryFs } from "../src/lib/storage/memoryFs";
 import { Library } from "../src/lib/storage/library";
 import { Scene } from "../src/lib/canvas/scene";
@@ -118,5 +118,104 @@ describe("UI zoom", () => {
     expect(k("-")).toBeNull();
     expect(k("0")).toBeNull();
     expect(k("=", { metaKey: true, altKey: true })).toBeNull();
+  });
+});
+
+describe("recovering board library metadata after failures or interruptions", () => {
+  it("resumes deleting an untouched board when the app stopped after removing its files", async () => {
+    const e = await newBoard();
+    await lib.setThumbnail(e.id, "AAAA", "h");
+    let snapshot: Map<string, string> | undefined;
+    const remove = fs.remove.bind(fs);
+    fs.remove = async (path: string) => {
+      if (path === e.thumbnail) snapshot = new Map(fs.files);
+      return remove(path);
+    };
+    await lib.discardIfUntouched(e.id);
+    expect(snapshot).toBeDefined();
+
+    const restored = new MemoryFs("/AppData");
+    restored.files = new Map(snapshot!);
+    const again = await Library.open(restored);
+    expect(again.get(e.id)).toBeUndefined();
+    expect([...restored.files.keys()].filter((k) => k.includes(e.id))).toEqual([]);
+    for (const p of [again.indexPath, again.indexPath + ".bak", again.untouchedPath]) {
+      expect(restored.files.get(p) ?? "").not.toContain(e.id);
+    }
+  });
+
+  it("opens the library after a cleanup failure and saves later changes to the index", async () => {
+    const e = await newBoard();
+    const next = await newBoard();
+    const write = fs.writeTextAtomic.bind(fs);
+    let fail = true;
+    fs.writeTextAtomic = async (path: string, contents: string) => {
+      if (fail && path === "/AppData/index.json") {
+        fail = false;
+        throw new Error("Io: simulated write failure");
+      }
+      return write(path, contents);
+    };
+    const again = await Library.open(fs);
+    expect(again.get(next.id)).toBeUndefined();
+    const later = await again.createBoard({ name: "Later" });
+    const ids = (JSON.parse(fs.files.get(again.indexPath)!) as { boards: { id: string }[] }).boards.map(
+      (b) => b.id,
+    );
+    expect(ids).toContain(later.id);
+    expect(ids).not.toContain(e.id);
+    const third = await Library.open(fs);
+    expect(third.boards.map((b) => b.id)).toEqual([later.id]);
+  });
+
+  it("keeps an edited board when it changes while another marker write is in progress", async () => {
+    const a = await newBoard();
+    const b = await lib.createBoard({});
+    const write = fs.writeTextAtomic.bind(fs);
+    let release!: () => void;
+    let started!: () => void;
+    const began = new Promise<void>((r) => (started = r));
+    let first = true;
+    fs.writeTextAtomic = async (path: string, contents: string) => {
+      if (path === lib.untouchedPath && first) {
+        first = false;
+        started();
+        await new Promise<void>((r) => (release = r));
+      }
+      return write(path, contents);
+    };
+    const pending = lib.markNewBoard(b.id);
+    await began;
+    lib.keepBoard(a.id);
+    release();
+    await pending;
+    await new Promise((r) => setTimeout(r, 0));
+    expect(JSON.parse(fs.files.get(lib.untouchedPath)!)).toEqual([b.id]);
+    const again = await Library.open(fs);
+    expect(again.get(a.id)).toBeDefined();
+    expect(again.get(b.id)).toBeUndefined();
+  });
+
+  it("keeps an edited board across restart after a failed retention write, even without another edit", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const a = await newBoard();
+      const write = fs.writeTextAtomic.bind(fs);
+      let fail = true;
+      fs.writeTextAtomic = async (path: string, contents: string) => {
+        if (path === lib.untouchedPath && fail) {
+          fail = false;
+          throw new Error("Io: simulated write failure");
+        }
+        return write(path, contents);
+      };
+      lib.keepBoard(a.id);
+      await vi.advanceTimersByTimeAsync(2100);
+      expect(JSON.parse(fs.files.get(lib.untouchedPath)!)).toEqual([]);
+      const again = await Library.open(fs);
+      expect(again.get(a.id)).toBeDefined();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

@@ -113,7 +113,10 @@
   function fit(node: HTMLElement) {
     const r = node.getBoundingClientRect();
     const dy = Math.max(0, r.bottom - (window.innerHeight - 8));
-    const dx = r.right > window.innerWidth - 8 ? -(r.width + (node.parentElement?.offsetWidth ?? 0)) : 0;
+    const dx =
+      r.right > window.innerWidth - 8
+        ? -(r.width + (node.parentElement?.getBoundingClientRect().width ?? 0))
+        : 0;
     if (dx || dy)
       node.style.transform =
         "translate(" + toCssPx(dx, $uiZoomTick) + "px, " + toCssPx(-dy, $uiZoomTick) + "px)";
