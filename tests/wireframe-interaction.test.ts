@@ -175,6 +175,23 @@ describe("component labels", () => {
     expect(e.editPart).toBe("label");
   });
 
+  it("a second click on the bottom of the label edits it, including over the top resize handles", () => {
+    const { e, el } = labelled();
+    const lr = wireLabelRect(el)!;
+    const bottom = lr.y + lr.h - 1;
+    for (const x of [lr.x + 1, lr.x + lr.w / 2, lr.x + el.w - 1]) {
+      e.stopEditing();
+      e.scene.setSelection([]);
+      click(e, el.x + 20, el.y + 12);
+      e.pointerMove(P(x, bottom));
+      expect(e.hoverHandle).toBeNull();
+      expect(e.cursor).toBe("text");
+      click(e, x, bottom);
+      expect(e.editingId).toBe(el.id);
+      expect(e.editPart).toBe("label");
+    }
+  });
+
   it("double-clicking the label edits it", () => {
     const { e, el } = labelled("checkbox");
     const lr = wireLabelRect(el)!;

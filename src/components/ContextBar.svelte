@@ -99,7 +99,7 @@
     tableRowsPatch,
     wireFillStyleOf,
     wireHasLabel,
-    wireVisualRect,
+    wireLabelRect,
     wireShapeOf,
     wireSizeOf,
     wireSizePatch,
@@ -393,11 +393,13 @@
     void version;
     const sel = editor.scene.selected();
     const rawBounds = editor.selectionScreenBounds();
-    // a component label sits above the component: the bar keeps its usual gap above the label too
-    const labelTop =
+    // a component label sits above the component: the bar sits above the label too.
+    // Whimsical leaves a 20 px gap between the toolbar and the top of the label (reference item 17).
+    const labelRect =
       sel.length === 1 && rawBounds && sel[0]!.type === "wire" && sel[0]!.showLabel
-        ? worldRectToScreen(editor.camera, wireVisualRect(sel[0]!)).y
+        ? wireLabelRect(sel[0]! as WireElement)
         : null;
+    const labelTop = labelRect ? worldRectToScreen(editor.camera, labelRect).y : null;
     const b =
       rawBounds && labelTop !== null ? { ...rawBounds, y: Math.min(rawBounds.y, labelTop) } : rawBounds;
     if (!b || sel.length === 0 || editor.isTransforming || editor.interactionKind === "marquee") return null;
@@ -418,12 +420,16 @@
     const scaled = zrV !== 1 && !!barEl;
     const barH = scaled ? barEl!.offsetHeight * zrV : 42;
     const gap = 28;
+    // Unlabeled components keep the usual gap (30 px at 100%). A labeled component uses
+    // Whimsical's 20 px gap above the top of the label.
+    const measuredBarH = barEl ? barEl.offsetHeight * zrV : 40;
+    const aboveOffset = labelTop !== null ? measuredBarH + 20 : scaled ? barH + gap : 70;
     let top = mindOnly
       ? map.y + map.h + gap <= editor.viewport.h - (scaled ? barH + 22 : 64)
         ? map.y + map.h + gap
         : Math.max(56, map.y - (scaled ? barH + 22 : 64))
-      : b.y - (scaled ? barH + gap : 70) >= 56
-        ? b.y - (scaled ? barH + gap : 70)
+      : b.y - aboveOffset >= 56
+        ? b.y - aboveOffset
         : Math.min(b.y + b.h + gap, editor.viewport.h - (scaled ? barH + 22 : 64));
     // The 460px-wide assumption holds at 100%; with CSS zoom (browser build) the bar is wider or
     // narrower in viewport pixels, so centre it on its measured width instead.

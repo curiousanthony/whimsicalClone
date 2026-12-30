@@ -1112,6 +1112,12 @@ export class Editor {
 
   handleAt(screen: Point): Handle | null {
     if (this.scene.selection.size === 0) return null;
+    // The label sits just above the top edge, inside the top resize handles' hit area.
+    // The whole label stays the edit target, so those handles yield to it.
+    const world = screenToWorld(this.camera, screen);
+    const label = this.labelAt(world);
+    // Only above the component: the top edge itself stays a resize handle.
+    if (label && world.y < label.y && this.scene.selection.has(label.id)) return null;
     const sel = this.scene.selected();
     if (sel.some((e) => e.locked || e.type === "mindnode") || sel.every((e) => e.type === "connector"))
       return null;

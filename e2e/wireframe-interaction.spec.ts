@@ -129,10 +129,20 @@ test("component labels show they are editable and edit from anywhere on the labe
   await page.mouse.click(1150, 720);
   inp = await input();
 
-  // toolbar sits above the label, clear of it
+  // toolbar sits above the label, with Whimsical's 20 px gap to the top of the label
   await page.mouse.click(inp.x + 20, inp.y + 10);
   const bar = (await page.getByRole("toolbar", { name: "Selection" }).boundingBox())!;
-  expect(bar.y + bar.height).toBeLessThanOrEqual(inp.y - 24);
+  expect(Math.round(inp.y - 24 - (bar.y + bar.height))).toBe(20);
+
+  // the bottom of the label, where the top resize handles used to win, still edits
+  await page.mouse.click(1150, 720);
+  await page.mouse.click(inp.x + inp.w / 2, inp.y - 5);
+  expect(await page.evaluate(() => window.__wc!.editingId)).toBeNull();
+  expect(await page.evaluate(() => [...window.__wc!.scene.selection])).toEqual([inp.id]);
+  await page.mouse.click(inp.x + inp.w / 2, inp.y - 5);
+  await expect(page.getByTestId("text-editor")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await page.mouse.click(1150, 720);
 
   await page.mouse.move(inp.x + inp.w - 10, inp.y - 12);
   expect(await page.evaluate(() => window.__wc!.hoverLabel)).toBe(inp.id);
