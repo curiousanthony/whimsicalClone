@@ -10,6 +10,7 @@
   import ShortcutSheet from "./ShortcutSheet.svelte";
   import ContextMenu from "./ContextMenu.svelte";
   import LinkPopover from "./LinkPopover.svelte";
+  import NotePanel from "./NotePanel.svelte";
   import type { UiRequest } from "../lib/canvas/arrange";
   import type { Editor } from "../lib/canvas/editor";
   import { isTypingTarget } from "../lib/canvas/keyboard";
@@ -78,6 +79,7 @@
     if (editor.scene.size > 0) editor.zoomToFit();
     const down = (e: KeyboardEvent) => {
       if (isTypingTarget(e.target) || overlay || menuAt) return;
+      if (e.target instanceof Element && e.target.closest(".note-panel")) return;
       // Enter and Space activate a focused control (toolbar buttons, icon options) instead of the canvas.
       const keyTarget = e.target instanceof Element ? e.target : null;
       if (
@@ -126,6 +128,7 @@
   {#if overlay === "commands"}<CommandMenu {editor} {onCheckUpdates} onClose={() => (overlay = null)} />{/if}
   {#if overlay === "shortcuts"}<ShortcutSheet {editor} onClose={() => (overlay = null)} />{/if}
   {#if overlay === "link"}<LinkPopover {editor} onClose={() => (overlay = null)} />{/if}
+  <NotePanel {editor} {version} onNotice={say} />
 </main>
 
 <style>

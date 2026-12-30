@@ -56,8 +56,8 @@ export function noteSearchText(md: string): string {
     let l = raw.trim();
     if (/^(-{3,}|\*{3,}|_{3,})$/.test(l)) continue;
     l = l.replace(/^(>\s?)+/, "");
-    if (/^\[!(WARNING|INFO|QUESTION|TIP|ALARM)\]$/i.test(l)) continue;
-    l = l.replace(/^\[!(WARNING|INFO|QUESTION|TIP|ALARM)\]\s*/i, "");
+    if (/^\[!(WARNING|NOTE|INFO|IMPORTANT|QUESTION|TIP|CAUTION|ALARM)\]$/i.test(l)) continue;
+    l = l.replace(/^\[!(WARNING|NOTE|INFO|IMPORTANT|QUESTION|TIP|CAUTION|ALARM)\]\s*/i, "");
     l = l.replace(/^#{1,6}\s+/, "");
     l = l.replace(/^([-*+]|\d+[.)])\s+(\[[ xX]\]\s+)?/, "");
     l = plainMarkdown(l).trim();

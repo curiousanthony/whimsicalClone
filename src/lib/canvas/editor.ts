@@ -519,12 +519,34 @@ export class Editor {
   /** Set by the board view: opens the command menu, shortcut sheet, link popover or board search. */
   onUi: ((r: UiRequest) => void) | null = null;
 
+  /** Element whose Markdown note is currently open in the side panel (#49). */
+  openNoteId: ElementId | null = null;
+
+  openNote(id: ElementId) {
+    const el = this.scene.get(id);
+    if (!el || el.type === "connector") return;
+    if (this.openNoteId === id) return;
+    this.openNoteId = id;
+    this.viewVersion++;
+    this.notify();
+  }
+
+  closeNote() {
+    if (this.openNoteId === null) return;
+    this.openNoteId = null;
+    this.viewVersion++;
+    this.notify();
+  }
+
   // ---------------------------------------------------------------- subscriptions
   subscribe(fn: () => void): () => void {
     this.listeners.add(fn);
     return () => this.listeners.delete(fn);
   }
   private notify() {
+    if (this.openNoteId && !this.scene.get(this.openNoteId)) {
+      this.openNoteId = null;
+    }
     if (this.tableTarget) {
       const target = this.tableTarget;
       const el = this.scene.get(target.id);
