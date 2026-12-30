@@ -195,7 +195,8 @@ describe("wireframe rectangles carry what sits inside", () => {
     const e = setup("diagram");
     const r = rect(e, [200, 200], [600, 500]);
     e.keyDown(key("n"));
-    click(e, 350, 350);
+    // top-left of the sticky lands on the click, so click well inside the rectangle
+    click(e, 300, 260);
     e.keyDown(key("Escape"));
     const s = all(e).find((x) => x.type === "sticky")!;
     expect(s).toBeDefined();

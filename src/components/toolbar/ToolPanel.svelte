@@ -5,6 +5,7 @@
   import FrameIcon from "./FrameIcon.svelte";
   import Keys from "./Keys.svelte";
   import Tip from "./Tip.svelte";
+  import { digitOf } from "../../lib/canvas/digits";
 
   let {
     panel,
@@ -55,9 +56,11 @@
     } else if (e.key === "ArrowUp" && n) {
       e.preventDefault();
       hi = Math.max(0, hi - 1);
-    } else if (/^[1-9]$/.test(e.key) && !q && !e.metaKey && !e.ctrlKey && !e.altKey) {
-      // key chips (frames 1–7, shapes…) arm that item straight away
-      const it = items.find((x) => x.keys?.includes(e.key));
+    } else if (!q && digitOf(e) !== null && /^[1-9]$/.test(String(digitOf(e)))) {
+      // key chips (frames 1–7, shapes…) arm that item straight away; the physical top-row key
+      // counts too, so French AZERTY's unshifted & é " ' ( - è work like 1–7
+      const d = String(digitOf(e));
+      const it = items.find((x) => x.keys?.includes(d));
       if (it?.tool) {
         e.preventDefault();
         e.stopPropagation();

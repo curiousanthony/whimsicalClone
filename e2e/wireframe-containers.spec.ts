@@ -35,7 +35,8 @@ test("wireframe rectangle carries the components inside it; dragging one out rel
   await page.keyboard.press("Escape");
   await deselect(page);
   await page.keyboard.press("p");
-  await page.mouse.click(380, 380);
+  // top-left lands on the click: keep the 220px-wide input inside the rectangle (right edge 560)
+  await page.mouse.click(320, 380);
   await page.keyboard.press("Escape");
   await deselect(page);
   const before = await boxes(page);

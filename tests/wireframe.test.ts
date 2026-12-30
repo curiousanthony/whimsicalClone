@@ -159,8 +159,9 @@ describe("wireframe mode (spec §1.8)", () => {
     e.keyDown(key("b"));
     click(e, 503, 707);
     const b = last(e);
-    expect(b.x).toBe(503 - 44);
-    expect(b.y).toBe(707 - 20);
+    // placed with its top-left corner at the click (Whimsical)
+    expect(b.x).toBe(503);
+    expect(b.y).toBe(707);
   });
 
   it("rectangle is a greyscale wireframe shape and O places a wireframe Circle component", () => {
