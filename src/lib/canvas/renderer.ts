@@ -573,12 +573,12 @@ function drawGhost(ctx: CanvasRenderingContext2D, c: Camera, dpr: number, el: Bo
     ctx.globalAlpha = 0.75;
     drawElement(ctx, { ...el, style: { ...el.style, strokeStyle: "dashed" } }, c.zoom);
   } else {
-    ctx.globalAlpha = 0.55;
+    ctx.globalAlpha = el.type === "mindnode" ? 0.9 : 0.55;
     drawElement(ctx, el, c.zoom);
   }
   ctx.restore();
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  if (el.type === "icon") return;
+  if (el.type === "icon" || el.type === "mindnode") return;
   const r = worldRectToScreen(c, el);
   if (!isLineGhost) strokeScreenRect(ctx, r, COLORS.accent, 1);
   const label = isLineGhost

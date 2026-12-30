@@ -33,7 +33,8 @@ test("mind map built from the keyboard, collapse, no overlaps, survives reload",
     await page.keyboard.press("Escape");
     if (b === "A") {
       await page.keyboard.press("ArrowLeft");
-      await page.keyboard.press("Enter");
+      await page.keyboard.press("Enter"); // enter edit on A
+      await page.keyboard.press("Enter"); // create sibling B
     }
   }
   await page.keyboard.press("Escape");
