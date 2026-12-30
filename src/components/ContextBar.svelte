@@ -230,6 +230,43 @@
     return {};
   }
 
+  function anyPopoverOpen(): boolean {
+    return (
+      paletteOpen ||
+      shapeOpen ||
+      moreOpen ||
+      filterOpen ||
+      !!arrowMenu ||
+      hopMenuOpen ||
+      shapeIconOpen ||
+      connColorOpen ||
+      wireIconOpen ||
+      wireStateOpen ||
+      wireShapeOpen ||
+      sizeMenuOpen ||
+      textSizeOpen
+    );
+  }
+  /**
+   * One popover at a time (Whimsical): pressing any other control of the bar closes the open one,
+   * e.g. the Avatar icon picker closes when the outline is switched to dotted. Presses inside the
+   * open popover, or on the button that opened it (which toggles it), leave it alone.
+   */
+  function onBarPointerDown(e: PointerEvent) {
+    if (!anyPopoverOpen()) return;
+    const t = e.target as HTMLElement | null;
+    if (!t) return;
+    if (
+      t.closest(
+        '[role="menu"], [role="listbox"], [role="dialog"], .palette, .more, .size-pop, .cb-shape-pop, .cb-hop-pop, .cb-icon-picker, .cb-color-pop, .cb-state-menu, .ah-pop',
+      )
+    )
+      return;
+    const btn = t.closest("button");
+    if (btn && (btn.classList.contains("open") || btn.getAttribute("aria-expanded") === "true")) return;
+    closeWirePopovers();
+    filterOpen = false;
+  }
   function closeWirePopovers() {
     paletteOpen = false;
     moreOpen = false;
@@ -771,6 +808,7 @@
     style:left="{toCssPx(info.left, $uiZoomTick)}px"
     role="toolbar"
     aria-label="Selection"
+    onpointerdowncapture={onBarPointerDown}
     onmousedown={(e) => {
       if ((e.target as HTMLElement).tagName !== "INPUT") e.preventDefault();
     }}
