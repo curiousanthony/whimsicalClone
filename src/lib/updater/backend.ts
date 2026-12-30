@@ -33,8 +33,16 @@ export function tauriBackend(beforeRestart?: () => Promise<void>): UpdateBackend
     },
     async relaunch() {
       await beforeRestart?.().catch(() => {});
-      const { relaunch } = await import("@tauri-apps/plugin-process");
-      await relaunch();
+      // Our own restart: on macOS the new instance is opened only after this one has exited, so it
+      // reuses the pinned Dock icon. Tauri's relaunch() opens it while this instance is still alive,
+      // and macOS then gives it a second, unpinned Dock tile (see src-tauri/src/relaunch.rs).
+      const { invoke } = await import("@tauri-apps/api/core");
+      try {
+        await invoke("relaunch_after_update");
+      } catch {
+        const { relaunch } = await import("@tauri-apps/plugin-process");
+        await relaunch();
+      }
     },
   };
 }
