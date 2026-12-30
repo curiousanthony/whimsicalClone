@@ -373,7 +373,7 @@ export function registerArrangeBindings(editor: Editor, ui: (r: UiRequest) => vo
     },
     { id: "link", key: "k", modes, when: has, run: () => ui("link"), label: "Add link" },
     {
-      id: "note",
+      id: "open-note",
       key: "m",
       mod: true,
       shift: true,

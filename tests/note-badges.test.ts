@@ -78,9 +78,46 @@ describe("note badge hit-testing, cursor, and ⌘⇧M", () => {
 
   it("lists Add / open note in keyboard commands under Edit", () => {
     const ed = new Editor(undefined, { mac: true });
-    const cmd = buildCommands(ed).find((c) => c.id === "note");
+    const cmd = buildCommands(ed).find((c) => c.id === "open-note");
     expect(cmd).toBeDefined();
     expect(cmd!.group).toBe("Edit");
     expect(cmd!.keys).toBe("⇧⌘M");
+  });
+
+  it("opens freshly placed standalone note in panel and keeps panel consistent across attach and detach", () => {
+    const ed = new Editor();
+    const shape = makeRect({ x: 300, y: 100, w: 180, h: 90 }, { text: "Target" });
+    ed.scene.transact("add", (tx) => tx.add(shape));
+
+    // Place a standalone note with the Note tool -> opens immediately in panel
+    ed.setTool("note");
+    const ev = (x: number, y: number) => ({
+      x,
+      y,
+      button: 0,
+      shiftKey: false,
+      altKey: false,
+      metaKey: false,
+      ctrlKey: false,
+    });
+    ed.pointerDown(ev(50, 100));
+    ed.pointerUp(ev(50, 100));
+    const placedId = [...ed.scene.selection][0]!;
+    expect(ed.scene.get(placedId)?.type).toBe("note");
+    expect(ed.openNoteId).toBe(placedId);
+
+    // Drag the standalone note onto the shape -> panel follows onto the shape
+    ed.pointerDown(ev(80, 120));
+    ed.pointerMove(ev(360, 140));
+    ed.pointerUp(ev(360, 140));
+    expect(ed.scene.get(placedId)).toBeUndefined();
+    expect(ed.scene.get(shape.id)?.note).toBeDefined();
+    expect(ed.openNoteId).toBe(shape.id);
+
+    // Detach note while open -> panel follows onto the new standalone card
+    ed.scene.setSelection([shape.id]);
+    const detachedId = ed.detachSelectedNote();
+    expect(detachedId).toBeTruthy();
+    expect(ed.openNoteId).toBe(detachedId);
   });
 });

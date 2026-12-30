@@ -138,12 +138,17 @@ test("I, the toolbar and All tools arm the Note tool; a click places a title-onl
   expect(Math.abs(s[0]!.y - 250)).toBeLessThanOrEqual(8);
   expect(s[0]!.h).toBe(48);
   expect(await page.evaluate(() => window.__wc!.tool)).toBe("select");
+  // Placing a standalone note opens the side panel right away so you can type immediately.
+  await expect(page.getByTestId("note-panel")).toBeVisible();
 
   await page.keyboard.press("Escape");
+  await expect(page.getByTestId("note-panel")).toBeHidden();
   await page.getByRole("navigation", { name: "Tools" }).getByRole("button", { name: /^Note/ }).click();
   expect(await page.evaluate(() => window.__wc!.tool)).toBe("note");
   const at2 = await screen(page, 300, 420);
   await page.mouse.click(at2.x, at2.y);
+  await expect(page.getByTestId("note-panel")).toBeVisible();
+  await page.keyboard.press("Escape");
 
   await page.keyboard.press("/");
   await page.keyboard.type("note");
@@ -153,9 +158,58 @@ test("I, the toolbar and All tools arm the Note tool; a click places a title-onl
   await page.mouse.click(at3.x, at3.y);
   s = await scene(page);
   expect(s.filter((e) => e.type === "note")).toHaveLength(3);
+  await expect(page.getByTestId("note-panel")).toBeVisible();
+  await page.keyboard.press("Escape");
 
   await page.keyboard.press("ControlOrMeta+z");
   expect((await scene(page)).filter((e) => e.type === "note")).toHaveLength(2);
+});
+
+test("panel stays consistent across fresh placement, drag-to-attach and Detach note", async ({ page }) => {
+  await newBoard(page);
+  // Place a real rectangle to attach onto
+  await page.keyboard.press("r");
+  const rectAt = await screen(page, 520, 240);
+  await page.mouse.click(rectAt.x, rectAt.y);
+  await page.keyboard.type("Core Drive 1");
+  await page.keyboard.press("Escape");
+  const targetShape = (await scene(page)).find((e) => e.type === "shape")!;
+  const targetId = targetShape.id;
+
+  // Place a standalone note -> opens immediately in panel, ready to type
+  await page.keyboard.press("i");
+  const at = await screen(page, 180, 260);
+  await page.mouse.click(at.x, at.y);
+  const panel = page.getByTestId("note-panel");
+  await expect(panel).toBeVisible();
+  await page.locator('[data-testid="note-editor"] .ProseMirror').waitFor({ state: "visible" });
+  await page.keyboard.type("# Epic Meaning");
+  await page.waitForTimeout(650);
+
+  const noteCard = (await scene(page)).find((e) => e.type === "note")!;
+  expect(noteCard.markdown).toContain("Epic Meaning");
+
+  // Drag the standalone note onto the target shape while panel is open
+  await drag(
+    page,
+    await screen(page, noteCard.x + 80, noteCard.y + 24),
+    await screen(page, targetShape.x + targetShape.w / 2, targetShape.y + targetShape.h / 2),
+  );
+  await expect(panel).toBeVisible();
+  expect(await page.evaluate(() => window.__wc!.openNoteId)).toBe(targetId);
+  await expect(panel).toContainText("Core Drive 1");
+  await expect(panel).toContainText("Epic Meaning");
+
+  // Detach note while panel is open -> panel follows onto the new standalone card
+  await page.getByRole("button", { name: "Detach note" }).click();
+  await expect(panel).toBeVisible();
+  const afterDetach = await scene(page);
+  const detached = afterDetach.find((e) => e.type === "note");
+  expect(detached).toBeDefined();
+  expect(afterDetach.find((e) => e.id === targetId)?.note).toBeNull();
+  expect(await page.evaluate(() => window.__wc!.openNoteId)).toBe(detached!.id);
+  await expect(panel).toContainText("Standalone note");
+  await expect(panel).toContainText("Epic Meaning");
 });
 
 test("dragging a standalone note onto an element attaches it; undo restores both; survives reload", async ({

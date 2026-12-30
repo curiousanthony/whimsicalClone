@@ -104,10 +104,9 @@
       clearTimeout(commitTimer);
       commitTimer = null;
     }
-    if (!id) return;
-    const md = pendingMd ?? (sourceMode ? sourceText : (handle?.getMarkdown() ?? null));
+    if (!id || pendingMd === null) return;
+    const md = pendingMd;
     pendingMd = null;
-    if (md === null) return;
     const el = editor.scene.get(id);
     if (!el || el.type === "connector") return;
     const current = normalizeNoteMarkdown(noteMarkdownOf(el) ?? "");
@@ -689,6 +688,7 @@
 
   .milkdown-host :global(.ProseMirror) {
     outline: none;
+    white-space: pre-wrap;
     min-height: 280px;
     font-size: 14.5px;
     line-height: 1.55;

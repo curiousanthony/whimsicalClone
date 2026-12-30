@@ -478,9 +478,10 @@
     // Centre on the measured width: multi-selection bars with align buttons are much wider than 460 px.
     const measuredW = barEl ? barEl.offsetWidth : 0;
     const barW = measuredW ? measuredW * zr : 460;
+    const rightLimit = editor.openNoteId ? Math.max(240, editor.viewport.w - 456) : editor.viewport.w;
     let left = measuredW
-      ? Math.max(80, Math.min(editor.viewport.w - barW - 60, b.x + b.w / 2 - barW / 2))
-      : Math.max(80, Math.min(editor.viewport.w - 560, b.x + b.w / 2 - 230));
+      ? Math.max(80, Math.min(rightLimit - barW - (editor.openNoteId ? 0 : 60), b.x + b.w / 2 - barW / 2))
+      : Math.max(80, Math.min(rightLimit - (editor.openNoteId ? 460 : 560), b.x + b.w / 2 - 230));
     // Keep an upward connection and its arrowhead visible: move the bar when it would hide
     // the preview or the existing connector above the selected element.
     if (!mindOnly && sel.length === 1 && first.type !== "connector" && top < b.y) {
@@ -537,7 +538,7 @@
             p.top >= 56 &&
             p.top + height <= editor.viewport.h - 22 &&
             p.left >= 60 &&
-            p.left + barW <= editor.viewport.w - 12,
+            p.left + barW <= rightLimit - 12,
         );
         const score = (p: { left: number; top: number }) =>
           connections.reduce(

@@ -28,7 +28,7 @@ import {
   makeSticky,
   makeText,
 } from "./elements";
-import { NOTE_CARD_SIZE, appendNoteMarkdown, canHoldNote, detachNote, makeNote } from "./notes";
+import { NOTE_CARD_SIZE, addNote, appendNoteMarkdown, canHoldNote, detachNote, makeNote } from "./notes";
 import {
   connectorLayout,
   distToPolyline,
@@ -146,7 +146,6 @@ import {
   linkBadge,
   noteBadge,
 } from "./renderer";
-import { addNote, canHoldNote } from "./notes";
 import {
   SHAPE_KINDS,
   hasText,
@@ -1804,6 +1803,7 @@ export class Editor {
     this.dropContainerId = null;
     this.noteDropTargetId = null;
     let editAfter: ElementId | null = null;
+    let openNoteAfter: ElementId | null = null;
     switch (i.kind) {
       case "draw": {
         this.liveStroke = null;
@@ -1926,7 +1926,9 @@ export class Editor {
           const world = screenToWorld(this.camera, { x: p.x, y: p.y });
           const target = noteId ? this.noteAttachTargetAt(world, noteId) : null;
           if (i.tx && noteId && target) {
+            const wasOpen = this.openNoteId === noteId;
             this.attachNoteInTx(i.tx, noteId, target.id);
+            if (wasOpen) this.openNoteId = target.id;
             i.tx.commit([target.id]);
             break;
           }
@@ -1993,6 +1995,7 @@ export class Editor {
           i.tool === "wire:tooltip" ||
           i.tool === "wire:tag";
         if (id && typeInto) editAfter = id;
+        if (id && i.tool === "note") openNoteAfter = id;
         this.tool = "select";
         this.panel = null;
         break;
@@ -2035,6 +2038,9 @@ export class Editor {
       const part = this.pendingEditPart;
       this.pendingEditPart = null;
       this.startEditing(editAfter, part ?? undefined);
+    }
+    if (openNoteAfter) {
+      this.openNote(openNoteAfter);
     }
     this.notify();
   }
@@ -2499,7 +2505,12 @@ export class Editor {
   detachSelectedNote(): ElementId | null {
     if (!this.guard() || this.scene.selection.size !== 1) return null;
     const id = [...this.scene.selection][0]!;
+    const wasOpen = this.openNoteId === id;
     const newId = detachNote(this.scene, id);
+    if (wasOpen && newId) {
+      this.openNoteId = newId;
+      this.viewVersion++;
+    }
     this.notify();
     return newId;
   }

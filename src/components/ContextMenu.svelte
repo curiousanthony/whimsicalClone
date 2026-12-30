@@ -274,14 +274,14 @@
     one?.type === "note" && {
       label: "Open note",
       icon: StickyNote,
-      keys: keysOf("note"),
+      keys: keysOf("open-note"),
       run: () => editor.openNote(one.id),
     },
     one &&
       canHoldNote(one) && {
         label: one.note ? "Open note" : "Add note",
         icon: StickyNote,
-        keys: keysOf("note"),
+        keys: keysOf("open-note"),
         run: () => editor.openOrCreateNote(one.id),
       },
     one &&
