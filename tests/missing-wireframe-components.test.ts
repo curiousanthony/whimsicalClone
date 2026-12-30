@@ -135,6 +135,22 @@ describe("Missing Whimsical wireframe components", () => {
     expect(restored.kind).toBe("block");
   });
 
+  it("Convert To Text keeps the Markdown note attached to the component", () => {
+    const e = setup();
+    e.setTool("wire:lorem");
+    click(e, 400, 300);
+    const el = lastWire(e);
+    e.scene.transact("Add note", (tx) =>
+      tx.update(el.id, { note: { markdown: "# Keep me", pinned: false } }),
+    );
+    e.convertLoremToText(el.id);
+    const converted = e.scene.get(el.id) as TextElement;
+    expect(converted.type).toBe("text");
+    expect(converted.note?.markdown).toBe("# Keep me");
+    e.undo();
+    expect((e.scene.get(el.id) as WireElement).note?.markdown).toBe("# Keep me");
+  });
+
   it("Circle (O) defaults to 120x120 outline circle and does not open text editor", () => {
     const e = setup();
     e.keyDown(key("o"));

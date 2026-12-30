@@ -8,6 +8,7 @@ import { distToSegment, flatten, pointAt, sidePoint } from "./connectors";
 import type { Guide } from "./snapping";
 import { MIND_PAD, MIND_STUB, mindIconSpace, mindToggle } from "./mindmap";
 import { drawIcon } from "./icons";
+import { noteTitle } from "./notes";
 import { drawStroke } from "./strokes";
 import {
   FRAME_TITLE,
@@ -36,6 +37,7 @@ import type {
   StrokeElement,
   Arrowhead,
   BoardElement,
+  NoteElement,
   ConnectorElement,
   ElementId,
   MindNodeElement,
@@ -105,6 +107,8 @@ export interface RenderState {
   targetId?: ElementId | null;
   /** Rectangle that would receive the elements being dragged (blue outline). */
   dropContainerId?: ElementId | null;
+  /** Element a dragged standalone note would attach to (blue outline). */
+  noteDropTargetId?: ElementId | null;
   /** Gray preview arrow (+ ghost shape) shown while hovering a quick-add trigger. */
   quickPreview?: {
     connector: ConnectorElement;
@@ -116,6 +120,10 @@ export interface RenderState {
   dotsFor?: ElementId | null;
   hoverDot?: Side | null;
   hoverTabEnd?: boolean;
+  /** Element whose note badge is hovered. */
+  hoverNoteBadgeId?: ElementId | null;
+  /** Element whose note is currently open in the side panel. */
+  openNoteId?: ElementId | null;
   /** Sides of `dotsFor` that already carry a connector. */
   usedSides?: ReadonlySet<Side>;
 }
@@ -160,9 +168,11 @@ export function renderScene(ctx: CanvasRenderingContext2D, s: RenderState): Rend
       continue;
     }
     jumpScene = s.elements;
+    // a standalone note held over an attach target turns translucent, so the target's highlight shows through
+    const faded = !!s.noteDropTargetId && el.type === "note" && !!s.selection?.has(id);
     drawElement(
       ctx,
-      el,
+      faded ? { ...el, style: { ...el.style, opacity: el.style.opacity * 0.45 } } : el,
       c.zoom,
       id === s.editingId,
       id === s.editingId ? s.editingPart : null,
@@ -193,6 +203,10 @@ export function renderScene(ctx: CanvasRenderingContext2D, s: RenderState): Rend
   if (s.dropContainerId) {
     const el = s.elements[s.dropContainerId];
     if (el) mindOrOutline(ctx, c, el, COLORS.accent, 2);
+  }
+  if (s.noteDropTargetId) {
+    const el = s.elements[s.noteDropTargetId];
+    if (el) drawNoteDropTarget(ctx, c, el);
   }
   // hovering a component label: text cursor plus Whimsical's thin blue outline around the whole
   // component, label included (reference wireframe-ux item 6)
@@ -308,7 +322,8 @@ export function renderScene(ctx: CanvasRenderingContext2D, s: RenderState): Rend
         drawHandles(
           ctx,
           b,
-          sel.length === 1 && sel[0]!.type === "wire" && wireResizeMode(sel[0]!) === "horizontal"
+          sel.length === 1 &&
+            ((sel[0]!.type === "wire" && wireResizeMode(sel[0]!) === "horizontal") || sel[0]!.type === "note")
             ? ["w", "e"]
             : CORNER_HANDLES,
         );
@@ -507,6 +522,44 @@ export function renderScene(ctx: CanvasRenderingContext2D, s: RenderState): Rend
     ctx.stroke();
     drawIcon(ctx, "link", { x: b.x - 5.5, y: b.y - 5.5, w: 11, h: 11 }, COLORS.accent, "outline");
   }
+  // note badges: a small white disc with a note icon on elements that carry a Markdown note (#49).
+  // Top-left corner, so it never meets the link badge (top-right) or a mind map's fold circle (right).
+  // Sections and frames carry their title along the top edge, so their badge sits bottom-left.
+  if (c.zoom >= NOTE_BADGE_MIN_ZOOM) {
+    for (const id of s.order) {
+      const el = s.elements[id];
+      if (!el || el.type === "connector" || el.type === "note" || !el.note) continue;
+      if (el.type === "mindnode" && el.hidden) continue;
+      const b = noteBadge(c, el);
+      if (b.x < -20 || b.y < -20 || b.x > width + 20 || b.y > height + 20) continue;
+      const hovered = s.hoverNoteBadgeId === el.id;
+      const open = s.openNoteId === el.id;
+      const r = hovered ? NOTE_BADGE_R + 1.5 : NOTE_BADGE_R;
+      ctx.save();
+      if (hovered || open) {
+        ctx.shadowColor = "rgba(123, 79, 224, 0.25)";
+        ctx.shadowBlur = 6;
+        ctx.shadowOffsetY = 1;
+      }
+      ctx.beginPath();
+      ctx.arc(b.x, b.y, r, 0, Math.PI * 2);
+      ctx.fillStyle = open ? "#7b4fe0" : hovered ? "#f2ecfc" : "#ffffff";
+      ctx.fill();
+      ctx.restore();
+      ctx.beginPath();
+      ctx.arc(b.x, b.y, r, 0, Math.PI * 2);
+      ctx.lineWidth = hovered || open ? 1.5 : 1;
+      ctx.strokeStyle = hovered || open ? "#7b4fe0" : "rgba(41, 56, 69, 0.18)";
+      ctx.stroke();
+      drawIcon(
+        ctx,
+        "sticky-note",
+        { x: b.x - 5.5, y: b.y - 5.5, w: 11, h: 11 },
+        open ? "#ffffff" : "#7b4fe0",
+        "outline",
+      );
+    }
+  }
   if (s.dotsFor) {
     const el = s.elements[s.dotsFor];
     if (el) drawDots(ctx, c, el, s.hoverDot ?? null, s.usedSides, !!s.quickPreview?.branched);
@@ -671,6 +724,9 @@ export function drawElement(
       break;
     case "stroke":
       drawStroke(ctx, el);
+      break;
+    case "note":
+      drawNoteCard(ctx, el, zoom);
       break;
   }
   ctx.globalAlpha = 1;
@@ -1698,6 +1754,21 @@ export function sideDir(s: Side): Point {
  * shape-following blue outline + thin center guide lines + blue center dot with translucent halo.
  * Images omit the outer outline (19i); text places the target dot on its top midpoint (19f).
  */
+/**
+ * Drop target of a standalone note being dragged onto it: Whimsy's blue outline with a light blue
+ * wash, so it reads as "drop here to attach" and not as a connector target (no centre dot).
+ */
+function drawNoteDropTarget(ctx: CanvasRenderingContext2D, c: Camera, el: BoardElement) {
+  const r = worldRectToScreen(c, el);
+  ctx.save();
+  ctx.beginPath();
+  ctx.roundRect(r.x - 3, r.y - 3, r.w + 6, r.h + 6, 6);
+  ctx.fillStyle = "rgba(36, 132, 212, 0.12)";
+  ctx.fill();
+  ctx.restore();
+  mindOrOutline(ctx, c, el, COLORS.accent, 2.5);
+}
+
 function drawConnectorTarget(ctx: CanvasRenderingContext2D, c: Camera, el: BoardElement) {
   const isImage = el.type === "wire" && el.kind === "image";
   if (!isImage) mindOrOutline(ctx, c, el, COLORS.accent, 2);
@@ -1857,4 +1928,76 @@ export const LINK_BADGE_R = 9;
 export function linkBadge(c: Camera, el: BoardElement): { x: number; y: number } {
   const r = worldRectToScreen(c, el);
   return { x: r.x + r.w + 2, y: r.y - 2 };
+}
+
+export const NOTE_BADGE_R = 9;
+/** Note badges are hidden when zoomed out far, like the issue's 30% threshold. */
+export const NOTE_BADGE_MIN_ZOOM = 0.3;
+
+/** Screen centre of an element's note badge: top-left corner, or bottom-left for sections and frames. */
+export function noteBadge(c: Camera, el: BoardElement): { x: number; y: number } {
+  const r = worldRectToScreen(c, el);
+  if (el.type === "section" || el.type === "frame") return { x: r.x - 2, y: r.y + r.h + 2 };
+  return { x: r.x - 2, y: r.y - 2 };
+}
+
+/** Standalone note, title-only card (Anthony's choice): a white card with a note icon and the title. */
+function drawNoteCard(ctx: CanvasRenderingContext2D, el: NoteElement, zoom: number) {
+  const radius = 6;
+  ctx.save();
+  if (zoom * el.w > 40) {
+    ctx.shadowColor = "rgba(41, 56, 69, 0.14)";
+    ctx.shadowBlur = 8 * zoom;
+    ctx.shadowOffsetY = 2 * zoom;
+  }
+  ctx.beginPath();
+  ctx.roundRect(el.x, el.y, el.w, el.h, radius);
+  ctx.fillStyle = el.style.fill && el.style.fill !== "transparent" ? el.style.fill : "#ffffff";
+  ctx.fill();
+  ctx.restore();
+  if (el.style.strokeWidth > 0 && el.style.stroke !== "transparent") {
+    ctx.beginPath();
+    ctx.roundRect(el.x + 0.5, el.y + 0.5, Math.max(0, el.w - 1), Math.max(0, el.h - 1), radius);
+    ctx.lineWidth = el.style.strokeWidth;
+    ctx.strokeStyle = el.style.stroke || "#d5dde5";
+    ctx.stroke();
+  }
+  const pad = 12;
+  const icon = Math.min(18, Math.max(10, el.h - 2 * pad));
+  const showIcon = el.w > icon + 2 * pad + 20;
+  if (showIcon) {
+    drawIcon(
+      ctx,
+      "sticky-note",
+      { x: el.x + pad, y: el.y + (el.h - icon) / 2, w: icon, h: icon },
+      "#7b4fe0",
+      "outline",
+    );
+  }
+  const size = 16;
+  if (size * zoom < 4) return;
+  const left = el.x + pad + (showIcon ? icon + 8 : 0);
+  const maxW = el.x + el.w - pad - left;
+  if (maxW <= 4) return;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(left, el.y, maxW, el.h);
+  ctx.clip();
+  ctx.font = "600 " + size + "px " + FONT_FAMILY;
+  ctx.fillStyle = COLORS.ink;
+  ctx.textBaseline = "middle";
+  ctx.textAlign = "left";
+  let title = noteTitle(el.markdown ?? "");
+  if (ctx.measureText(title).width > maxW) {
+    let lo = 1;
+    let hi = title.length;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (ctx.measureText(title.slice(0, mid) + "…").width <= maxW) lo = mid;
+      else hi = mid - 1;
+    }
+    title = title.slice(0, lo).trimEnd() + "…";
+  }
+  ctx.fillText(title, left, el.y + el.h / 2 + 1);
+  ctx.restore();
 }

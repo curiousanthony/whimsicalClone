@@ -61,9 +61,12 @@
       guides: editor.guides.length ? editor.guides : placement.guides,
       targetId: editor.targetId,
       dropContainerId: editor.dropContainerId,
+      noteDropTargetId: editor.noteDropTargetId,
       dotsFor: editor.isTransforming || editor.interactionKind === "marquee" ? null : editor.triggerHost,
       hoverDot: editor.hoverDot,
       hoverTabEnd: editor.hoverTabEnd,
+      hoverNoteBadgeId: editor.hoverNoteBadgeId,
+      openNoteId: editor.openNoteId,
       usedSides: editor.triggerHost ? editor.usedSides(editor.triggerHost) : undefined,
       // wireframe mode hides the dot grid (and snaps to whole pixels), spec §1.8
       showGrid: editor.mode !== "wireframe",
@@ -187,6 +190,21 @@
     onpointerdown={(e) => {
       if (e.button === 2) return;
       const q = pointer(e);
+      // Note badges are painted above link badges, so when the two overlap the note badge wins.
+      const noteBadgeId =
+        e.button === 0 &&
+        !editor.spaceHeld &&
+        !editor.zHeld &&
+        editor.tool === "select" &&
+        editor.mode !== "drawing" &&
+        !editor.handleAt(q)
+          ? editor.noteBadgeAt(q)
+          : null;
+      if (noteBadgeId) {
+        editor.scene.setSelection([noteBadgeId]);
+        editor.openNote(noteBadgeId);
+        return;
+      }
       const link = editor.tool === "select" && editor.mode !== "drawing" ? editor.linkAt(q) : null;
       if (link) {
         openLink(link).catch((err) => onNotice?.(String(err)));

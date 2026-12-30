@@ -28,6 +28,7 @@ import {
   makeSticky,
   makeText,
 } from "./elements";
+import { NOTE_CARD_SIZE, addNote, appendNoteMarkdown, canHoldNote, detachNote, makeNote } from "./notes";
 import {
   connectorLayout,
   distToPolyline,
@@ -135,7 +136,16 @@ function distToSegment(p: Point, a: Point, b: Point): number {
 }
 import { textBox } from "./shapes";
 import { DRAW_CURSORS } from "./cursors";
-import { LINK_BADGE_R, SECTION_TITLE, dotPositions, isDark, linkBadge } from "./renderer";
+import {
+  LINK_BADGE_R,
+  NOTE_BADGE_MIN_ZOOM,
+  NOTE_BADGE_R,
+  SECTION_TITLE,
+  dotPositions,
+  isDark,
+  linkBadge,
+  noteBadge,
+} from "./renderer";
 import {
   SHAPE_KINDS,
   hasText,
@@ -174,6 +184,8 @@ export const QUICK_ADD_SIBLING_GAP = 56;
 /** Object snapping distance, in screen pixels. */
 export const SNAP_DISTANCE = 6;
 export const MIN_SIZE = 4;
+/** Narrowest a standalone note card can be resized to (icon + a few title letters). */
+export const NOTE_MIN_W = 96;
 
 /** Tools available in Phase 2; later phases register more ids. */
 export type Tool =
@@ -181,7 +193,7 @@ export type Tool =
 
 export const isShapeTool = (t: Tool): t is ShapeKind => (SHAPE_KINDS as readonly string[]).includes(t);
 /** Tools that place an element by click or drag. */
-const CREATE_TOOL_SET = new Set<string>([...SHAPE_KINDS, "text", "sticky", "section", "mindmap"]);
+const CREATE_TOOL_SET = new Set<string>([...SHAPE_KINDS, "text", "sticky", "note", "section", "mindmap"]);
 const CREATE_TOOLS = {
   has: (t: string) => CREATE_TOOL_SET.has(t) || isWireTool(t) || isFrameTool(t) || isIconTool(t),
 };
@@ -381,6 +393,7 @@ export function makeForTool(
   if (isShapeTool(tool)) return makeShape(tool, r);
   if (isIconTool(tool)) return makeIcon(tool.slice(5), r, icon.variant, icon.colour);
   if (tool === "sticky") return makeSticky(r);
+  if (tool === "note") return makeNote(r);
   if (tool === "section") return makeSection(r);
   if (isWireTool(tool)) return makeWire(wireKindOf(tool), r);
   if (isFrameTool(tool)) return makeFrame(deviceOf(tool), r);
@@ -395,6 +408,7 @@ export function defaultSizeFor(tool: string): { w: number; h: number } {
   if (isShapeTool(tool)) return SHAPE_SIZES[tool];
   if (isIconTool(tool)) return { w: ICON_DEFAULT.size, h: ICON_DEFAULT.size };
   if (tool === "sticky") return STICKY_SIZE;
+  if (tool === "note") return NOTE_CARD_SIZE;
   if (tool === "section") return SECTION_DEFAULT;
   if (isWireTool(tool)) return WIRE_SIZES[wireKindOf(tool)];
   if (isFrameTool(tool)) return DEVICE_SIZES[deviceOf(tool)];
@@ -405,6 +419,7 @@ export function defaultSizeFor(tool: string): { w: number; h: number } {
 const TOOL_LABEL: Record<string, string> = {
   text: "Add text",
   sticky: "Add sticky note",
+  note: "Add note",
   section: "Add section",
   mindmap: "Add mind map",
 };
@@ -519,12 +534,68 @@ export class Editor {
   /** Set by the board view: opens the command menu, shortcut sheet, link popover or board search. */
   onUi: ((r: UiRequest) => void) | null = null;
 
+  /** Element whose Markdown note is currently open in the side panel (#49). */
+  openNoteId: ElementId | null = null;
+  /** Element whose note badge is currently hovered. */
+  hoverNoteBadgeId: ElementId | null = null;
+  /** Registered by NotePanel: flushes any debounced Markdown edit into the scene immediately. */
+  flushNote: (() => void) | null = null;
+
+  /** Element id whose note badge is under a screen point, if any (topmost first). */
+  noteBadgeAt(screen: Point): ElementId | null {
+    if (this.camera.zoom < NOTE_BADGE_MIN_ZOOM) return null;
+    const order = this.scene.data.order;
+    for (let i = order.length - 1; i >= 0; i--) {
+      const el = this.scene.data.elements[order[i]!]!;
+      if (!el || el.type === "connector" || el.type === "note" || !el.note) continue;
+      if (el.type === "mindnode" && el.hidden) continue;
+      const b = noteBadge(this.camera, el);
+      if (Math.hypot(screen.x - b.x, screen.y - b.y) <= NOTE_BADGE_R + 2) return el.id;
+    }
+    return null;
+  }
+
+  /** Opens an element's note in the side panel, creating an empty attached note if needed (⌘⇧M). */
+  openOrCreateNote(id?: ElementId): boolean {
+    const targetId = id ?? (this.scene.selection.size === 1 ? [...this.scene.selection][0] : undefined);
+    if (!targetId) return false;
+    const el = this.scene.get(targetId);
+    if (!el || el.type === "connector") return false;
+    if (el.type === "note") {
+      this.openNote(el.id);
+      return true;
+    }
+    if (!canHoldNote(el)) return false;
+    if (!el.note) addNote(this.scene, el.id, "");
+    this.openNote(el.id);
+    return true;
+  }
+
+  openNote(id: ElementId) {
+    const el = this.scene.get(id);
+    if (!el || el.type === "connector") return;
+    if (this.openNoteId === id) return;
+    this.openNoteId = id;
+    this.viewVersion++;
+    this.notify();
+  }
+
+  closeNote() {
+    if (this.openNoteId === null) return;
+    this.openNoteId = null;
+    this.viewVersion++;
+    this.notify();
+  }
+
   // ---------------------------------------------------------------- subscriptions
   subscribe(fn: () => void): () => void {
     this.listeners.add(fn);
     return () => this.listeners.delete(fn);
   }
   private notify() {
+    if (this.openNoteId && !this.scene.get(this.openNoteId)) {
+      this.openNoteId = null;
+    }
     if (this.tableTarget) {
       const target = this.tableTarget;
       const el = this.scene.get(target.id);
@@ -618,6 +689,13 @@ export class Editor {
       this.tool === "select" &&
       this.pointerScreen &&
       this.mindToggleAt(this.toWorld(this.pointerScreen))
+    )
+      return "pointer";
+    if (
+      i.kind === "idle" &&
+      this.tool === "select" &&
+      this.mode !== "drawing" &&
+      (this.hoverNoteBadgeId || (this.pointerScreen && this.linkAt(this.pointerScreen)))
     )
       return "pointer";
     if (this.editingTabsEndAvailable() && this.hoverTabEnd) return "pointer";
@@ -1145,6 +1223,13 @@ export class Editor {
     const b = this.selectionScreenBounds();
     if (!b) return null;
     if (sel.length === 1 && sel[0]!.type === "wire" && wireHasNoCornerHandles(sel[0]!)) return null;
+    if (sel.length === 1 && sel[0]!.type === "note") {
+      for (const h of ["w", "e"] as Handle[]) {
+        const p = handlePoint(b, h);
+        if (Math.abs(p.x - screen.x) <= HANDLE_HIT && Math.abs(p.y - screen.y) <= HANDLE_HIT) return h;
+      }
+      return null;
+    }
     if (sel.length === 1 && sel[0]!.type === "wire" && wireResizeMode(sel[0]!) === "horizontal") {
       if (isWireTabs(sel[0]) && this.editedTabs()) return null;
       // Horizontal-only wireframe components resize width from left/right handles only (Whimsical).
@@ -1512,6 +1597,10 @@ export class Editor {
         return this.startEditing(hit.id, "label");
       }
     }
+    if (hit && hit.type === "note") {
+      this.openNote(hit.id);
+      return;
+    }
     if (hit && hasText(hit) && !hit.locked) return this.startEditing(hit.id);
     if (!hit) {
       const el = makeText({
@@ -1536,6 +1625,13 @@ export class Editor {
         this.hoverTabEnd = !!this.tabEndHandleAt(screen);
         const handle =
           this.tool === "select" && !this.editingTabsEndAvailable() ? this.handleAt(screen) : null;
+        const nextNoteBadge =
+          this.tool === "select" && this.mode !== "drawing" && !handle ? this.noteBadgeAt(screen) : null;
+        if (nextNoteBadge !== this.hoverNoteBadgeId) {
+          this.hoverNoteBadgeId = nextNoteBadge;
+          this.viewVersion++;
+          this.notify();
+        }
         const inkTool = this.mode === "drawing" && this.draw.tool !== "lasso";
         const dotsFor = handle || inkTool ? null : this.dotsTarget(screen, world);
         if (dotsFor !== this.dotsFor) this.dotsFor = dotsFor;
@@ -1707,7 +1803,9 @@ export class Editor {
     this.guides = [];
     this.targetId = null;
     this.dropContainerId = null;
+    this.noteDropTargetId = null;
     let editAfter: ElementId | null = null;
+    let openNoteAfter: ElementId | null = null;
     switch (i.kind) {
       case "draw": {
         this.liveStroke = null;
@@ -1825,6 +1923,18 @@ export class Editor {
           }
         }
         if (i.tx) this.liftWireContentsIn(i.tx);
+        {
+          const noteId = i.tx ? this.draggedNote(i.ids) : null;
+          const world = screenToWorld(this.camera, { x: p.x, y: p.y });
+          const target = noteId ? this.noteAttachTargetAt(world, noteId) : null;
+          if (i.tx && noteId && target) {
+            const wasOpen = this.openNoteId === noteId;
+            this.attachNoteInTx(i.tx, noteId, target.id);
+            if (wasOpen) this.openNoteId = target.id;
+            i.tx.commit([target.id]);
+            break;
+          }
+        }
         i.tx?.commit();
         break;
       case "connector-label":
@@ -1887,6 +1997,7 @@ export class Editor {
           i.tool === "wire:tooltip" ||
           i.tool === "wire:tag";
         if (id && typeInto) editAfter = id;
+        if (id && i.tool === "note") openNoteAfter = id;
         this.tool = "select";
         this.panel = null;
         break;
@@ -1930,6 +2041,9 @@ export class Editor {
       this.pendingEditPart = null;
       this.startEditing(editAfter, part ?? undefined);
     }
+    if (openNoteAfter) {
+      this.openNote(openNoteAfter);
+    }
     this.notify();
   }
 
@@ -1940,6 +2054,7 @@ export class Editor {
     this.guides = [];
     this.targetId = null;
     this.dropContainerId = null;
+    this.noteDropTargetId = null;
     switch (i.kind) {
       case "move":
         i.tx?.cancel();
@@ -2074,6 +2189,10 @@ export class Editor {
   pointerScreen: Point | null = null;
   private lastPointer: PointerInput | null = null;
   pointerLeave() {
+    if (this.hoverNoteBadgeId) {
+      this.hoverNoteBadgeId = null;
+      this.viewVersion++;
+    }
     this.hoverTabEnd = false;
     const hadLabel = this.hoverLabel !== null;
     this.hoverLabel = null;
@@ -2300,6 +2419,103 @@ export class Editor {
       } else i.tx.update(id, { x: o.x + dx, y: o.y + dy });
     }
     this.dropContainerId = this.containersOn ? this.receivingRectangle(i.ids) : null;
+    // a lone standalone note dragged over an element: outline that element as the attach target
+    const noteId = i.tx ? this.draggedNote(i.ids) : null;
+    this.noteDropTargetId = noteId ? (this.noteAttachTargetAt(world, noteId)?.id ?? null) : null;
+  }
+
+  /** Element a dragged standalone note would attach to on release (blue outline). */
+  noteDropTargetId: ElementId | null = null;
+
+  /** The standalone note being dragged on its own (connectors selected with it don't count). */
+  private draggedNote(ids: ElementId[]): ElementId | null {
+    const els = ids.map((id) => this.scene.get(id)).filter((e): e is BoardElement => !!e);
+    const notes = els.filter((e) => e.type === "note");
+    if (notes.length !== 1 || els.some((e) => e.type !== "note" && e.type !== "connector")) return null;
+    return notes[0]!.id;
+  }
+
+  /**
+   * Element under `world` that a standalone note can attach to: anything except connectors and
+   * other notes. Connectors are looked through; sections and frames only count on their title or
+   * border, as when clicking them, so a note can still be moved around inside a section.
+   */
+  private noteAttachTargetAt(world: Point, noteId: ElementId): BoardElement | null {
+    const skip = new Set<ElementId>([noteId]);
+    for (let n = 0; n < 50; n++) {
+      const hit = this.hitTest(world, { skip });
+      if (!hit) return null;
+      if (hit.type === "connector") {
+        skip.add(hit.id);
+        continue;
+      }
+      if (!canHoldNote(hit)) return null;
+      // A section or frame only takes a note on its title or border, where a click selects it:
+      // dropping a note on the empty body inside just moves the note there.
+      if ((hit.type === "section" || hit.type === "frame") && !this.onContainerEdge(hit, world)) return null;
+      return hit;
+    }
+    return null;
+  }
+
+  private onContainerEdge(el: BoardElement, world: Point): boolean {
+    const edge = 6 / this.camera.zoom;
+    const onBorder =
+      world.x - el.x < edge ||
+      el.x + el.w - world.x < edge ||
+      world.y - el.y < edge ||
+      el.y + el.h - world.y < edge;
+    if (onBorder) return true;
+    if (el.type === "section")
+      return onSectionTab(el, world) || (world.y >= el.y && world.y <= el.y + SECTION_TITLE.height);
+    if (el.type === "frame")
+      return world.y < el.y && world.y >= el.y - FRAME_TITLE.height && world.x <= el.x + Math.min(el.w, 240);
+    return false;
+  }
+
+  /**
+   * Attaches `noteId` to `targetId` inside the open move transaction, so the drag and the attach
+   * are one undo step. Connectors attached to the note follow it onto the target.
+   */
+  private attachNoteInTx(tx: Transaction, noteId: ElementId, targetId: ElementId) {
+    const n = this.scene.get(noteId);
+    const t = this.scene.get(targetId);
+    if (!n || n.type !== "note" || !canHoldNote(t)) return;
+    const incoming = n.markdown ?? "";
+    const existing = t!.note && typeof t!.note.markdown === "string" ? t!.note.markdown : null;
+    tx.update(targetId, {
+      note:
+        existing !== null
+          ? { ...t!.note!, markdown: appendNoteMarkdown(existing, incoming) }
+          : { markdown: incoming, pinned: false },
+    });
+    for (const cid of this.scene.connectorsOf(noteId)) {
+      const c = this.scene.get(cid);
+      if (c?.type !== "connector") continue;
+      const move = (end: ConnectorElement["start"]) => {
+        if (end.id !== noteId) return end;
+        const other = c.start.id === noteId ? c.end : c.start;
+        // a connector between the note and the target would loop onto itself: free that end
+        return other.id === targetId ? { ...end, id: null, side: null } : { ...end, id: targetId };
+      };
+      tx.update(cid, { start: move(c.start), end: move(c.end) });
+    }
+    tx.remove(noteId);
+  }
+
+  /** "Detach note": turns the selected element's note into a standalone card next to it. */
+  detachSelectedNote(): ElementId | null {
+    if (!this.guard() || this.scene.selection.size !== 1) return null;
+    this.flushNote?.();
+    const id = [...this.scene.selection][0]!;
+    const wasOpen = this.openNoteId === id;
+    const newId = detachNote(this.scene, id);
+    if (wasOpen && newId) {
+      this.openNoteId = newId;
+      this.viewVersion++;
+    }
+    this.notify();
+    return newId;
   }
 
   /**
@@ -2358,6 +2574,15 @@ export class Editor {
         h: Math.max(MIN_SIZE, o.h * sy),
       };
       const el = this.scene.get(id);
+      if (el?.type === "note") {
+        if (r.w < NOTE_MIN_W) {
+          if (p.altKey && i.origins.size === 1) r.x = o.x + (o.w - NOTE_MIN_W) / 2;
+          else if (i.handle.includes("w")) r.x = r.x + r.w - NOTE_MIN_W;
+          r.w = NOTE_MIN_W;
+        }
+        if (i.origins.size === 1) r.y = o.y;
+        r.h = o.h;
+      }
       if (el?.type === "stroke") i.tx.update(id, { pts: scaleStroke(el.pts, o, r) });
       if (el?.type === "wire") {
         if (el.kind === "line") {
@@ -2441,6 +2666,12 @@ export class Editor {
     }
     const r = rectFromPoints(a, b);
     const created = this.scene.get(i.id!);
+    if (created?.type === "note") {
+      const w = Math.max(NOTE_MIN_W, r.w);
+      const x = b.x < a.x ? a.x - w : a.x;
+      i.tx.update(i.id!, { x, y: a.y, w, h: NOTE_CARD_SIZE.h });
+      return;
+    }
     if (created?.type === "wire") {
       const mode = wireResizeMode(created);
       const min = wireMinSize(created);
@@ -2939,6 +3170,8 @@ export class Editor {
     textEl.groupIds = [...el.groupIds];
     if (el.link !== undefined) textEl.link = el.link;
     if (el.thumb !== undefined) textEl.thumb = el.thumb;
+    // The attached Markdown note belongs to the component's identity too.
+    if (el.note !== undefined) textEl.note = { ...el.note };
     const idx = this.scene.data.order.indexOf(el.id);
     this.scene.transact(
       "Convert to text",
@@ -2954,6 +3187,7 @@ export class Editor {
   // ---------------------------------------------------------------- text editing
   /** Starts editing the text of `id` in the HTML overlay (one undo step for the whole edit). */
   startEditing(id: ElementId, part?: WireEditPart) {
+    this.flushNote?.();
     const el = this.scene.get(id);
     if (!el || !hasText(el) || el.locked || this.scene.inTransaction) return;
     if (el.type === "wire") {
@@ -3836,6 +4070,8 @@ export class Editor {
         label,
       })),
       { id: "sticky", key: "n", modes: shapeModes, run: () => this.setTool("sticky"), label: "Sticky note" },
+      // I is free in diagram and wireframe mode (N is the sticky note, M the mind map).
+      { id: "note", key: "i", modes: shapeModes, run: () => this.setTool("note"), label: "Note", ours: true },
       { id: "icons", key: "x", modes: shapeModes, run: () => this.toggleIcons(), label: "Icons" },
       { id: "text", key: "t", modes: shapeModes, run: () => this.setTool("text"), label: "Text" },
       {
@@ -3867,7 +4103,9 @@ export class Editor {
         run: () => {
           const id = [...this.scene.selection][0]!;
           const el = this.scene.get(id);
-          if (el?.type === "wire" && (el.kind === "lorem" || el.kind === "block")) {
+          if (el?.type === "note") {
+            this.openNote(id);
+          } else if (el?.type === "wire" && (el.kind === "lorem" || el.kind === "block")) {
             this.regenerateLorem(id);
           } else {
             this.startEditing(id);

@@ -46,6 +46,11 @@ export interface ElementBase {
   link?: string;
   /** Part of the board's custom thumbnail (right-click ▸ Set as board thumbnail). */
   thumb?: boolean;
+  /**
+   * Markdown note attached to this element (#49). Any element except connectors can hold one.
+   * Stored as Markdown text so the file stays readable for people and AI agents.
+   */
+  note?: ElementNote;
 }
 
 export const SHAPE_KINDS = [
@@ -355,6 +360,26 @@ export interface IconElement extends ElementBase {
   variant: IconVariant;
 }
 
+/** A Markdown note attached to an element. */
+export interface ElementNote {
+  /** Markdown source. Callouts use the \`> [!WARNING]\` syntax (warning, info, question, tip, alarm). */
+  markdown: string;
+  /** Pinned open on the canvas (phase 2). Kept in the file so later builds can use it. */
+  pinned?: boolean;
+}
+
+/**
+ * Standalone Markdown note: the same note with nothing attached (#49). Dragging it onto an
+ * element attaches it. Carries every base field so older builds keep and save it unchanged.
+ */
+export interface NoteElement extends ElementBase {
+  type: "note";
+  /** Markdown source, title included (usually a leading \`# Title\` line). */
+  markdown: string;
+  /** How the card shows on the board. Anthony chose "title" (title-only card). */
+  preview?: "badge" | "title" | "full";
+}
+
 export type BoardElement =
   | IconElement
   | StrokeElement
@@ -365,7 +390,8 @@ export type BoardElement =
   | ConnectorElement
   | MindNodeElement
   | WireElement
-  | FrameElement;
+  | FrameElement
+  | NoteElement;
 
 /** Sections and device frames: painted behind, moving them moves what sits inside. */
 export type ContainerElement = SectionElement | FrameElement;

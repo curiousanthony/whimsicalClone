@@ -16,6 +16,7 @@
   },
   "dependencies": {
     "@lucide/svelte": "1.92.0",
+    "@milkdown/kit": "^7.28.1",
     "@tauri-apps/api": "2.13.0",
     "@tauri-apps/plugin-dialog": "2.9.0",
     "@tauri-apps/plugin-process": "^2.4.0",

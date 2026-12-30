@@ -1,4 +1,5 @@
 import { newId } from "./ids";
+import { normalizeNoteFields } from "./notes";
 import { defaultStyle } from "./style";
 import type {
   Side,
@@ -197,6 +198,10 @@ export function isConnectable(el: BoardElement): boolean {
 
 /** Upgrades elements saved by older versions (Phase 2/3 "rect") and fills missing fields. */
 export function normalizeElement(raw: BoardElement): BoardElement {
+  return normalizeNoteFields(upgradeElement(raw));
+}
+
+function upgradeElement(raw: BoardElement): BoardElement {
   const e = raw as BoardElement & { type: string; radius?: number; text?: string };
   if ((e.type as string) === "rect") {
     return {
@@ -229,7 +234,7 @@ export function normalizeElement(raw: BoardElement): BoardElement {
     if (c.style.stroke === "#4a5a69" && c.style.strokeWidth === 1.5)
       return { ...c, style: { ...c.style, stroke: CONNECTOR_COLOUR, strokeWidth: 4 } };
   }
-  return e;
+  return normalizeNoteFields(e);
 }
 
 export function normalizeScene(d: SceneData): SceneData {
