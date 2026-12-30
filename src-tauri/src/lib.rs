@@ -1,4 +1,5 @@
 mod fsops;
+mod relaunch;
 mod ui_zoom;
 
 use base64::{engine::general_purpose::STANDARD as B64, Engine};
@@ -182,7 +183,8 @@ pub fn run() {
             open_url,
             reveal_in_finder,
             ui_zoom::ui_zoom_step,
-            ui_zoom::ui_zoom_get
+            ui_zoom::ui_zoom_get,
+            relaunch::relaunch_after_update
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
