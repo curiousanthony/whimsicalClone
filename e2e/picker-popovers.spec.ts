@@ -29,6 +29,7 @@ for (const [mode, key, name] of [
     await expect(p).toBeVisible();
     const header = p.locator("header");
     expect(await header.evaluate((el) => getComputedStyle(el).cursor)).toBe("pointer");
+    if (name === "Icons") await expect(header).toHaveCSS("display", "flex");
     const hb = (await header.boundingBox())!;
     await page.mouse.move(hb.x + hb.width - 12, hb.y + hb.height / 2);
     await page.mouse.click(hb.x + hb.width - 12, hb.y + hb.height / 2);

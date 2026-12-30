@@ -194,15 +194,15 @@
     background: #3a4552;
     padding: 4px 6px;
     cursor: pointer;
+    display: flex;
+    align-items: center;
+    gap: 6px;
   }
   header:hover {
     background: #44505e;
   }
   header:hover .close {
     background: rgba(255, 255, 255, 0.1);
-    display: flex;
-    align-items: center;
-    gap: 6px;
   }
   .hint {
     font-size: 12px;
