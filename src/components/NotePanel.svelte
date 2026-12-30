@@ -318,6 +318,15 @@
   });
 </script>
 
+<svelte:window
+  onkeydown={(e) => {
+    if (e.key === "Escape" && targetId && !slashOpen) {
+      e.preventDefault();
+      closePanel();
+    }
+  }}
+/>
+
 {#if targetId && targetEl}
   <aside
     class="note-panel"

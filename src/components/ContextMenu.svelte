@@ -78,6 +78,7 @@
   } from "../lib/canvas/menu";
   import { copyPng, copyText } from "../lib/canvas/exportImage";
   import { childrenOf } from "../lib/canvas/mindmap";
+  import { canHoldNote, deleteNote } from "../lib/canvas/notes";
   import { hasText, type BoardElement } from "../lib/canvas/types";
 
   let {
@@ -270,6 +271,29 @@
       keys: keysOf("editText"),
       run: () => editor.startEditing(one.id),
     },
+    one?.type === "note" && {
+      label: "Open note",
+      icon: StickyNote,
+      keys: keysOf("note"),
+      run: () => editor.openNote(one.id),
+    },
+    one &&
+      canHoldNote(one) && {
+        label: one.note ? "Open note" : "Add note",
+        icon: StickyNote,
+        keys: keysOf("note"),
+        run: () => editor.openOrCreateNote(one.id),
+      },
+    one &&
+      canHoldNote(one) &&
+      !!one.note && {
+        label: "Remove note",
+        icon: Trash2,
+        run: () => {
+          if (editor.openNoteId === one.id) editor.closeNote();
+          deleteNote(editor.scene, one.id);
+        },
+      },
     editable && "sep",
     { label: "Copy style", icon: Paintbrush, keys: keysOf("copy-style"), run: () => copyStyle(editor) },
     {

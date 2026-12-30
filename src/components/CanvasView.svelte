@@ -64,6 +64,8 @@
       dotsFor: editor.isTransforming || editor.interactionKind === "marquee" ? null : editor.triggerHost,
       hoverDot: editor.hoverDot,
       hoverTabEnd: editor.hoverTabEnd,
+      hoverNoteBadgeId: editor.hoverNoteBadgeId,
+      openNoteId: editor.openNoteId,
       usedSides: editor.triggerHost ? editor.usedSides(editor.triggerHost) : undefined,
       // wireframe mode hides the dot grid (and snaps to whole pixels), spec §1.8
       showGrid: editor.mode !== "wireframe",
@@ -190,6 +192,13 @@
       const link = editor.tool === "select" && editor.mode !== "drawing" ? editor.linkAt(q) : null;
       if (link) {
         openLink(link).catch((err) => onNotice?.(String(err)));
+        return;
+      }
+      const noteBadgeId =
+        editor.tool === "select" && editor.mode !== "drawing" ? editor.noteBadgeAt(q) : null;
+      if (noteBadgeId) {
+        editor.scene.setSelection([noteBadgeId]);
+        editor.openNote(noteBadgeId);
         return;
       }
       canvas.setPointerCapture(e.pointerId);

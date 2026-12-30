@@ -372,6 +372,18 @@ export function registerArrangeBindings(editor: Editor, ui: (r: UiRequest) => vo
       ours: true,
     },
     { id: "link", key: "k", modes, when: has, run: () => ui("link"), label: "Add link" },
+    {
+      id: "note",
+      key: "m",
+      mod: true,
+      shift: true,
+      modes,
+      when: () =>
+        editor.scene.selection.size === 1 && !editor.scene.selected().every((e) => e.type === "connector"),
+      run: () => editor.openOrCreateNote(),
+      label: "Add / open note",
+      ours: true,
+    },
     { id: "commands", key: "k", mod: true, run: () => ui("commands"), label: "Command menu" },
     { id: "search", key: "j", mod: true, run: () => ui("search"), label: "Search boards" },
     { id: "shortcuts", key: "?", run: () => ui("shortcuts"), label: "Keyboard shortcuts" },

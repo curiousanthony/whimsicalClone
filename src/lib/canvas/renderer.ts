@@ -118,6 +118,10 @@ export interface RenderState {
   dotsFor?: ElementId | null;
   hoverDot?: Side | null;
   hoverTabEnd?: boolean;
+  /** Element whose note badge is hovered. */
+  hoverNoteBadgeId?: ElementId | null;
+  /** Element whose note is currently open in the side panel. */
+  openNoteId?: ElementId | null;
   /** Sides of `dotsFor` that already carry a connector. */
   usedSides?: ReadonlySet<Side>;
 }
@@ -519,14 +523,32 @@ export function renderScene(ctx: CanvasRenderingContext2D, s: RenderState): Rend
       if (el.type === "mindnode" && el.hidden) continue;
       const b = noteBadge(c, el);
       if (b.x < -20 || b.y < -20 || b.x > width + 20 || b.y > height + 20) continue;
+      const hovered = s.hoverNoteBadgeId === el.id;
+      const open = s.openNoteId === el.id;
+      const r = hovered ? NOTE_BADGE_R + 1.5 : NOTE_BADGE_R;
+      ctx.save();
+      if (hovered || open) {
+        ctx.shadowColor = "rgba(123, 79, 224, 0.25)";
+        ctx.shadowBlur = 6;
+        ctx.shadowOffsetY = 1;
+      }
       ctx.beginPath();
-      ctx.arc(b.x, b.y, NOTE_BADGE_R, 0, Math.PI * 2);
-      ctx.fillStyle = "#ffffff";
+      ctx.arc(b.x, b.y, r, 0, Math.PI * 2);
+      ctx.fillStyle = open ? "#7b4fe0" : hovered ? "#f2ecfc" : "#ffffff";
       ctx.fill();
-      ctx.lineWidth = 1;
-      ctx.strokeStyle = "rgba(41, 56, 69, 0.18)";
+      ctx.restore();
+      ctx.beginPath();
+      ctx.arc(b.x, b.y, r, 0, Math.PI * 2);
+      ctx.lineWidth = hovered || open ? 1.5 : 1;
+      ctx.strokeStyle = hovered || open ? "#7b4fe0" : "rgba(41, 56, 69, 0.18)";
       ctx.stroke();
-      drawIcon(ctx, "sticky-note", { x: b.x - 5.5, y: b.y - 5.5, w: 11, h: 11 }, "#7b4fe0", "outline");
+      drawIcon(
+        ctx,
+        "sticky-note",
+        { x: b.x - 5.5, y: b.y - 5.5, w: 11, h: 11 },
+        open ? "#ffffff" : "#7b4fe0",
+        "outline",
+      );
     }
   }
   if (s.dotsFor) {

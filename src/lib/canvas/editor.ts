@@ -135,7 +135,17 @@ function distToSegment(p: Point, a: Point, b: Point): number {
 }
 import { textBox } from "./shapes";
 import { DRAW_CURSORS } from "./cursors";
-import { LINK_BADGE_R, SECTION_TITLE, dotPositions, isDark, linkBadge } from "./renderer";
+import {
+  LINK_BADGE_R,
+  NOTE_BADGE_MIN_ZOOM,
+  NOTE_BADGE_R,
+  SECTION_TITLE,
+  dotPositions,
+  isDark,
+  linkBadge,
+  noteBadge,
+} from "./renderer";
+import { addNote, canHoldNote } from "./notes";
 import {
   SHAPE_KINDS,
   hasText,
@@ -521,6 +531,38 @@ export class Editor {
 
   /** Element whose Markdown note is currently open in the side panel (#49). */
   openNoteId: ElementId | null = null;
+  /** Element whose note badge is currently hovered. */
+  hoverNoteBadgeId: ElementId | null = null;
+
+  /** Element id whose note badge is under a screen point, if any (topmost first). */
+  noteBadgeAt(screen: Point): ElementId | null {
+    if (this.camera.zoom < NOTE_BADGE_MIN_ZOOM) return null;
+    const order = this.scene.data.order;
+    for (let i = order.length - 1; i >= 0; i--) {
+      const el = this.scene.data.elements[order[i]!]!;
+      if (!el || el.type === "connector" || el.type === "note" || !el.note) continue;
+      if (el.type === "mindnode" && el.hidden) continue;
+      const b = noteBadge(this.camera, el);
+      if (Math.hypot(screen.x - b.x, screen.y - b.y) <= NOTE_BADGE_R + 2) return el.id;
+    }
+    return null;
+  }
+
+  /** Opens an element's note in the side panel, creating an empty attached note if needed (⌘⇧M). */
+  openOrCreateNote(id?: ElementId): boolean {
+    const targetId = id ?? (this.scene.selection.size === 1 ? [...this.scene.selection][0] : undefined);
+    if (!targetId) return false;
+    const el = this.scene.get(targetId);
+    if (!el || el.type === "connector") return false;
+    if (el.type === "note") {
+      this.openNote(el.id);
+      return true;
+    }
+    if (!canHoldNote(el)) return false;
+    if (!el.note) addNote(this.scene, el.id, "");
+    this.openNote(el.id);
+    return true;
+  }
 
   openNote(id: ElementId) {
     const el = this.scene.get(id);
@@ -640,6 +682,13 @@ export class Editor {
       this.tool === "select" &&
       this.pointerScreen &&
       this.mindToggleAt(this.toWorld(this.pointerScreen))
+    )
+      return "pointer";
+    if (
+      i.kind === "idle" &&
+      this.tool === "select" &&
+      this.mode !== "drawing" &&
+      (this.hoverNoteBadgeId || (this.pointerScreen && this.linkAt(this.pointerScreen)))
     )
       return "pointer";
     if (this.editingTabsEndAvailable() && this.hoverTabEnd) return "pointer";
@@ -1534,6 +1583,10 @@ export class Editor {
         return this.startEditing(hit.id, "label");
       }
     }
+    if (hit && hit.type === "note") {
+      this.openNote(hit.id);
+      return;
+    }
     if (hit && hasText(hit) && !hit.locked) return this.startEditing(hit.id);
     if (!hit) {
       const el = makeText({
@@ -1556,6 +1609,13 @@ export class Editor {
         this.pointerScreen = screen;
         this.lastPointer = p;
         this.hoverTabEnd = !!this.tabEndHandleAt(screen);
+        const nextNoteBadge =
+          this.tool === "select" && this.mode !== "drawing" ? this.noteBadgeAt(screen) : null;
+        if (nextNoteBadge !== this.hoverNoteBadgeId) {
+          this.hoverNoteBadgeId = nextNoteBadge;
+          this.viewVersion++;
+          this.notify();
+        }
         const handle =
           this.tool === "select" && !this.editingTabsEndAvailable() ? this.handleAt(screen) : null;
         const inkTool = this.mode === "drawing" && this.draw.tool !== "lasso";
@@ -2096,6 +2156,10 @@ export class Editor {
   pointerScreen: Point | null = null;
   private lastPointer: PointerInput | null = null;
   pointerLeave() {
+    if (this.hoverNoteBadgeId) {
+      this.hoverNoteBadgeId = null;
+      this.viewVersion++;
+    }
     this.hoverTabEnd = false;
     const hadLabel = this.hoverLabel !== null;
     this.hoverLabel = null;
@@ -3889,7 +3953,9 @@ export class Editor {
         run: () => {
           const id = [...this.scene.selection][0]!;
           const el = this.scene.get(id);
-          if (el?.type === "wire" && (el.kind === "lorem" || el.kind === "block")) {
+          if (el?.type === "note") {
+            this.openNote(id);
+          } else if (el?.type === "wire" && (el.kind === "lorem" || el.kind === "block")) {
             this.regenerateLorem(id);
           } else {
             this.startEditing(id);

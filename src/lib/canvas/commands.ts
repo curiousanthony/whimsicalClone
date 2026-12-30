@@ -52,7 +52,10 @@ const GROUPS: [string, RegExp][] = [
   ["Align", /align|distribute/i],
   ["Arrange", /front|back|forward|backward|group|lock|section|grid|tidy/i],
   ["View", /zoom/i],
-  ["Edit", /undo|redo|copy|cut|paste|duplicate|delete|select all|style|link|edit text|deselect/i],
+  [
+    "Edit",
+    /undo|redo|copy|cut|paste|duplicate|delete|select all|style|link|add \/ open note|edit text|deselect/i,
+  ],
 ];
 const groupOf = (label: string) => GROUPS.find(([, re]) => re.test(label))?.[0] ?? "Tools";
 
