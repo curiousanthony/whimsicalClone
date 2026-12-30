@@ -96,6 +96,7 @@ import {
   isWireDisabled,
   lineEndpointsOf,
   linePatchFromPoints,
+  snapLinePoint,
   progressHandlePos,
   sliderKnobPos,
   tabItemsOf,
@@ -1595,8 +1596,10 @@ export class Editor {
         const el = this.scene.get(i.id);
         if (el?.type === "wire" && el.kind === "line") {
           const { p1, p2 } = lineEndpointsOf(el);
-          const a = i.end === "p1" ? world : p1;
-          const b = i.end === "p2" ? world : p2;
+          const fixed = i.end === "p1" ? p2 : p1;
+          const moved = snapLinePoint(fixed, world, p.shiftKey);
+          const a = i.end === "p1" ? moved : p1;
+          const b = i.end === "p2" ? moved : p2;
           i.tx.update(el.id, linePatchFromPoints(a, b));
           this.notify();
         }
@@ -1972,16 +1975,37 @@ export class Editor {
     return this.dress(makeForTool(t, this.placementRect(t, this.toWorld(at), p), this.icon));
   }
 
-  /** Click-placed line: horizontal, ⇧ vertical, ⌘ spans the frame (or section) it was clicked in. */
+  /** Innermost container (frame, section, or wireframe rectangle) enclosing `c`. */
+  private lineContainerAt(c: Point): BoardElement | null {
+    const list = this.scene.ordered();
+    for (let idx = list.length - 1; idx >= 0; idx--) {
+      const el = list[idx]!;
+      if (el.locked) continue;
+      if (!isContainer(el) && !isWireRectangle(el)) continue;
+      if (c.x >= el.x && c.x <= el.x + el.w && c.y >= el.y && c.y <= el.y + el.h) return el;
+    }
+    return null;
+  }
+
+  /**
+   * Click-placed line: inside a container, preview & click produce a horizontal line centered
+   * in the container whose length follows 2 * |cursor.x - centerX| (Whimsical); ⇧ vertical;
+   * ⌘ spans the full frame/section width.
+   */
   private placeLine(c: Point, p: PointerInput): Rect {
     const vertical = p.shiftKey;
     const len = WIRE_SIZES.line.w;
     const t = WIRE_SIZES.line.h;
-    const box = isModPressed(p, this.mac) ? this.hitTest(c, { soft: true }) : null;
-    if (box && isContainer(box))
+    const box = this.lineContainerAt(c);
+    if (isModPressed(p, this.mac) && box && isContainer(box))
       return vertical
         ? { x: Math.round(c.x - t / 2), y: box.y, w: t, h: box.h }
         : { x: box.x, y: Math.round(c.y - t / 2), w: box.w, h: t };
+    if (!vertical && box) {
+      const cx = box.x + box.w / 2;
+      const w = Math.max(40, Math.min(box.w, Math.round(Math.abs(c.x - cx) * 2)));
+      return { x: Math.round(cx - w / 2), y: this.snapValue(c.y - t / 2), w, h: t };
+    }
     return vertical
       ? { x: this.snapValue(c.x - t / 2), y: this.snapValue(c.y - len / 2), w: t, h: len }
       : { x: this.snapValue(c.x - len / 2), y: this.snapValue(c.y - t / 2), w: len, h: t };
@@ -2216,19 +2240,17 @@ export class Editor {
     }
     const a = { x: this.snapValue(i.start.x), y: this.snapValue(i.start.y) };
     const b = { x: this.snapValue(world.x), y: this.snapValue(world.y) };
+    if (i.tool === "wire:line") {
+      const snapped = snapLinePoint(a, b, square);
+      i.tx.update(i.id!, linePatchFromPoints(a, snapped));
+      return;
+    }
     if (square) {
       const s = Math.max(Math.abs(b.x - a.x), Math.abs(b.y - a.y));
       b.x = a.x + Math.sign(b.x - a.x || 1) * s;
       b.y = a.y + Math.sign(b.y - a.y || 1) * s;
     }
     const r = rectFromPoints(a, b);
-    if (i.tool === "wire:line") {
-      // a line follows the drag's main axis and keeps its 12 px hit thickness
-      const t = WIRE_SIZES.line.h;
-      if (r.w >= r.h) i.tx.update(i.id!, { x: r.x, y: a.y - t / 2, w: Math.max(MIN_SIZE, r.w), h: t });
-      else i.tx.update(i.id!, { x: a.x - t / 2, y: r.y, w: t, h: Math.max(MIN_SIZE, r.h) });
-      return;
-    }
     i.tx.update(i.id!, { x: r.x, y: r.y, w: Math.max(MIN_SIZE, r.w), h: Math.max(MIN_SIZE, r.h) });
   }
 

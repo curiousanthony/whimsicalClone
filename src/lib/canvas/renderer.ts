@@ -550,16 +550,26 @@ function drawQuickPreview(
 }
 
 function drawGhost(ctx: CanvasRenderingContext2D, c: Camera, dpr: number, el: BoardElement) {
+  const isLineGhost = el.type === "wire" && el.kind === "line";
   ctx.save();
   ctx.setTransform(dpr * c.zoom, 0, 0, dpr * c.zoom, dpr * c.ox, dpr * c.oy);
-  ctx.globalAlpha = 0.55;
-  drawElement(ctx, el, c.zoom);
+  if (isLineGhost) {
+    ctx.globalAlpha = 0.75;
+    drawElement(ctx, { ...el, style: { ...el.style, strokeStyle: "dashed" } }, c.zoom);
+  } else {
+    ctx.globalAlpha = 0.55;
+    drawElement(ctx, el, c.zoom);
+  }
   ctx.restore();
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   if (el.type === "icon") return;
   const r = worldRectToScreen(c, el);
-  strokeScreenRect(ctx, r, COLORS.accent, 1);
-  const label = Math.round(el.w) + " x " + Math.round(el.h);
+  if (!isLineGhost) strokeScreenRect(ctx, r, COLORS.accent, 1);
+  const label = isLineGhost
+    ? el.h > el.w
+      ? "0 x " + Math.round(el.h)
+      : Math.round(el.w) + " x 0"
+    : Math.round(el.w) + " x " + Math.round(el.h);
   ctx.font = "500 11px " + FONT_FAMILY;
   if (el.type === "frame") {
     // frames are centred on the pointer, so their size sits just below the pointer
