@@ -195,4 +195,69 @@ mod tests {
         assert_eq!(recorded.trim(), "exited --flag two words");
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    #[cfg(unix)]
+    #[test]
+    fn waiter_keeps_waiting_when_the_old_process_lives_longer_than_ten_seconds() {
+        use std::os::unix::fs::PermissionsExt;
+        use std::process::Command;
+        use std::time::{Duration, Instant};
+
+        let dir =
+            std::env::temp_dir().join(format!("whimsy-relaunch-slow-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let marker = dir.join("started.txt");
+        let fake_app = dir.join("fake app");
+        std::fs::write(
+            &fake_app,
+            "#!/bin/sh\nif kill -0 \"$1\" 2>/dev/null; then s=alive; else s=exited; fi\necho \"$s\" > \"$2\"\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&fake_app, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        let mut old = Command::new("sleep").arg("60").spawn().unwrap();
+        let spawned = spawn_waiter(
+            old.id(),
+            None,
+            &fake_app,
+            &[old.id().to_string().into(), marker.clone().into_os_string()],
+        );
+        if let Err(err) = spawned {
+            let _ = old.kill();
+            let _ = old.wait();
+            let _ = std::fs::remove_dir_all(&dir);
+            panic!("could not start the waiter: {err}");
+        }
+
+        let start = Instant::now();
+        let mut started_early = false;
+        while start.elapsed() < Duration::from_secs(11) {
+            if marker.exists() {
+                started_early = true;
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+
+        let _ = old.kill();
+        old.wait().unwrap();
+
+        let start = Instant::now();
+        while !marker.exists() && start.elapsed() < Duration::from_secs(8) {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        std::thread::sleep(Duration::from_millis(100));
+        let recorded = std::fs::read_to_string(&marker);
+        let _ = std::fs::remove_dir_all(&dir);
+
+        assert!(
+            !started_early,
+            "the new instance started while the old one was still alive after several seconds"
+        );
+        assert_eq!(
+            recorded.expect("the waiter never started the app").trim(),
+            "exited"
+        );
+    }
 }
