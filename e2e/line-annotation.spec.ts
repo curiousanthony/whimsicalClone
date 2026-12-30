@@ -28,7 +28,7 @@ test("line preview width follows mouse in frame, snaps H/V, and annotation arrow
   // Place a desktop/window frame
   await page.keyboard.press("f");
   await page.keyboard.press("2");
-  const centerPt = await worldToPage(page, 640, 420);
+  const centerPt = await worldToPage(page, 300, 100);
   await page.mouse.click(centerPt.x, centerPt.y);
   await page.keyboard.press("Escape");
 

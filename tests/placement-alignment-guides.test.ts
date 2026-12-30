@@ -26,21 +26,22 @@ describe("Placement alignment guides before clicking", () => {
     const anchor = makeShape("rect", { x: 300, y: 200, w: 160, h: 80 });
     e.scene.transact("Add anchor", (tx) => tx.add(anchor));
 
-    // 1. Shape (rect) hovering near anchor's center X (380) -> vertical guide at x=380
+    // 1. Shape (rect, default w=192, top-left anchored) hovering so its center X is near anchor's center X (380)
+    // Pointer at x=287 -> snapValue(287)=288 -> centerX=384 (within 6px of 380) -> snaps to 380
     e.setTool("rect");
-    e.pointerMove(pt(383, 420));
+    e.pointerMove(pt(287, 420));
     const shapeGuides = e.placementGuides();
     expect(shapeGuides.some((g) => g.axis === "x" && Math.abs(g.at - 380) < 0.5)).toBe(true);
     // Clicking snaps the placed rect's center to x=380
-    e.pointerDown(pt(383, 420));
-    e.pointerUp(pt(383, 420));
+    e.pointerDown(pt(287, 420));
+    e.pointerUp(pt(287, 420));
     const placedRect = e.scene.ordered()[e.scene.ordered().length - 1]!;
     expect(placedRect.x + placedRect.w / 2).toBeCloseTo(380, 1);
 
-    // 2. Wireframe component (button) hovering near anchor's left edge (300)
+    // 2. Wireframe component (button, top-left anchored) hovering near anchor's left edge (300)
     e.setMode("wireframe");
-    e.setTool("wire:button"); // default w=88 -> half=44 -> pointer at 346 puts left edge at 302 (within 6px of 300)
-    e.pointerMove(pt(346, 560));
+    e.setTool("wire:button");
+    e.pointerMove(pt(302, 560));
     const wireGuides = e.placementGuides();
     expect(wireGuides.some((g) => g.axis === "x" && Math.abs(g.at - 300) < 0.5)).toBe(true);
 
@@ -50,19 +51,19 @@ describe("Placement alignment guides before clicking", () => {
     const textGuides = e.placementGuides();
     expect(textGuides.some((g) => g.axis === "x" && Math.abs(g.at - 300) < 0.5)).toBe(true);
 
-    // 4. Mind map tool hovering near anchor's center Y (240)
+    // 4. Mind map tool (top-left anchored) hovering near anchor's top edge (200)
     e.setMode("diagram");
     e.setTool("mindmap");
-    e.pointerMove(pt(680, 242));
+    e.pointerMove(pt(680, 202));
     const mindGuides = e.placementGuides();
-    expect(mindGuides.some((g) => g.axis === "y" && Math.abs(g.at - 240) < 0.5)).toBe(true);
+    expect(mindGuides.some((g) => g.axis === "y" && Math.abs(g.at - 200) < 0.5)).toBe(true);
 
-    // 5. Frame tool hovering near anchor's center X (380)
+    // 5. Frame tool (top-left anchored) hovering near anchor's left edge (300)
     e.setMode("wireframe");
     e.setTool("frame:iphone");
-    e.pointerMove(pt(382, 500));
+    e.pointerMove(pt(302, 500));
     const frameGuides = e.placementGuides();
-    expect(frameGuides.some((g) => g.axis === "x" && Math.abs(g.at - 380) < 0.5)).toBe(true);
+    expect(frameGuides.some((g) => g.axis === "x" && Math.abs(g.at - 300) < 0.5)).toBe(true);
 
     // 6. Select tool -> no placement guides
     e.setTool("select");

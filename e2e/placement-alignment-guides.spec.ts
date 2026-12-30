@@ -22,7 +22,7 @@ test("alignment guides show before placement and click snaps to them", async ({ 
   await newBoard(page);
   await page.evaluate(() => window.__wc!.setCamera({ zoom: 1, ox: 0, oy: 0 }));
 
-  // Place first rectangle
+  // Place first rectangle (top-left anchored at 400, 260)
   await page.keyboard.press("r");
   const p1 = await worldToPage(page, 400, 260);
   await page.mouse.click(p1.x, p1.y);
@@ -34,9 +34,9 @@ test("alignment guides show before placement and click snaps to them", async ({ 
   });
   const cx = first.x + first.w / 2;
 
-  // Arm Rectangle tool again and hover 3px off first's center X -> guides appear
+  // Arm Rectangle tool again and hover 3px off first's left edge -> guides appear
   await page.keyboard.press("r");
-  const p2 = await worldToPage(page, cx + 3, first.y + 220);
+  const p2 = await worldToPage(page, first.x + 3, first.y + 220);
   await page.mouse.move(p2.x, p2.y, { steps: 6 });
 
   const guides = await page.evaluate(() => window.__wc!.placementGuides());
@@ -44,7 +44,7 @@ test("alignment guides show before placement and click snaps to them", async ({ 
     guides.some((g) => g.axis === "x" && (Math.abs(g.at - cx) < 1 || Math.abs(g.at - first.x) < 1)),
   ).toBe(true);
 
-  // Click -> placed rect snaps to exact center X of first rect
+  // Click -> placed rect snaps to exact left edge (and center X) of first rect
   await page.mouse.click(p2.x, p2.y);
   await page.keyboard.press("Escape");
   const second = await page.evaluate(() => {
@@ -52,5 +52,6 @@ test("alignment guides show before placement and click snaps to them", async ({ 
     const r = list[list.length - 1]!;
     return { x: r.x, w: r.w };
   });
+  expect(Math.abs(second.x - first.x)).toBeLessThanOrEqual(1);
   expect(Math.abs(second.x + second.w / 2 - cx)).toBeLessThanOrEqual(1);
 });
