@@ -13,6 +13,7 @@ import {
   annotationArrowTip,
   drawFrame,
   drawWire,
+  dropdownShowsMenu,
   isWireTabs,
   MAX_WIRE_TABS,
   tabItemsOf,
@@ -27,6 +28,7 @@ import {
   starsHandlePos,
   tooltipArrowHandlePos,
   wireHasNoCornerHandles,
+  wireResizeMode,
   wireVisualRect,
 } from "./wireframe";
 import type {
@@ -169,15 +171,7 @@ export function renderScene(ctx: CanvasRenderingContext2D, s: RenderState): Rend
   // Open dropdown menus extend below the control and should stay readable above elements placed there.
   for (const id of s.order) {
     const el = s.elements[id];
-    if (
-      !el ||
-      el.type !== "wire" ||
-      el.kind !== "dropdown" ||
-      !el.open ||
-      el.disabled ||
-      el.state === "disabled"
-    )
-      continue;
+    if (!el || el.type !== "wire" || !dropdownShowsMenu(el)) continue;
     const vis = wireVisualRect(el);
     if (vis.h <= el.h) continue;
     ctx.save();
@@ -294,7 +288,13 @@ export function renderScene(ctx: CanvasRenderingContext2D, s: RenderState): Rend
         !noCornerHandles &&
         !sel.some((e) => e.locked || e.type === "mindnode")
       )
-        drawHandles(ctx, b, sel.length === 1 && isWireTabs(sel[0]) ? ["w", "e"] : CORNER_HANDLES);
+        drawHandles(
+          ctx,
+          b,
+          sel.length === 1 && sel[0]!.type === "wire" && wireResizeMode(sel[0]!) === "horizontal"
+            ? ["w", "e"]
+            : CORNER_HANDLES,
+        );
       if (s.sizeLabel && !onlyConnectors) {
         const label = s.sizeLabel;
         ctx.font = "500 11px " + FONT_FAMILY;
