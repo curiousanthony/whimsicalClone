@@ -57,7 +57,7 @@
           ? "text"
           : editor.editPart,
       tableTarget: editor.tableTarget,
-      guides: editor.guides,
+      guides: editor.guides.length ? editor.guides : editor.placementGuides(),
       targetId: editor.targetId,
       dropContainerId: editor.dropContainerId,
       dotsFor: editor.isTransforming || editor.interactionKind === "marquee" ? null : editor.triggerHost,

@@ -1981,15 +1981,70 @@ export class Editor {
     return el;
   }
 
-  /** Where a click with `tool` at world point `c` puts the new element (also the cursor preview). */
-  private placementRect(tool: string, c: Point, p: PointerInput): Rect {
-    if (tool === "wire:line") return this.placeLine(c, p);
+  /** Snaps a candidate placement rect to visible elements (edges, centres, equal spacing) and returns guides. */
+  private snapPlacementRect(r: Rect): { rect: Rect; guides: Guide[] } {
+    if (this.backtickHeld) return { rect: r, guides: [] };
+    const view = this.visibleWorld();
+    const others = this.scene
+      .ordered()
+      .filter(
+        (e) => e.type !== "connector" && !(e.type === "mindnode" && e.hidden) && rectsIntersect(view, e),
+      );
+    if (others.length === 0 || others.length >= 600) return { rect: r, guides: [] };
+    const snap = snapToObjects(r, others, SNAP_DISTANCE / this.camera.zoom);
+    let dx = snap.dx;
+    let dy = snap.dy;
+    let guides = snap.guides;
+    const snapX = guides.some((g) => g.axis === "x");
+    const snapY = guides.some((g) => g.axis === "y");
+    const boxes = others.filter((e) => !isContainer(e)).map((e) => ({ x: e.x, y: e.y, w: e.w, h: e.h }));
+    if (boxes.length >= 2) {
+      const sp = snapSpacing(r, boxes, (SNAP_DISTANCE + 2) / this.camera.zoom);
+      if (sp.snappedX && (!snapX || Math.abs(sp.dx) < Math.abs(snap.dx) - 0.01)) {
+        dx = sp.dx;
+        guides = [...guides.filter((g) => g.axis !== "x"), ...sp.guides.filter((g) => g.axis === "y")];
+      }
+      if (sp.snappedY && (!snapY || Math.abs(sp.dy) < Math.abs(snap.dy) - 0.01)) {
+        dy = sp.dy;
+        guides = [
+          ...guides.filter((g) => g.axis !== "y" || !!g.spacing),
+          ...sp.guides.filter((g) => g.axis === "x"),
+        ];
+      }
+    }
+    return { rect: { ...r, x: r.x + dx, y: r.y + dy }, guides };
+  }
+
+  private placementRectWithGuides(tool: string, c: Point, p: PointerInput): { rect: Rect; guides: Guide[] } {
+    if (tool === "wire:line") return this.snapPlacementRect(this.placeLine(c, p));
     const size = tool === "rect" && this.mode === "wireframe" ? { w: 240, h: 168 } : defaultSizeFor(tool);
     // Shapes, components, frames and icons hang from the pointer: the preview's top-left corner
     // sits at the cursor and the click places it there (Whimsical).
     const x = this.snapValue(c.x);
     const y = tool === "text" ? this.snapValue(c.y - 12) : this.snapValue(c.y);
-    return tool === "text" ? { x, y, ...size } : this.alignToNeighbours({ x, y, ...size });
+    return this.snapPlacementRect({ x, y, ...size });
+  }
+
+  /** Where a click with `tool` at world point `c` puts the new element (also the cursor preview). */
+  private placementRect(tool: string, c: Point, p: PointerInput): Rect {
+    return this.placementRectWithGuides(tool, c, p).rect;
+  }
+
+  /** Pink alignment guides shown while a placement tool is armed and hovering over the canvas. */
+  placementGuides(): Guide[] {
+    const at = this.pointerScreen;
+    if (!at || this.interaction.kind !== "idle" || this.mode === "drawing" || this.spaceHeld) return [];
+    const t = this.tool;
+    if (!CREATE_TOOLS.has(t)) return [];
+    const p = this.lastPointer ?? {
+      ...at,
+      button: 0,
+      shiftKey: false,
+      altKey: false,
+      metaKey: false,
+      ctrlKey: false,
+    };
+    return this.placementRectWithGuides(t, this.toWorld(at), p).guides;
   }
 
   /** Pointer over the canvas while idle (screen), for the placement preview; null when it left. */
@@ -2221,39 +2276,6 @@ export class Editor {
       if (!best || r.w * r.h < best.w * best.h) best = r;
     }
     return best?.id ?? null;
-  }
-
-  /** Click-placed elements line up their centre with a nearby element's centre (within 18 screen px). */
-  private alignToNeighbours(r: Rect): Rect {
-    if (this.backtickHeld) return r;
-    const t = 18 / this.camera.zoom;
-    const cx = r.x + r.w / 2;
-    const cy = r.y + r.h / 2;
-    let bx: number | null = null,
-      by: number | null = null,
-      dbx = t,
-      dby = t;
-    // wireframes are mostly left-aligned columns: left edges line up too
-    const lefts = this.mode === "wireframe";
-    const view = this.visibleWorld();
-    for (const o of this.scene.ordered()) {
-      if (o.type === "connector" || isContainer(o) || !rectsIntersect(view, o)) continue;
-      const ox = o.x + o.w / 2;
-      const oy = o.y + o.h / 2;
-      if (Math.abs(ox - cx) < dbx) {
-        dbx = Math.abs(ox - cx);
-        bx = ox - r.w / 2;
-      }
-      if (lefts && Math.abs(o.x - r.x) < dbx) {
-        dbx = Math.abs(o.x - r.x);
-        bx = o.x;
-      }
-      if (Math.abs(oy - cy) < dby) {
-        dby = Math.abs(oy - cy);
-        by = oy;
-      }
-    }
-    return { ...r, x: bx !== null ? bx : r.x, y: by !== null ? by - r.h / 2 : r.y };
   }
 
   /** Sides of `id` that already have a connector attached (no dot is shown there). */
