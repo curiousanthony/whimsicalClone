@@ -13,6 +13,7 @@ export type ToolIcon =
   | "hand"
   | "shapes"
   | "sticky"
+  | "note"
   | "mindmap"
   | "components"
   | "device"
@@ -71,6 +72,7 @@ export const TOOL_GROUPS: Record<Exclude<BoardMode, "drawing">, ToolDef[][]> = {
     [
       { id: "shapes", label: "Shapes", icon: "shapes", keys: ["S"], panel: "shapes" },
       { id: "sticky", label: "Sticky note", icon: "sticky", keys: ["N"] },
+      { id: "note", label: "Note", icon: "note", keys: ["I"] },
       { id: "mindmap", label: "Mind map", icon: "mindmap", keys: ["M"] },
     ],
     SHARED_GROUP,
@@ -80,6 +82,7 @@ export const TOOL_GROUPS: Record<Exclude<BoardMode, "drawing">, ToolDef[][]> = {
     [
       { id: "components", label: "Components", icon: "components", keys: ["E"], panel: "components" },
       { id: "device", label: "Frame", icon: "device", keys: ["F"], panel: "devices" },
+      { id: "note", label: "Note", icon: "note", keys: ["I"] },
     ],
     SHARED_GROUP,
   ],
@@ -176,6 +179,7 @@ PANELS.all = {
   items: [
     ...PANELS.shapes!.items,
     { id: "sticky", label: "Sticky note", keys: ["N"], tool: "sticky" },
+    { id: "note", label: "Note", keys: ["I"], tool: "note" },
     { id: "text", label: "Text", keys: ["T"], tool: "text" },
     { id: "connector", label: "Connector", keys: ["C"], tool: "connector" },
     { id: "section", label: "Section", keys: ["."], tool: "section" },

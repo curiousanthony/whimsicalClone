@@ -61,6 +61,7 @@
       guides: editor.guides.length ? editor.guides : placement.guides,
       targetId: editor.targetId,
       dropContainerId: editor.dropContainerId,
+      noteDropTargetId: editor.noteDropTargetId,
       dotsFor: editor.isTransforming || editor.interactionKind === "marquee" ? null : editor.triggerHost,
       hoverDot: editor.hoverDot,
       hoverTabEnd: editor.hoverTabEnd,

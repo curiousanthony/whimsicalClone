@@ -28,6 +28,7 @@ import {
   makeSticky,
   makeText,
 } from "./elements";
+import { NOTE_CARD_SIZE, appendNoteMarkdown, canHoldNote, detachNote, makeNote } from "./notes";
 import {
   connectorLayout,
   distToPolyline,
@@ -184,6 +185,8 @@ export const QUICK_ADD_SIBLING_GAP = 56;
 /** Object snapping distance, in screen pixels. */
 export const SNAP_DISTANCE = 6;
 export const MIN_SIZE = 4;
+/** Narrowest a standalone note card can be resized to (icon + a few title letters). */
+export const NOTE_MIN_W = 96;
 
 /** Tools available in Phase 2; later phases register more ids. */
 export type Tool =
@@ -191,7 +194,7 @@ export type Tool =
 
 export const isShapeTool = (t: Tool): t is ShapeKind => (SHAPE_KINDS as readonly string[]).includes(t);
 /** Tools that place an element by click or drag. */
-const CREATE_TOOL_SET = new Set<string>([...SHAPE_KINDS, "text", "sticky", "section", "mindmap"]);
+const CREATE_TOOL_SET = new Set<string>([...SHAPE_KINDS, "text", "sticky", "note", "section", "mindmap"]);
 const CREATE_TOOLS = {
   has: (t: string) => CREATE_TOOL_SET.has(t) || isWireTool(t) || isFrameTool(t) || isIconTool(t),
 };
@@ -391,6 +394,7 @@ export function makeForTool(
   if (isShapeTool(tool)) return makeShape(tool, r);
   if (isIconTool(tool)) return makeIcon(tool.slice(5), r, icon.variant, icon.colour);
   if (tool === "sticky") return makeSticky(r);
+  if (tool === "note") return makeNote(r);
   if (tool === "section") return makeSection(r);
   if (isWireTool(tool)) return makeWire(wireKindOf(tool), r);
   if (isFrameTool(tool)) return makeFrame(deviceOf(tool), r);
@@ -405,6 +409,7 @@ export function defaultSizeFor(tool: string): { w: number; h: number } {
   if (isShapeTool(tool)) return SHAPE_SIZES[tool];
   if (isIconTool(tool)) return { w: ICON_DEFAULT.size, h: ICON_DEFAULT.size };
   if (tool === "sticky") return STICKY_SIZE;
+  if (tool === "note") return NOTE_CARD_SIZE;
   if (tool === "section") return SECTION_DEFAULT;
   if (isWireTool(tool)) return WIRE_SIZES[wireKindOf(tool)];
   if (isFrameTool(tool)) return DEVICE_SIZES[deviceOf(tool)];
@@ -415,6 +420,7 @@ export function defaultSizeFor(tool: string): { w: number; h: number } {
 const TOOL_LABEL: Record<string, string> = {
   text: "Add text",
   sticky: "Add sticky note",
+  note: "Add note",
   section: "Add section",
   mindmap: "Add mind map",
 };
@@ -1216,6 +1222,13 @@ export class Editor {
     const b = this.selectionScreenBounds();
     if (!b) return null;
     if (sel.length === 1 && sel[0]!.type === "wire" && wireHasNoCornerHandles(sel[0]!)) return null;
+    if (sel.length === 1 && sel[0]!.type === "note") {
+      for (const h of ["w", "e"] as Handle[]) {
+        const p = handlePoint(b, h);
+        if (Math.abs(p.x - screen.x) <= HANDLE_HIT && Math.abs(p.y - screen.y) <= HANDLE_HIT) return h;
+      }
+      return null;
+    }
     if (sel.length === 1 && sel[0]!.type === "wire" && wireResizeMode(sel[0]!) === "horizontal") {
       if (isWireTabs(sel[0]) && this.editedTabs()) return null;
       // Horizontal-only wireframe components resize width from left/right handles only (Whimsical).
@@ -1789,6 +1802,7 @@ export class Editor {
     this.guides = [];
     this.targetId = null;
     this.dropContainerId = null;
+    this.noteDropTargetId = null;
     let editAfter: ElementId | null = null;
     switch (i.kind) {
       case "draw": {
@@ -1907,6 +1921,16 @@ export class Editor {
           }
         }
         if (i.tx) this.liftWireContentsIn(i.tx);
+        {
+          const noteId = i.tx ? this.draggedNote(i.ids) : null;
+          const world = screenToWorld(this.camera, { x: p.x, y: p.y });
+          const target = noteId ? this.noteAttachTargetAt(world, noteId) : null;
+          if (i.tx && noteId && target) {
+            this.attachNoteInTx(i.tx, noteId, target.id);
+            i.tx.commit([target.id]);
+            break;
+          }
+        }
         i.tx?.commit();
         break;
       case "connector-label":
@@ -2022,6 +2046,7 @@ export class Editor {
     this.guides = [];
     this.targetId = null;
     this.dropContainerId = null;
+    this.noteDropTargetId = null;
     switch (i.kind) {
       case "move":
         i.tx?.cancel();
@@ -2386,6 +2411,97 @@ export class Editor {
       } else i.tx.update(id, { x: o.x + dx, y: o.y + dy });
     }
     this.dropContainerId = this.containersOn ? this.receivingRectangle(i.ids) : null;
+    // a lone standalone note dragged over an element: outline that element as the attach target
+    const noteId = i.tx ? this.draggedNote(i.ids) : null;
+    this.noteDropTargetId = noteId ? (this.noteAttachTargetAt(world, noteId)?.id ?? null) : null;
+  }
+
+  /** Element a dragged standalone note would attach to on release (blue outline). */
+  noteDropTargetId: ElementId | null = null;
+
+  /** The standalone note being dragged on its own (connectors selected with it don't count). */
+  private draggedNote(ids: ElementId[]): ElementId | null {
+    const els = ids.map((id) => this.scene.get(id)).filter((e): e is BoardElement => !!e);
+    const notes = els.filter((e) => e.type === "note");
+    if (notes.length !== 1 || els.some((e) => e.type !== "note" && e.type !== "connector")) return null;
+    return notes[0]!.id;
+  }
+
+  /**
+   * Element under `world` that a standalone note can attach to: anything except connectors and
+   * other notes. Connectors are looked through; sections and frames only count on their title or
+   * border, as when clicking them, so a note can still be moved around inside a section.
+   */
+  private noteAttachTargetAt(world: Point, noteId: ElementId): BoardElement | null {
+    const skip = new Set<ElementId>([noteId]);
+    for (let n = 0; n < 50; n++) {
+      const hit = this.hitTest(world, { skip });
+      if (!hit) return null;
+      if (hit.type === "connector") {
+        skip.add(hit.id);
+        continue;
+      }
+      if (!canHoldNote(hit)) return null;
+      // A section or frame only takes a note on its title or border, where a click selects it:
+      // dropping a note on the empty body inside just moves the note there.
+      if ((hit.type === "section" || hit.type === "frame") && !this.onContainerEdge(hit, world)) return null;
+      return hit;
+    }
+    return null;
+  }
+
+  private onContainerEdge(el: BoardElement, world: Point): boolean {
+    const edge = 6 / this.camera.zoom;
+    const onBorder =
+      world.x - el.x < edge ||
+      el.x + el.w - world.x < edge ||
+      world.y - el.y < edge ||
+      el.y + el.h - world.y < edge;
+    if (onBorder) return true;
+    if (el.type === "section")
+      return onSectionTab(el, world) || (world.y >= el.y && world.y <= el.y + SECTION_TITLE.height);
+    if (el.type === "frame")
+      return world.y < el.y && world.y >= el.y - FRAME_TITLE.height && world.x <= el.x + Math.min(el.w, 240);
+    return false;
+  }
+
+  /**
+   * Attaches `noteId` to `targetId` inside the open move transaction, so the drag and the attach
+   * are one undo step. Connectors attached to the note follow it onto the target.
+   */
+  private attachNoteInTx(tx: Transaction, noteId: ElementId, targetId: ElementId) {
+    const n = this.scene.get(noteId);
+    const t = this.scene.get(targetId);
+    if (!n || n.type !== "note" || !canHoldNote(t)) return;
+    const incoming = n.markdown ?? "";
+    const existing = t!.note && typeof t!.note.markdown === "string" ? t!.note.markdown : null;
+    tx.update(targetId, {
+      note:
+        existing !== null
+          ? { ...t!.note!, markdown: appendNoteMarkdown(existing, incoming) }
+          : { markdown: incoming, pinned: false },
+    });
+    for (const cid of this.scene.connectorsOf(noteId)) {
+      const c = this.scene.get(cid);
+      if (c?.type !== "connector") continue;
+      const move = (end: ConnectorElement["start"]) => {
+        if (end.id !== noteId) return end;
+        const other = c.start.id === noteId ? c.end : c.start;
+        // a connector between the note and the target would loop onto itself: free that end
+        return other.id === targetId ? { ...end, id: null, side: null } : { ...end, id: targetId };
+      };
+      tx.update(cid, { start: move(c.start), end: move(c.end) });
+    }
+    tx.remove(noteId);
+  }
+
+  /** "Detach note": turns the selected element's note into a standalone card next to it. */
+  detachSelectedNote(): ElementId | null {
+    if (!this.guard() || this.scene.selection.size !== 1) return null;
+    const id = [...this.scene.selection][0]!;
+    const newId = detachNote(this.scene, id);
+    this.notify();
+    return newId;
   }
 
   /**
@@ -2444,6 +2560,15 @@ export class Editor {
         h: Math.max(MIN_SIZE, o.h * sy),
       };
       const el = this.scene.get(id);
+      if (el?.type === "note") {
+        if (r.w < NOTE_MIN_W) {
+          if (p.altKey && i.origins.size === 1) r.x = o.x + (o.w - NOTE_MIN_W) / 2;
+          else if (i.handle.includes("w")) r.x = r.x + r.w - NOTE_MIN_W;
+          r.w = NOTE_MIN_W;
+        }
+        r.y = o.y;
+        r.h = o.h;
+      }
       if (el?.type === "stroke") i.tx.update(id, { pts: scaleStroke(el.pts, o, r) });
       if (el?.type === "wire") {
         if (el.kind === "line") {
@@ -2527,6 +2652,12 @@ export class Editor {
     }
     const r = rectFromPoints(a, b);
     const created = this.scene.get(i.id!);
+    if (created?.type === "note") {
+      const w = Math.max(NOTE_MIN_W, r.w);
+      const x = b.x < a.x ? a.x - w : a.x;
+      i.tx.update(i.id!, { x, y: a.y, w, h: NOTE_CARD_SIZE.h });
+      return;
+    }
     if (created?.type === "wire") {
       const mode = wireResizeMode(created);
       const min = wireMinSize(created);
@@ -3922,6 +4053,8 @@ export class Editor {
         label,
       })),
       { id: "sticky", key: "n", modes: shapeModes, run: () => this.setTool("sticky"), label: "Sticky note" },
+      // I is free in diagram and wireframe mode (N is the sticky note, M the mind map).
+      { id: "note", key: "i", modes: shapeModes, run: () => this.setTool("note"), label: "Note", ours: true },
       { id: "icons", key: "x", modes: shapeModes, run: () => this.toggleIcons(), label: "Icons" },
       { id: "text", key: "t", modes: shapeModes, run: () => this.setTool("text"), label: "Text" },
       {
