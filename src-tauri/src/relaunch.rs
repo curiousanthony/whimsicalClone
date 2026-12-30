@@ -18,15 +18,13 @@ use std::path::{Path, PathBuf};
 /// The shell script run by the detached waiter. Arguments: $1 old PID, $2 bundle path (may be empty),
 /// $3 executable path, $4… arguments to pass on to the new instance.
 ///
-/// It waits up to ~10 s (200 × 50 ms) for the old process to exit, then opens the bundle. If there is
+/// It waits until the old process has exited, then opens the bundle. If there is
 /// no bundle (or `open` fails) it starts the executable directly, in its own session when `setsid`
 /// exists (Linux; macOS has no `setsid` binary).
 #[cfg(any(target_os = "macos", all(unix, test)))]
 pub const WAITER_SCRIPT: &str = r#"pid="$1"; bundle="$2"; exe="$3"; shift 3
-n=0
-while kill -0 "$pid" 2>/dev/null && [ "$n" -lt 200 ]; do
+while kill -0 "$pid" 2>/dev/null; do
   sleep 0.05
-  n=$((n + 1))
 done
 if [ -n "$bundle" ] && /usr/bin/open -n "$bundle" --args "$@"; then
   exit 0

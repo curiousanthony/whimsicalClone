@@ -112,10 +112,12 @@ describe("wireframe components have no connection dots", () => {
     e.pointerUp(P(el.x + el.w + 2, el.y + el.h / 2));
   });
 
-  it("diagram shapes keep their triggers", () => {
+  it("diagram shapes show triggers only when selected (never on hover)", () => {
     const e = setup("diagram");
     const el = place(e, "rect", 400, 300);
     e.pointerMove(P(el.x + el.w / 2, el.y + el.h / 2));
+    expect(e.triggerHost).toBeNull();
+    e.scene.setSelection([el.id]);
     expect(e.triggerHost).toBe(el.id);
   });
 });

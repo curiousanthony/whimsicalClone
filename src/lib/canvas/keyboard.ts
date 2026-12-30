@@ -90,7 +90,8 @@ export function matches(b: Binding, e: KeyInput, mode: BoardMode, mac: boolean):
   }
   // digit shortcuts (zoom 0 / 1 / 2): the typed digit, or the physical top-row key, so French
   // AZERTY's unshifted à & é work like 0 / 1 / 2 (same rule as the frame picker)
-  if (/^[0-9]$/.test(b.key) && digitOf(e) === Number(b.key)) return true;
+  if (/^[0-9]$/.test(b.key) && (e.key === b.key || (!e.shiftKey && digitOf(e) === Number(b.key))))
+    return true;
   // non-letter character: compare the character typed, ignore Shift/⌥ needed to produce it
   return e.key === b.key;
 }

@@ -1254,7 +1254,13 @@
       {/if}
     {:else if info.sticky}
       <div class="pal-wrap">
-        <button class="cbtn" aria-label="Colour" onclick={() => (paletteOpen = !paletteOpen)}>
+        <button
+          class="cbtn"
+          class:open={paletteOpen}
+          aria-expanded={paletteOpen}
+          aria-label="Colour"
+          onclick={() => (paletteOpen = !paletteOpen)}
+        >
           <span class="swatch" style:background={info.fill} style:border-color="rgba(41,56,69,.25)"></span>
         </button>
         {#if paletteOpen}
@@ -3159,7 +3165,13 @@
     {:else if info.icon}
       {@const icon = info.icon}
       <div class="pal-wrap">
-        <button class="cbtn" aria-label="Icon colour" onclick={() => (paletteOpen = !paletteOpen)}>
+        <button
+          class="cbtn"
+          class:open={paletteOpen}
+          aria-expanded={paletteOpen}
+          aria-label="Icon colour"
+          onclick={() => (paletteOpen = !paletteOpen)}
+        >
           <span class="swatch" style:background={icon.style.stroke}></span>
         </button>
         {#if paletteOpen}

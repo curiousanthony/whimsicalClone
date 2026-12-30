@@ -19,6 +19,7 @@ import {
   TEXT_DEFAULT_W,
   SECTION_DEFAULT,
   freeEnd,
+  connectionDotSides,
   isConnectable,
   makeConnector,
   makeSection,
@@ -114,6 +115,7 @@ import {
   tooltipBoundsForText,
   wireCanEditText,
   wireHasNoCornerHandles,
+  dropdownShowsMenu,
   wireLabelRect,
   wireMinSize,
   wireResizeMode,
@@ -133,7 +135,7 @@ function distToSegment(p: Point, a: Point, b: Point): number {
 }
 import { textBox } from "./shapes";
 import { DRAW_CURSORS } from "./cursors";
-import { DOT_OFFSET, LINK_BADGE_R, SIDES, SECTION_TITLE, dotPositions, isDark, linkBadge } from "./renderer";
+import { LINK_BADGE_R, SECTION_TITLE, dotPositions, isDark, linkBadge } from "./renderer";
 import {
   SHAPE_KINDS,
   hasText,
@@ -249,11 +251,19 @@ type Interaction =
       wasSelected?: boolean;
       clickWorld?: Point;
     }
-  | { kind: "resize"; tx: Transaction; handle: Handle; bounds0: Rect; origins: Map<ElementId, Rect> }
+  | {
+      kind: "resize";
+      tx: Transaction;
+      handle: Handle;
+      bounds0: Rect;
+      origins: Map<ElementId, Rect>;
+      lineOrigins: Map<ElementId, { p1: Point; p2: Point }>;
+    }
   | {
       kind: "create";
       startScreen: Point;
       start: Point;
+      dragStart: Point;
       tx: Transaction | null;
       id: ElementId | null;
       tool: string;
@@ -775,8 +785,7 @@ export class Editor {
     for (let i = order.length - 1; i >= 0; i--) {
       const el = this.scene.data.elements[order[i]!]!;
       if (opts.skip?.has(el.id)) continue;
-      if (el.type !== "wire" || el.kind !== "dropdown" || !el.open || el.disabled || el.state === "disabled")
-        continue;
+      if (el.type !== "wire" || el.kind !== "dropdown" || !dropdownShowsMenu(el)) continue;
       const vis = wireVisualRect(el);
       if (world.y >= el.y + el.h && rectContainsPoint(vis, world, tol)) return el;
     }
@@ -876,7 +885,10 @@ export class Editor {
       }
       return el;
     }
-    return opts.soft ? section : sectionBody;
+    const softHit = section as BoardElement | null;
+    if (opts.soft) return softHit;
+    if (softHit && softHit.type === "frame" && sectionBody && inside(softHit, sectionBody)) return null;
+    return sectionBody;
   }
 
   /**
@@ -1008,20 +1020,19 @@ export class Editor {
     return c;
   }
 
-  /** Element whose quick-add triggers are drawn: the single selected shape, else the hovered one. */
+  /**
+   * Element whose connection / quick-add dots are drawn (Whimsical section 19):
+   * dots appear ONLY on a single selected eligible element, never on hover.
+   */
   get triggerHost(): ElementId | null {
-    if (this.tool !== "select" || this.editingId || this.mode === "drawing") return this.dotsFor;
+    if (this.tool !== "select" || this.editingId || this.mode === "drawing") return null;
     const sel = this.selectedTriggerHost();
-    return sel ? sel.id : this.dotsFor;
+    return sel ? sel.id : null;
   }
 
-  /**
-   * Wireframe components never show connection dots or quick-add triggers (Whimsical): moving the
-   * mouse around a wireframe must not offer to connect it. Tabs keep their own + end handle.
-   */
+  /** Whether `el` shows connection / quick-add dots when selected (Whimsical section 19). */
   private showsTriggers(el: BoardElement): boolean {
-    if (el.type === "shape" && (el.wireframe || this.mode === "wireframe")) return false;
-    return isConnectable(el) && el.type !== "mindnode" && el.type !== "wire" && !el.locked;
+    return connectionDotSides(el, this.mode).length > 0;
   }
 
   /** The single selected element that shows quick-add triggers, if any. */
@@ -1037,9 +1048,11 @@ export class Editor {
     const host = this.triggerHost;
     const el = host ? this.scene.get(host) : undefined;
     if (!el || isWireTabs(el)) return null;
+    const sides = connectionDotSides(el, this.mode);
+    if (sides.length === 0) return null;
     const pos = dotPositions(this.camera, el);
     // Whimsical keeps the trigger on a side that already has a connector, so a click can branch
-    for (const side of SIDES) {
+    for (const side of sides) {
       const p = pos[side];
       // generous hit area (~20×24px) reaching ~12px outside the edge and a little inside it
       const dx = screen.x - p.x;
@@ -1053,25 +1066,9 @@ export class Editor {
     return null;
   }
 
-  /** Which element should show quick-add triggers for a pointer at `screen`. */
-  private dotsTarget(screen: Point, world: Point): ElementId | null {
-    if (this.tool !== "select" || this.editingId) return null;
-    // a selected shape keeps its four triggers wherever the mouse goes (Whimsical)
-    const sel = this.selectedTriggerHost();
-    if (sel) return sel.id;
-    const cur = this.dotsFor ? this.scene.get(this.dotsFor) : undefined;
-    if (cur && !cur.locked) {
-      const m = (DOT_OFFSET + 12) / this.camera.zoom;
-      if (rectContainsPoint(cur, world, m) && !this.hitOther(world, cur.id)) return cur.id;
-    }
-    const hit = this.hitTest(world);
-    if (hit && this.showsTriggers(hit)) return hit.id;
-    void screen;
-    return null;
-  }
-  private hitOther(world: Point, id: ElementId): boolean {
-    const h = this.hitTest(world);
-    return !!h && h.id !== id && h.type !== "connector";
+  /** Which element should show quick-add triggers (only single selected eligible element). */
+  private dotsTarget(_screen: Point, _world: Point): ElementId | null {
+    return this.triggerHost;
   }
 
   /** Connector end handle under the pointer, when exactly one connector is selected. */
@@ -1215,10 +1212,18 @@ export class Editor {
       return this.notify();
     }
     if (CREATE_TOOLS.has(this.tool)) {
+      const dragStart =
+        this.tool === "wire:line"
+          ? world
+          : (() => {
+              const pr = this.placementRect(this.tool, world, p);
+              return { x: pr.x, y: pr.y };
+            })();
       this.interaction = {
         kind: "create",
         startScreen: screen,
         start: world,
+        dragStart,
         tx: null,
         id: null,
         tool: this.tool,
@@ -1349,6 +1354,12 @@ export class Editor {
     if (handle) {
       const sel = this.scene.selected();
       const tx = this.scene.begin("Resize");
+      const lineOrigins = new Map<ElementId, { p1: Point; p2: Point }>();
+      for (const e of sel) {
+        if (e.type === "wire" && e.kind === "line" && e.p1 && e.p2) {
+          lineOrigins.set(e.id, { p1: { ...e.p1 }, p2: { ...e.p2 } });
+        }
+      }
       this.interaction = {
         kind: "resize",
         tx,
@@ -1357,6 +1368,7 @@ export class Editor {
         origins: new Map(
           sel.filter((e) => e.type !== "connector").map((e) => [e.id, { x: e.x, y: e.y, w: e.w, h: e.h }]),
         ),
+        lineOrigins,
       };
       return this.notify();
     }
@@ -2323,11 +2335,12 @@ export class Editor {
       if (el?.type === "stroke") i.tx.update(id, { pts: scaleStroke(el.pts, o, r) });
       if (el?.type === "wire") {
         if (el.kind === "line") {
-          if (el.p1 && el.p2) {
+          const lo = i.lineOrigins.get(id);
+          if (lo) {
             const lx = o.w > 0 ? r.w / o.w : 1;
             const ly = o.h > 0 ? r.h / o.h : 1;
-            const np1 = { x: r.x + el.p1.x * lx, y: r.y + el.p1.y * ly };
-            const np2 = { x: r.x + el.p2.x * lx, y: r.y + el.p2.y * ly };
+            const np1 = { x: r.x + lo.p1.x * lx, y: r.y + lo.p1.y * ly };
+            const np2 = { x: r.x + lo.p2.x * lx, y: r.y + lo.p2.y * ly };
             i.tx.update(id, linePatchFromPoints(np1, np2));
             continue;
           }
@@ -2337,25 +2350,31 @@ export class Editor {
         } else {
           const mode = wireResizeMode(el);
           const min = wireMinSize(el);
+          const multi = i.origins.size > 1;
           if (mode === "none") {
-            r.x = o.x;
-            r.y = o.y;
+            if (!multi) {
+              r.x = o.x;
+              r.y = o.y;
+            }
             r.w = o.w;
             r.h = o.h;
           } else if (mode === "horizontal") {
-            r.y = o.y;
+            if (!multi) r.y = o.y;
             r.h = Math.max(o.h, min.h);
             if (r.w < min.w) {
-              if (i.handle.includes("w")) r.x = o.x + o.w - min.w;
+              if (p.altKey && !multi) r.x = o.x + (o.w - min.w) / 2;
+              else if (i.handle.includes("w")) r.x = r.x + r.w - min.w;
               r.w = min.w;
             }
           } else {
             if (r.w < min.w) {
-              if (i.handle.includes("w")) r.x = o.x + o.w - min.w;
+              if (p.altKey && !multi) r.x = o.x + (o.w - min.w) / 2;
+              else if (i.handle.includes("w")) r.x = r.x + r.w - min.w;
               r.w = min.w;
             }
             if (r.h < min.h) {
-              if (i.handle.includes("n")) r.y = o.y + o.h - min.h;
+              if (p.altKey && !multi) r.y = o.y + (o.h - min.h) / 2;
+              else if (i.handle.includes("n")) r.y = r.y + r.h - min.h;
               r.h = min.h;
             }
           }
@@ -2375,13 +2394,14 @@ export class Editor {
       if (Math.hypot(screen.x - i.startScreen.x, screen.y - i.startScreen.y) < DRAG_THRESHOLD) return;
       i.tx = this.scene.begin(labelFor(i.tool));
       const el = this.dress(
-        this.withPreviewSeed(makeForTool(i.tool, { x: i.start.x, y: i.start.y, w: 1, h: 1 })),
+        this.withPreviewSeed(makeForTool(i.tool, { x: i.dragStart.x, y: i.dragStart.y, w: 1, h: 1 })),
       );
       if (isContainer(el)) i.tx.add(el, 0);
       else i.tx.add(el);
       i.id = el.id;
     }
-    const a = { x: this.snapValue(i.start.x), y: this.snapValue(i.start.y) };
+    const a =
+      i.tool === "wire:line" ? { x: this.snapValue(i.start.x), y: this.snapValue(i.start.y) } : i.dragStart;
     const b = { x: this.snapValue(world.x), y: this.snapValue(world.y) };
     if (i.tool === "wire:line") {
       const snapped = snapLinePoint(a, b, square);

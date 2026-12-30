@@ -1,5 +1,6 @@
 import { visibleWorldRect, worldRectToScreen, worldToScreen, type Camera } from "./camera";
 import { rectsIntersect } from "./geometry";
+import { connectionDotSides } from "./elements";
 import { handlePoint, type Handle } from "./editor";
 import { shapePath, textBox, isOpenShape } from "./shapes";
 import { FONT_FAMILY, LINE_HEIGHT, fontCss, wrapText } from "./text";
@@ -187,7 +188,7 @@ export function renderScene(ctx: CanvasRenderingContext2D, s: RenderState): Rend
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   if (s.targetId) {
     const el = s.elements[s.targetId];
-    if (el) mindOrOutline(ctx, c, el, COLORS.accent, 2);
+    if (el) drawConnectorTarget(ctx, c, el);
   }
   if (s.dropContainerId) {
     const el = s.elements[s.dropContainerId];
@@ -223,7 +224,7 @@ export function renderScene(ctx: CanvasRenderingContext2D, s: RenderState): Rend
       ctx.lineCap = "round";
       ctx.stroke();
       ctx.restore();
-    } else if (el) {
+    } else if (el && !(el.type === "wire" && el.kind === "image")) {
       mindOrOutline(ctx, c, el, "rgba(41, 135, 215, 0.7)", 1.5);
     }
   }
@@ -1643,8 +1644,8 @@ function drawHandles(ctx: CanvasRenderingContext2D, b: Rect, handles: Handle[] =
   const s = 8;
   ctx.lineWidth = 1;
   for (const h of handles) {
-    if (b.w < 24 && (h === "n" || h === "s")) continue;
-    if (b.h < 24 && (h === "e" || h === "w")) continue;
+    if (handles.length > 2 && b.w < 24 && (h === "n" || h === "s")) continue;
+    if (handles.length > 2 && b.h < 24 && (h === "e" || h === "w")) continue;
     const p = handlePoint(b, h);
     const x = Math.round(p.x - s / 2) + 0.5;
     const y = Math.round(p.y - s / 2) + 0.5;
@@ -1692,6 +1693,55 @@ export function sideDir(s: Side): Point {
         : { x: 1, y: 0 };
 }
 
+/**
+ * Connector-drag target overlay (Whimsical section 19):
+ * shape-following blue outline + thin center guide lines + blue center dot with translucent halo.
+ * Images omit the outer outline (19i); text places the target dot on its top midpoint (19f).
+ */
+function drawConnectorTarget(ctx: CanvasRenderingContext2D, c: Camera, el: BoardElement) {
+  const isImage = el.type === "wire" && el.kind === "image";
+  if (!isImage) mindOrOutline(ctx, c, el, COLORS.accent, 2);
+  const r = worldRectToScreen(c, el);
+  const cx = r.x + r.w / 2;
+  const cy = r.y + r.h / 2;
+  if (el.type === "text") {
+    // 19f: blue dot with halo at top midpoint
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(cx, r.y, 11, 0, Math.PI * 2);
+    ctx.fillStyle = "rgba(41, 135, 215, 0.24)";
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(cx, r.y, 4.5, 0, Math.PI * 2);
+    ctx.fillStyle = COLORS.accent;
+    ctx.fill();
+    ctx.restore();
+    return;
+  }
+  ctx.save();
+  if (el.type !== "mindnode" && el.type !== "icon") {
+    // thin horizontal & vertical center guide lines across the target
+    ctx.strokeStyle = "rgba(215, 75, 110, 0.4)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(r.x, Math.round(cy) + 0.5);
+    ctx.lineTo(r.x + r.w, Math.round(cy) + 0.5);
+    ctx.moveTo(Math.round(cx) + 0.5, r.y);
+    ctx.lineTo(Math.round(cx) + 0.5, r.y + r.h);
+    ctx.stroke();
+  }
+  // center blue dot with translucent halo
+  ctx.beginPath();
+  ctx.arc(cx, cy, 11, 0, Math.PI * 2);
+  ctx.fillStyle = "rgba(41, 135, 215, 0.24)";
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(cx, cy, 4.5, 0, Math.PI * 2);
+  ctx.fillStyle = COLORS.accent;
+  ctx.fill();
+  ctx.restore();
+}
+
 function drawDots(
   ctx: CanvasRenderingContext2D,
   c: Camera,
@@ -1702,8 +1752,10 @@ function drawDots(
 ) {
   void used;
   if (isWireTabs(el)) return;
+  const sides = connectionDotSides(el);
+  if (sides.length === 0) return;
   const pos = dotPositions(c, el);
-  for (const s of SIDES) {
+  for (const s of sides) {
     const p = pos[s];
     const d = sideDir(s);
     ctx.fillStyle = QUICK_ADD_BLUE;

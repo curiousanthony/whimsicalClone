@@ -76,7 +76,12 @@ test("wireframe components show no connection dots; diagram shapes still do", as
     const s = window.__wc!.scene.ordered().find((e) => e.type === "shape")!;
     return { id: s.id, x: s.x, y: s.y, w: s.w, h: s.h };
   });
+  // Hovering unselected diagram shape shows no connection dots (Whimsical section 19)
+  await page.mouse.click(1150, 720);
   await page.mouse.move(shape.x + shape.w / 2, shape.y + shape.h / 2);
+  expect(await page.evaluate(() => window.__wc!.triggerHost)).toBeNull();
+  // Selecting the diagram shape shows its 4 connection dots
+  await page.mouse.click(shape.x + shape.w / 2, shape.y + shape.h / 2);
   expect(await page.evaluate(() => window.__wc!.triggerHost)).toBe(shape.id);
 });
 

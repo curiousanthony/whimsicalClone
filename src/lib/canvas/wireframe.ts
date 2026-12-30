@@ -1383,8 +1383,10 @@ export function fitWidth(el: WireElement, text: string, font: TextStyle = el.fon
       return Math.max(56, tw + boxS + 18);
     }
     case "button": {
-      const pad = el.icon ? 52 : 32;
-      return Math.max(el.w, WIRE_BUTTON_SIZES[wireSizeOf(el)].minW, tw + pad);
+      const v = buttonVariant(el);
+      const pad = v === "text" ? (el.icon ? 28 : 12) : el.icon ? 52 : 32;
+      const minW = v === "text" ? 36 : WIRE_BUTTON_SIZES[wireSizeOf(el)].minW;
+      return Math.max(el.w, minW, tw + pad);
     }
     case "tag": {
       return tagBoundsForText(el, text).w;
@@ -1729,11 +1731,10 @@ export function drawWire(
   editingPart?: "text" | "label" | { tab: number } | { cell: { row: number; col: number } } | null,
   dropdownPass: "all" | "control" | "menu" = "all",
 ) {
-  const minSz = wireMinSize(el);
   const x = el.x;
   const y = el.y;
-  const w = el.kind === "line" ? el.w : Math.max(el.w, minSz.w);
-  const h = el.kind === "line" ? el.h : Math.max(el.h, minSz.h);
+  const w = el.w;
+  const h = el.h;
   const lw = 1.5;
   ctx.lineWidth = lw;
   const tinted = !!el.style.stroke && el.style.stroke.toLowerCase() !== WF.line.toLowerCase();
