@@ -3170,6 +3170,8 @@ export class Editor {
     textEl.groupIds = [...el.groupIds];
     if (el.link !== undefined) textEl.link = el.link;
     if (el.thumb !== undefined) textEl.thumb = el.thumb;
+    // The attached Markdown note belongs to the component's identity too.
+    if (el.note !== undefined) textEl.note = { ...el.note };
     const idx = this.scene.data.order.indexOf(el.id);
     this.scene.transact(
       "Convert to text",

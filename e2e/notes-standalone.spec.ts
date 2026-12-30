@@ -184,7 +184,9 @@ test("panel stays consistent across fresh placement, drag-to-attach and Detach n
   await expect(panel).toBeVisible();
   await page.locator('[data-testid="note-editor"] .ProseMirror').waitFor({ state: "visible" });
   await page.keyboard.type("# Epic Meaning");
-  await page.waitForTimeout(650);
+  await expect
+    .poll(async () => (await scene(page)).find((e) => e.type === "note")?.markdown ?? "")
+    .toContain("Epic Meaning");
 
   const noteCard = (await scene(page)).find((e) => e.type === "note")!;
   expect(noteCard.markdown).toContain("Epic Meaning");
@@ -236,7 +238,11 @@ test("dragging a standalone note onto an element attaches it; undo restores both
   await page.keyboard.press("ControlOrMeta+Shift+z");
   expect((await scene(page)).find((e) => e.id === "a")!.note).toBe("# Epic Meaning notes");
 
-  await page.waitForTimeout(1500);
+  // wait until the note edit is committed and the autosave has written it before reloading
+  await expect
+    .poll(async () => (await scene(page)).find((e) => e.id === "a")?.note ?? "")
+    .toBe("# Epic Meaning notes");
+  await expect(page.locator(".status")).toHaveText("Saved");
   await page.reload();
   await page.getByRole("listitem").first().getByRole("button", { name: /^Open/ }).click();
   await page.waitForFunction(() => !!window.__wc);
@@ -359,6 +365,12 @@ test("standalone notes resize in width only, duplicate, copy/paste, group, delet
   s = await scene(page);
   expect(s.find((e) => e.id === "n2")).toBeUndefined();
   expect(s.find((e) => e.id === "b")!.note).toBe("# Bartle types");
+  // the connector survives and now runs from the shape; its other end is freed, not left on deleted n2
+  const connAfter = s.find((e) => e.id === conn!.id);
+  expect(connAfter).toBeTruthy();
+  expect([connAfter!.start, connAfter!.end]).toContain("b");
+  expect([connAfter!.start, connAfter!.end]).not.toContain("n2");
+  expect([connAfter!.start, connAfter!.end].filter((x) => x == null)).toHaveLength(1);
 
   // delete a standalone note
   c = await centerOf(page, "n3");
