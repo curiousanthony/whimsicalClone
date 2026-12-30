@@ -107,6 +107,8 @@ export interface RenderState {
   targetId?: ElementId | null;
   /** Rectangle that would receive the elements being dragged (blue outline). */
   dropContainerId?: ElementId | null;
+  /** Element a dragged standalone note would attach to (blue outline). */
+  noteDropTargetId?: ElementId | null;
   /** Gray preview arrow (+ ghost shape) shown while hovering a quick-add trigger. */
   quickPreview?: {
     connector: ConnectorElement;
@@ -162,9 +164,11 @@ export function renderScene(ctx: CanvasRenderingContext2D, s: RenderState): Rend
       continue;
     }
     jumpScene = s.elements;
+    // a standalone note held over an attach target turns translucent, so the target's highlight shows through
+    const faded = !!s.noteDropTargetId && el.type === "note" && !!s.selection?.has(id);
     drawElement(
       ctx,
-      el,
+      faded ? { ...el, style: { ...el.style, opacity: el.style.opacity * 0.45 } } : el,
       c.zoom,
       id === s.editingId,
       id === s.editingId ? s.editingPart : null,
@@ -195,6 +199,10 @@ export function renderScene(ctx: CanvasRenderingContext2D, s: RenderState): Rend
   if (s.dropContainerId) {
     const el = s.elements[s.dropContainerId];
     if (el) mindOrOutline(ctx, c, el, COLORS.accent, 2);
+  }
+  if (s.noteDropTargetId) {
+    const el = s.elements[s.noteDropTargetId];
+    if (el) drawNoteDropTarget(ctx, c, el);
   }
   // hovering a component label: text cursor plus Whimsical's thin blue outline around the whole
   // component, label included (reference wireframe-ux item 6)
@@ -310,7 +318,8 @@ export function renderScene(ctx: CanvasRenderingContext2D, s: RenderState): Rend
         drawHandles(
           ctx,
           b,
-          sel.length === 1 && sel[0]!.type === "wire" && wireResizeMode(sel[0]!) === "horizontal"
+          sel.length === 1 &&
+            ((sel[0]!.type === "wire" && wireResizeMode(sel[0]!) === "horizontal") || sel[0]!.type === "note")
             ? ["w", "e"]
             : CORNER_HANDLES,
         );
@@ -1723,6 +1732,21 @@ export function sideDir(s: Side): Point {
  * shape-following blue outline + thin center guide lines + blue center dot with translucent halo.
  * Images omit the outer outline (19i); text places the target dot on its top midpoint (19f).
  */
+/**
+ * Drop target of a standalone note being dragged onto it: Whimsy's blue outline with a light blue
+ * wash, so it reads as "drop here to attach" and not as a connector target (no centre dot).
+ */
+function drawNoteDropTarget(ctx: CanvasRenderingContext2D, c: Camera, el: BoardElement) {
+  const r = worldRectToScreen(c, el);
+  ctx.save();
+  ctx.beginPath();
+  ctx.roundRect(r.x - 3, r.y - 3, r.w + 6, r.h + 6, 6);
+  ctx.fillStyle = "rgba(36, 132, 212, 0.12)";
+  ctx.fill();
+  ctx.restore();
+  mindOrOutline(ctx, c, el, COLORS.accent, 2.5);
+}
+
 function drawConnectorTarget(ctx: CanvasRenderingContext2D, c: Camera, el: BoardElement) {
   const isImage = el.type === "wire" && el.kind === "image";
   if (!isImage) mindOrOutline(ctx, c, el, COLORS.accent, 2);

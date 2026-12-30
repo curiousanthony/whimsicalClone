@@ -17,6 +17,7 @@
     Trash2,
     X,
     Funnel,
+    Unplug,
     ChevronDown,
   } from "@lucide/svelte";
   import type { Editor } from "../lib/canvas/editor";
@@ -620,6 +621,13 @@
       editingWire: !!editingWire,
       editPart: editor.editPart,
       tableTarget: editor.tableTarget,
+      // one element (not a connector or a note card) carrying an attached note
+      hasNote:
+        sel.length === 1 &&
+        first.type !== "connector" &&
+        first.type !== "note" &&
+        !!first.note &&
+        !first.locked,
     };
   });
 
@@ -3654,6 +3662,17 @@
       <span class="csep"></span>
     {/if}
     {#if info.shapes || info.conn || info.wire}{@render arrangeControls()}{/if}
+    {#if info.hasNote}
+      <button
+        class="cbtn txt detach-note"
+        aria-label="Detach note"
+        use:barTip={"Detach note"}
+        onclick={() => editor.detachSelectedNote()}
+      >
+        <Unplug size={18} strokeWidth={1.67} />
+        <span>Detach note</span>
+      </button>
+    {/if}
     {#if info.count < 2 && !(info.wire && (textMode || info.editingWire || (info.wire.kind === "table" && info.tableTarget))) && !((info.shapes || info.conn) && (textMode || info.editingShape || info.editingConn))}
       {#if info.wire?.kind !== "map"}<span class="csep"></span>{/if}
       <button
@@ -4312,6 +4331,13 @@
   }
   .cbtn.txt:has(> :global(svg)) {
     padding: 0 4px;
+  }
+  .detach-note {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 8px;
+    white-space: nowrap;
   }
   .cbtn.wide {
     padding: 0 9px;
