@@ -1933,12 +1933,10 @@ export class Editor {
   private placementRect(tool: string, c: Point, p: PointerInput): Rect {
     if (tool === "wire:line") return this.placeLine(c, p);
     const size = tool === "rect" && this.mode === "wireframe" ? { w: 240, h: 168 } : defaultSizeFor(tool);
-    if (isFrameTool(tool)) {
-      // frames: preview and click both centre the frame on the pointer (Whimsical)
-      return { x: this.snapValue(c.x - size.w / 2), y: this.snapValue(c.y - size.h / 2), ...size };
-    }
-    const x = tool === "text" ? this.snapValue(c.x) : this.snapValue(c.x - size.w / 2);
-    const y = tool === "text" ? this.snapValue(c.y - 12) : this.snapValue(c.y - size.h / 2);
+    // Shapes, components, frames and icons hang from the pointer: the preview's top-left corner
+    // sits at the cursor and the click places it there (Whimsical).
+    const x = this.snapValue(c.x);
+    const y = tool === "text" ? this.snapValue(c.y - 12) : this.snapValue(c.y);
     return tool === "text" ? { x, y, ...size } : this.alignToNeighbours({ x, y, ...size });
   }
 

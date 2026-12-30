@@ -267,7 +267,7 @@ test("shape and connector selection bars match Whimsical's controls", async ({ p
   expect(await page.evaluate(() => window.__wc!.scene.selected()[0]!.rotation)).toBe(90);
 });
 
-test("wireframe components get colour and prop controls, frames preview and land centred on the cursor", async ({
+test("wireframe components get colour and prop controls, frames preview and land with their top-left corner at the cursor", async ({
   page,
 }) => {
   await newBoard(page);
@@ -278,18 +278,19 @@ test("wireframe components get colour and prop controls, frames preview and land
   await page.mouse.move(700, 420);
   await page.screenshot({ path: "docs/media/parity-2/18-window-frame-placement-preview.png" });
   const ghost = await page.evaluate(() => window.__wc!.placementGhost()!);
-  expect(ghost.x + ghost.w / 2).toBe(1400);
-  expect(ghost.y + ghost.h / 2).toBe(840);
+  expect(ghost.x).toBe(1400);
+  expect(ghost.y).toBe(840);
   await page.mouse.click(700, 420);
   const frame = await page.evaluate(() => window.__wc!.scene.ordered().find((e) => e.type === "frame")!);
-  expect(frame.x + frame.w / 2).toBe(1400);
-  expect(frame.y + frame.h / 2).toBe(840);
+  expect(frame.x).toBe(1400);
+  expect(frame.y).toBe(840);
 
   await page.keyboard.press("b");
   await page.mouse.click(700, 420);
   await page.keyboard.press("Escape");
   await page.keyboard.press("Escape");
-  await page.mouse.click(700, 420);
+  // the button hangs from the click, so its middle is down-right of (700, 420)
+  await page.mouse.click(720, 430);
   const bar = page.getByRole("toolbar", { name: "Selection" });
   await expect(bar.getByRole("button", { name: "Colour" })).toBeVisible();
   await expect(bar.getByRole("radio", { name: "Fill" })).toBeVisible();
@@ -374,7 +375,7 @@ test("wireframe components get colour and prop controls, frames preview and land
   await page.keyboard.press("Escape");
   await page.screenshot({ path: "docs/media/parity-2/32-wireframe-checkbox-colour-checked.png" });
 
-  // iPhone frame preview is the real frame, centred on the cursor, and lands there
+  // iPhone frame preview is the real frame, hanging from the cursor by its top-left corner, and lands there
   await page.keyboard.press("Escape");
   await page.keyboard.press("w");
   await page.keyboard.press("f");
@@ -383,8 +384,8 @@ test("wireframe components get colour and prop controls, frames preview and land
   const iphone = await page.evaluate(() => window.__wc!.placementGhost()!);
   expect(iphone.type).toBe("frame");
   expect((iphone as unknown as { device: string }).device).toBe("iphone");
-  expect(iphone.x + iphone.w / 2).toBe(1960);
-  expect(iphone.y + iphone.h / 2).toBe(720);
+  expect(iphone.x).toBe(1960);
+  expect(iphone.y).toBe(720);
   await page.screenshot({ path: "docs/media/parity-2/33-iphone-frame-placement-preview.png" });
   await page.mouse.click(980, 360);
   const placed = await page.evaluate(() =>
@@ -393,8 +394,8 @@ test("wireframe components get colour and prop controls, frames preview and land
       .filter((e) => e.type === "frame")
       .map((f) => ({
         device: (f as unknown as { device: string }).device,
-        cx: f.x + f.w / 2,
-        cy: f.y + f.h / 2,
+        cx: f.x,
+        cy: f.y,
       })),
   );
   const phone = placed.find((f) => f.device === "iphone")!;

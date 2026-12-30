@@ -46,8 +46,9 @@ test("X, type cloud, Enter: the icon follows the cursor and a click places it; o
   });
   expect(list[0]!.name).toBe("cloud");
   expect(list[0]!.variant).toBe("colour");
-  expect(Math.abs(list[0]!.cx - world.x)).toBeLessThanOrEqual(12);
-  expect(Math.abs(list[0]!.cy - world.y)).toBeLessThanOrEqual(12);
+  // the icon hangs from the cursor: its top-left corner lands on the click (Whimsical)
+  expect(Math.abs(list[0]!.cx - list[0]!.w / 2 - world.x)).toBeLessThanOrEqual(12);
+  expect(Math.abs(list[0]!.cy - list[0]!.w / 2 - world.y)).toBeLessThanOrEqual(12);
   expect(await page.evaluate(() => window.__wc!.tool)).toBe("select");
   expect(await page.evaluate(() => window.__wc!.scene.selection.size)).toBe(1);
 
