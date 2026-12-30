@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { Editor } from "../src/lib/canvas/editor";
 import { Scene } from "../src/lib/canvas/scene";
 import { makeSection } from "../src/lib/canvas/elements";
-import { wireLabelRect } from "../src/lib/canvas/wireframe";
+import { makeFrame, wireLabelRect } from "../src/lib/canvas/wireframe";
 import type { WireElement, WireKind } from "../src/lib/canvas/types";
 
 const P = (x: number, y: number) => ({
@@ -198,5 +198,85 @@ describe("component labels", () => {
     e.doubleClick(P(lr.x + lr.w - 6, lr.y + lr.h / 2));
     expect(e.editingId).toBe(el.id);
     expect(e.editPart).toBe("label");
+  });
+});
+
+describe("review fixes: sections and labels", () => {
+  it("double-clicking a section body creates text, while its title tab edits the title", () => {
+    const e = setup("diagram");
+    const sec = makeSection({ x: 200, y: 200, w: 600, h: 384 });
+    e.scene.transact("Add section", (tx) => tx.add(sec, 0));
+    e.doubleClick(P(500, 400));
+    const text = e.scene.ordered().find((el) => el.type === "text");
+    expect(text).toBeDefined();
+    expect(e.editingId).toBe(text!.id);
+    e.stopEditing();
+    e.doubleClick(P(215, 190));
+    expect(e.editingId).toBe(sec.id);
+  });
+
+  it("keeps nested sections and frames pickable inside an outer section", () => {
+    const e = setup("diagram");
+    const outer = makeSection({ x: 100, y: 100, w: 1000, h: 700 });
+    const inner = makeSection({ x: 200, y: 200, w: 300, h: 250 });
+    const frame = makeFrame("plain", { x: 600, y: 300, w: 300, h: 300 });
+    e.scene.transact("Add sections", (tx) => {
+      tx.add(outer);
+      tx.add(inner, 0);
+      tx.add(frame, 0);
+    });
+    expect(e.hitTest({ x: 200, y: 350 })?.id).toBe(inner.id);
+    expect(e.hitTest({ x: 215, y: 190 })?.id).toBe(inner.id);
+    expect(e.hitTest({ x: 350, y: 350 })?.id).toBe(inner.id);
+    expect(e.hitTest({ x: 600, y: 450 })?.id).toBe(frame.id);
+    expect(e.hitTest({ x: 750, y: 450 }, { soft: true })?.id).toBe(frame.id);
+    expect(e.hitTest({ x: 1050, y: 750 })?.id).toBe(outer.id);
+  });
+
+  it.each(["checkbox", "radio", "dropdown", "slider", "progress", "stars"])(
+    "a second click anywhere on a %s label edits the label without toggling it",
+    (kind) => {
+      const e = setup();
+      const placed = place(e, "wire:" + kind, 400, 300) as WireElement;
+      e.scene.transact("Add label", (tx) => tx.update(placed.id, { showLabel: true, label: "Label" }));
+      const el = e.scene.get(placed.id) as WireElement;
+      const lr = wireLabelRect(el)!;
+      const before = { state: el.state, checked: el.checked };
+      for (const [x, y] of [
+        [lr.x + lr.w - 6, lr.y + lr.h / 2],
+        [lr.x + 3, el.y - 5],
+      ]) {
+        e.stopEditing();
+        e.scene.setSelection([]);
+        click(e, x!, y!);
+        expect(e.editingId).toBeNull();
+        click(e, x!, y!);
+        expect(e.editingId).toBe(el.id);
+        expect(e.editPart).toBe("label");
+        const after = e.scene.get(el.id) as WireElement;
+        expect({ state: after.state, checked: after.checked }).toEqual(before);
+      }
+    },
+  );
+
+  it("checkbox and radio still toggle when their control is clicked", () => {
+    for (const kind of ["checkbox", "radio"]) {
+      const e = setup();
+      const el = place(e, "wire:" + kind, 400, 300) as WireElement;
+      e.scene.transact("Add label", (tx) => tx.update(el.id, { showLabel: true, label: "Label" }));
+      const before = (e.scene.get(el.id) as WireElement).checked;
+      click(e, el.x + 5, el.y + el.h / 2);
+      expect((e.scene.get(el.id) as WireElement).checked).not.toBe(before);
+    }
+  });
+
+  it("clears the label hover when the pointer leaves the canvas", () => {
+    const e = setup();
+    const el = place(e, "wire:input", 400, 300) as WireElement;
+    e.scene.transact("Add label", (tx) => tx.update(el.id, { showLabel: true, label: "Label" }));
+    e.pointerMove(P(el.x + 10, el.y - 12));
+    expect(e.hoverLabel).toBe(el.id);
+    e.pointerLeave();
+    expect(e.hoverLabel).toBeNull();
   });
 });

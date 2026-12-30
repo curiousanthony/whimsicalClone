@@ -778,6 +778,15 @@ export class Editor {
       if (world.y >= el.y + el.h && rectContainsPoint(vis, world, tol)) return el;
     }
     let section: BoardElement | null = null;
+    let sectionBody: BoardElement | null = null;
+    const inside = (inner: BoardElement, outer: BoardElement) =>
+      inner.x >= outer.x &&
+      inner.y >= outer.y &&
+      inner.x + inner.w <= outer.x + outer.w &&
+      inner.y + inner.h <= outer.y + outer.h;
+    const softContainer = (el: BoardElement) => {
+      if (!section || inside(el, section)) section = el;
+    };
     for (let i = order.length - 1; i >= 0; i--) {
       const el = this.scene.data.elements[order[i]!]!;
       if (opts.skip?.has(el.id)) continue;
@@ -847,16 +856,24 @@ export class Editor {
           world.y - el.y < edge ||
           el.y + el.h - world.y < edge;
         if (onBorder) return el;
-        section ??= el;
+        softContainer(el);
         continue;
       }
       if (el.type === "section") {
-        // anywhere inside the section selects and drags it; elements on top of it win first
-        return el;
+        const edge = 6 / this.camera.zoom;
+        const onTitle = world.y <= el.y + SECTION_TITLE.height && world.y >= el.y;
+        const onBorder =
+          world.x - el.x < edge || el.x + el.w - world.x < edge || el.y + el.h - world.y < edge;
+        if (onTitle || onBorder) return el;
+        // The body selects and drags the section, but only after direct hits on anything
+        // underneath have been checked: containers created inside a section sit below it.
+        softContainer(el);
+        if (!sectionBody || inside(el, sectionBody)) sectionBody = el;
+        continue;
       }
       return el;
     }
-    return opts.soft ? section : null;
+    return opts.soft ? section : sectionBody;
   }
 
   /**
@@ -1435,7 +1452,15 @@ export class Editor {
       this.lastPressMindToggle = false;
       return;
     }
-    const hit = this.hitTest(world);
+    let hit = this.hitTest(world);
+    if (hit && hit.type === "section") {
+      const edge = 6 / this.camera.zoom;
+      const onTitle = world.y <= hit.y + SECTION_TITLE.height;
+      const onBorder =
+        world.x - hit.x < edge || hit.x + hit.w - world.x < edge || hit.y + hit.h - world.y < edge;
+      // Double-clicking the body of a section starts a text block there, as on empty canvas.
+      if (!onTitle && !onBorder) hit = null;
+    }
     if (hit && hit.type === "wire" && !hit.locked) {
       if (hit.showLabel) {
         const lr = wireLabelRect(hit);
@@ -1725,7 +1750,14 @@ export class Editor {
           const el = this.scene.get(i.ids[0]!);
           if (el?.type === "wire" && !el.locked) {
             const cw = i.clickWorld;
-            if (el.kind === "checkbox" && !isWireDisabled(el)) {
+            if (el.showLabel && cw.y < el.y && this.labelAt(cw)?.id === el.id) {
+              // a second click on the label of the selected component edits the label (Whimsical);
+              // clicking the label never toggles the component itself
+              if (i.wasSelected) {
+                editAfter = el.id;
+                this.pendingEditPart = "label";
+              }
+            } else if (el.kind === "checkbox" && !isWireDisabled(el)) {
               const s = Math.round(el.font.size * 1.25);
               if (cw.x >= el.x - 4 && cw.x <= el.x + s + 6) {
                 const st = wireStateOf(el);
@@ -1761,10 +1793,6 @@ export class Editor {
                   break;
                 }
               }
-            } else if (i.wasSelected && el.showLabel && this.labelAt(cw)) {
-              // a second click on the label of the selected component edits the label (Whimsical)
-              editAfter = el.id;
-              this.pendingEditPart = "label";
             } else if (i.wasSelected && el.kind === "table") {
               const rows = tableRowsOf(el);
               const rCount = rows.length;
@@ -1966,7 +1994,12 @@ export class Editor {
   private lastPointer: PointerInput | null = null;
   pointerLeave() {
     this.hoverTabEnd = false;
-    if (!this.pointerScreen) return;
+    const hadLabel = this.hoverLabel !== null;
+    this.hoverLabel = null;
+    if (!this.pointerScreen) {
+      if (hadLabel) this.notify();
+      return;
+    }
     this.pointerScreen = null;
     this.notify();
   }
