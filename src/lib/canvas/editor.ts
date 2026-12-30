@@ -538,6 +538,8 @@ export class Editor {
   openNoteId: ElementId | null = null;
   /** Element whose note badge is currently hovered. */
   hoverNoteBadgeId: ElementId | null = null;
+  /** Registered by NotePanel: flushes any debounced Markdown edit into the scene immediately. */
+  flushNote: (() => void) | null = null;
 
   /** Element id whose note badge is under a screen point, if any (topmost first). */
   noteBadgeAt(screen: Point): ElementId | null {
@@ -1621,15 +1623,15 @@ export class Editor {
         this.pointerScreen = screen;
         this.lastPointer = p;
         this.hoverTabEnd = !!this.tabEndHandleAt(screen);
+        const handle =
+          this.tool === "select" && !this.editingTabsEndAvailable() ? this.handleAt(screen) : null;
         const nextNoteBadge =
-          this.tool === "select" && this.mode !== "drawing" ? this.noteBadgeAt(screen) : null;
+          this.tool === "select" && this.mode !== "drawing" && !handle ? this.noteBadgeAt(screen) : null;
         if (nextNoteBadge !== this.hoverNoteBadgeId) {
           this.hoverNoteBadgeId = nextNoteBadge;
           this.viewVersion++;
           this.notify();
         }
-        const handle =
-          this.tool === "select" && !this.editingTabsEndAvailable() ? this.handleAt(screen) : null;
         const inkTool = this.mode === "drawing" && this.draw.tool !== "lasso";
         const dotsFor = handle || inkTool ? null : this.dotsTarget(screen, world);
         if (dotsFor !== this.dotsFor) this.dotsFor = dotsFor;
@@ -2504,6 +2506,7 @@ export class Editor {
   /** "Detach note": turns the selected element's note into a standalone card next to it. */
   detachSelectedNote(): ElementId | null {
     if (!this.guard() || this.scene.selection.size !== 1) return null;
+    this.flushNote?.();
     const id = [...this.scene.selection][0]!;
     const wasOpen = this.openNoteId === id;
     const newId = detachNote(this.scene, id);
@@ -2577,7 +2580,7 @@ export class Editor {
           else if (i.handle.includes("w")) r.x = r.x + r.w - NOTE_MIN_W;
           r.w = NOTE_MIN_W;
         }
-        r.y = o.y;
+        if (i.origins.size === 1) r.y = o.y;
         r.h = o.h;
       }
       if (el?.type === "stroke") i.tx.update(id, { pts: scaleStroke(el.pts, o, r) });
@@ -3182,6 +3185,7 @@ export class Editor {
   // ---------------------------------------------------------------- text editing
   /** Starts editing the text of `id` in the HTML overlay (one undo step for the whole edit). */
   startEditing(id: ElementId, part?: WireEditPart) {
+    this.flushNote?.();
     const el = this.scene.get(id);
     if (!el || !hasText(el) || el.locked || this.scene.inTransaction) return;
     if (el.type === "wire") {

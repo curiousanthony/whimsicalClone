@@ -71,19 +71,23 @@ test("standalone notes and note badges are drawn, and notes survive reload", asy
   expect(types.find((e) => e.id === "note-card")?.type).toBe("note");
   expect(types.find((e) => e.id === "shape-note")?.note).toContain("Five Player Types");
 
-  // the standalone card paints something other than the canvas background
-  const painted = await page.evaluate(() => {
+  // the standalone card paints white, distinct from the #f3f5f8 canvas background
+  const { cardRgb, bgRgb } = await page.evaluate(() => {
     const canvas = document.querySelector("canvas") as HTMLCanvasElement;
+    const ctx = canvas.getContext("2d")!;
     const ed = window.__wc!;
     const el = ed.scene.get("note-card")!;
     const c = ed.camera;
-    const x = Math.round((el.x + el.w / 2) * c.zoom + c.ox);
+    const x = Math.round((el.x + el.w - 16) * c.zoom + c.ox);
     const y = Math.round((el.y + el.h / 2) * c.zoom + c.oy);
-    const d = canvas.getContext("2d")!.getImageData(x, y, 1, 1).data;
-    return [d[0], d[1], d[2]];
+    const cd = ctx.getImageData(x, y, 1, 1).data;
+    const bd = ctx.getImageData(2, 2, 1, 1).data;
+    return { cardRgb: [cd[0], cd[1], cd[2]], bgRgb: [bd[0], bd[1], bd[2]] };
   });
-  // white card, not the grey-blue canvas
-  expect(painted[0]).toBeGreaterThan(240);
+  expect(cardRgb).not.toEqual(bgRgb);
+  expect(cardRgb[0]).toBeGreaterThanOrEqual(250);
+  expect(cardRgb[1]).toBeGreaterThanOrEqual(250);
+  expect(cardRgb[2]).toBeGreaterThanOrEqual(250);
 
   await page.reload();
   await page.getByRole("listitem", { name: "Notes board" }).getByRole("button", { name: /^Open/ }).click();

@@ -147,15 +147,17 @@ const calloutBlockquoteSchema = blockquoteSchema.extendSchema((prev) => (ctx) =>
 
 /** Whimsical's `_ ` shortcut at the start of a line turns the line into a checklist item. */
 const underscoreChecklistRule = $inputRule((ctx) => {
-  return new InputRule(/^_\s$/, (state, _match, start, _end) => {
+  return new InputRule(/^_\s$/, (state, _match, start, end) => {
     const bulletType = bulletListSchema.type(ctx);
     const itemType = listItemSchema.type(ctx);
     const paraType = paragraphSchema.type(ctx);
     const $start = state.doc.resolve(start);
     if ($start.parent.type !== paraType) return null;
+    const restOffset = Math.min($start.parent.content.size, Math.max(0, end - $start.start()));
+    const rest = $start.parent.content.cut(restOffset);
     const item = itemType.create(
       { checked: false, label: "•", listType: "bullet", spread: false },
-      paraType.create(),
+      paraType.create(null, rest),
     );
     const list = bulletType.create({ spread: false }, item);
     const tr = state.tr.replaceRangeWith($start.before(), $start.after(), list);
@@ -390,7 +392,14 @@ export async function createNoteEditor(opts: {
         wrapIn(ordered, { spread: false })(state, dispatch);
       } else if (action === "check") {
         const $from = state.selection.$from;
-        const text = $from.parent.type === para ? $from.parent.content : undefined;
+        const parent = $from.parent;
+        const text = parent.isTextblock
+          ? parent.type.spec.code
+            ? parent.textContent
+              ? state.schema.text(parent.textContent)
+              : undefined
+            : parent.content
+          : undefined;
         const li = item.create(
           { checked: false, label: "•", listType: "bullet", spread: false },
           para.create(null, text),

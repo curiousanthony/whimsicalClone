@@ -102,3 +102,10 @@ describe("Editor note panel state", () => {
     expect(ed.openNoteId).toBeNull();
   });
 });
+
+describe("CodeRabbit review fixes", () => {
+  it("leaves callout-like lines inside fenced code blocks untouched", () => {
+    const md = ["```md", "> [!TIP] Keep this inline", "```"].join("\n");
+    expect(decodeCallouts(encodeCallouts(md))).toBe(md);
+  });
+});

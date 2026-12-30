@@ -103,7 +103,7 @@ export function makeNote(
  */
 export function appendNoteMarkdown(existing: string, incoming: string): string {
   const a = existing.replace(/\s+$/, "");
-  const b = incoming.replace(/^\s+|\s+$/g, "");
+  const b = incoming.replace(/^(?:[ \t]*\r?\n)+/, "").replace(/\s+$/, "");
   if (!a) return b;
   if (!b) return a;
   return a + "\n\n" + b;
@@ -140,7 +140,10 @@ export function deleteNote(scene: Scene, id: ElementId): boolean {
   const el = scene.get(id);
   if (!el) return false;
   if (el.type === "note") {
-    scene.transact("Delete note", (tx) => tx.remove(id));
+    scene.transact("Delete note", (tx) => {
+      for (const cid of scene.connectorsOf(id)) tx.remove(cid);
+      tx.remove(id);
+    });
     return true;
   }
   if (!el.note || el.type === "connector") return false;

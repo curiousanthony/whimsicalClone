@@ -1989,8 +1989,14 @@ function drawNoteCard(ctx: CanvasRenderingContext2D, el: NoteElement, zoom: numb
   ctx.textAlign = "left";
   let title = noteTitle(el.markdown ?? "");
   if (ctx.measureText(title).width > maxW) {
-    while (title.length > 1 && ctx.measureText(title + "…").width > maxW) title = title.slice(0, -1);
-    title = title.trimEnd() + "…";
+    let lo = 1;
+    let hi = title.length;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (ctx.measureText(title.slice(0, mid) + "…").width <= maxW) lo = mid;
+      else hi = mid - 1;
+    }
+    title = title.slice(0, lo).trimEnd() + "…";
   }
   ctx.fillText(title, left, el.y + el.h / 2 + 1);
   ctx.restore();

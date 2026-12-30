@@ -303,3 +303,43 @@ describe("badge placement", () => {
     expect(b.x).toBeLessThan(sec.x);
   });
 });
+
+describe("CodeRabbit review fixes (notes & search)", () => {
+  it("preserves leading indentation on indented code blocks when appending notes", () => {
+    const out = appendNoteMarkdown("Intro", "\n\n    first code line\n    second code line");
+    expect(out).toBe("Intro\n\n    first code line\n    second code line");
+  });
+
+  it("removes connected connectors when deleting a standalone note", () => {
+    const scene = new Scene();
+    const n = makeNote({ x: 0, y: 0 }, "# Card");
+    const s = makeRect({ x: 400, y: 0, w: 120, h: 60 });
+    const c = makeConnector(
+      { id: n.id, side: "right", x: 280, y: 24 },
+      { id: s.id, side: "left", x: 400, y: 30 },
+    );
+    scene.transact("add", (tx) => {
+      tx.add(n);
+      tx.add(s);
+      tx.add(c);
+    });
+    expect(deleteNote(scene, n.id)).toBe(true);
+    expect(scene.get(n.id)).toBeUndefined();
+    expect(scene.get(c.id)).toBeUndefined();
+    scene.undo();
+    expect(scene.get(n.id)).toBeDefined();
+    expect(scene.get(c.id)).toBeDefined();
+  });
+
+  it("keeps element labels searchable even when an earlier element has a 20,000-char note", () => {
+    const scene = new Scene();
+    const first = makeRect({ x: 0, y: 0, w: 120, h: 60 }, { text: "First" });
+    const second = makeRect({ x: 200, y: 0, w: 120, h: 60 }, { text: "Quokka" });
+    scene.transact("add", (tx) => {
+      tx.add(first);
+      tx.add(second);
+    });
+    addNote(scene, first.id, "word ".repeat(5000));
+    expect(searchTextOf(scene.data)).toContain("quokka");
+  });
+});

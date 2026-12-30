@@ -196,7 +196,14 @@
         return;
       }
       const noteBadgeId =
-        editor.tool === "select" && editor.mode !== "drawing" ? editor.noteBadgeAt(q) : null;
+        e.button === 0 &&
+        !editor.spaceHeld &&
+        !editor.zHeld &&
+        editor.tool === "select" &&
+        editor.mode !== "drawing" &&
+        !editor.handleAt(q)
+          ? editor.noteBadgeAt(q)
+          : null;
       if (noteBadgeId) {
         editor.scene.setSelection([noteBadgeId]);
         editor.openNote(noteBadgeId);

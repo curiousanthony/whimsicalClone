@@ -107,6 +107,7 @@
   }
   /** Leaving a board: close its session, then drop it if it is a new board nobody touched. */
   async function leaveBoard(o: OpenBoard) {
+    o.editor.flushNote?.();
     await o.session.close();
     const f = freshBoards.get(o.entry.id);
     if (f) {

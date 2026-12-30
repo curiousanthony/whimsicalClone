@@ -70,14 +70,34 @@ export function calloutKindFromTag(tag: string): CalloutKind | null {
  * Turns `> [!TAG]` callout headers into a standalone marker paragraph inside the blockquote so
  * Milkdown parses the blockquote with a `callout` attribute without escaping `[`.
  */
+function updateFence(
+  line: string,
+  fence: { ch: string; len: number } | null,
+): { ch: string; len: number } | null {
+  const trimmed = line.replace(/^\s*(?:>\s?)*\s*/, "");
+  if (!fence) {
+    const open = /^(`{3,}|~{3,})/.exec(trimmed);
+    return open ? { ch: open[1]![0]!, len: open[1]!.length } : null;
+  }
+  const close = new RegExp("^" + fence.ch + "{" + fence.len + ",}\\s*$");
+  return close.test(trimmed) ? null : fence;
+}
+
 export function encodeCallouts(md: string): string {
   const lines = md.replace(/\r\n?/g, "\n").split("\n");
   const out: string[] = [];
   const headerRe =
     /^(\s*(?:>\s?)+)\[!(WARNING|NOTE|INFO|IMPORTANT|QUESTION|TIP|CAUTION|ALARM)\](?:\s+(.*))?$/i;
+  let fence: { ch: string; len: number } | null = null;
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]!;
+    const nextFence = updateFence(line, fence);
+    if (fence || nextFence) {
+      fence = nextFence;
+      out.push(line);
+      continue;
+    }
     const m = headerRe.exec(line);
     if (!m) {
       out.push(line);
@@ -114,9 +134,16 @@ export function decodeCallouts(md: string): string {
   const lines = md.replace(/\r\n?/g, "\n").split("\n");
   const out: string[] = [];
   const markerRe = /^(\s*(?:>\s?)+)WHIMSYCALLOUT_(WARNING|INFO|QUESTION|TIP|ALARM)\s*$/;
+  let fence: { ch: string; len: number } | null = null;
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]!;
+    const nextFence = updateFence(line, fence);
+    if (fence || nextFence) {
+      fence = nextFence;
+      out.push(line);
+      continue;
+    }
     const m = markerRe.exec(line);
     if (!m) {
       out.push(line);

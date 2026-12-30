@@ -105,13 +105,23 @@
       commitTimer = null;
     }
     if (!id || pendingMd === null) return;
+    if (editor.scene.inTransaction) {
+      commitTimer = setTimeout(() => commitNow(id), 100);
+      return;
+    }
     const md = pendingMd;
-    pendingMd = null;
     const el = editor.scene.get(id);
-    if (!el || el.type === "connector") return;
+    if (!el || el.type === "connector") {
+      pendingMd = null;
+      return;
+    }
     const current = normalizeNoteMarkdown(noteMarkdownOf(el) ?? "");
-    if (current === normalizeNoteMarkdown(md)) return;
+    if (current === normalizeNoteMarkdown(md)) {
+      pendingMd = null;
+      return;
+    }
     setNoteMarkdown(editor.scene, id, md, "Edit note");
+    pendingMd = null;
   }
 
   function scheduleCommit(md: string) {
@@ -173,6 +183,7 @@
 
   function toggleSource() {
     if (!sourceMode) {
+      slashOpen = false;
       commitNow();
       sourceText = handle?.getMarkdown() ?? sceneMarkdown;
       sourceMode = true;
@@ -311,6 +322,14 @@
     }
   });
 
+  $effect(() => {
+    const fn = () => commitNow();
+    editor.flushNote = fn;
+    return () => {
+      if (editor.flushNote === fn) editor.flushNote = null;
+    };
+  });
+
   onDestroy(() => {
     commitNow();
     if (handle) void handle.destroy();
@@ -345,12 +364,13 @@
       </button>
     </header>
 
-    <div class="format" role="toolbar" aria-label="Note formatting">
+    <div class="format" class:disabled={sourceMode} role="toolbar" aria-label="Note formatting">
       <button
         type="button"
         class="iconbtn"
         title="Heading 1 (# Space)"
         aria-label="Heading 1"
+        disabled={sourceMode}
         onclick={() => handle?.runBlock("h1")}
       >
         <Heading1 size={16} />
@@ -360,6 +380,7 @@
         class="iconbtn"
         title="Heading 2 (## Space)"
         aria-label="Heading 2"
+        disabled={sourceMode}
         onclick={() => handle?.runBlock("h2")}
       >
         <Heading2 size={16} />
@@ -370,6 +391,7 @@
         class="iconbtn"
         title="Bold (⌘B)"
         aria-label="Bold"
+        disabled={sourceMode}
         onclick={() => handle?.toggleInline("bold")}
       >
         <Bold size={15} />
@@ -379,6 +401,7 @@
         class="iconbtn"
         title="Italic (⌘I)"
         aria-label="Italic"
+        disabled={sourceMode}
         onclick={() => handle?.toggleInline("italic")}
       >
         <Italic size={15} />
@@ -388,6 +411,7 @@
         class="iconbtn"
         title="Link"
         aria-label="Link"
+        disabled={sourceMode}
         onclick={() => handle?.toggleInline("link")}
       >
         <Link size={15} />
@@ -398,6 +422,7 @@
         class="iconbtn"
         title="Bulleted list (- Space)"
         aria-label="Bulleted list"
+        disabled={sourceMode}
         onclick={() => handle?.runBlock("bullet")}
       >
         <List size={16} />
@@ -407,6 +432,7 @@
         class="iconbtn"
         title="Numbered list (1. Space)"
         aria-label="Numbered list"
+        disabled={sourceMode}
         onclick={() => handle?.runBlock("ordered")}
       >
         <ListOrdered size={16} />
@@ -416,6 +442,7 @@
         class="iconbtn"
         title="Checklist (_ Space)"
         aria-label="Checklist"
+        disabled={sourceMode}
         onclick={() => handle?.runBlock("check")}
       >
         <ListChecks size={16} />
@@ -425,11 +452,18 @@
         class="iconbtn"
         title="Quote (> Space)"
         aria-label="Quote"
+        disabled={sourceMode}
         onclick={() => handle?.runBlock("quote")}
       >
         <TextQuote size={15} />
       </button>
-      <button type="button" class="insert" title="Insert a block (/)" onclick={openBlockMenu}>
+      <button
+        type="button"
+        class="insert"
+        title="Insert a block (/)"
+        disabled={sourceMode}
+        onclick={openBlockMenu}
+      >
         <Plus size={14} />Block
       </button>
     </div>
@@ -618,6 +652,11 @@
   .iconbtn.danger:hover {
     background: #fdecec;
     color: #c83333;
+  }
+
+  .format.disabled {
+    opacity: 0.42;
+    pointer-events: none;
   }
 
   .format {

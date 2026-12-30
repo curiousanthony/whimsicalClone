@@ -478,7 +478,7 @@
     // Centre on the measured width: multi-selection bars with align buttons are much wider than 460 px.
     const measuredW = barEl ? barEl.offsetWidth : 0;
     const barW = measuredW ? measuredW * zr : 460;
-    const rightLimit = editor.openNoteId ? Math.max(240, editor.viewport.w - 456) : editor.viewport.w;
+    const rightLimit = editor.openNoteId ? Math.max(240, editor.viewport.w - 456 * zr) : editor.viewport.w;
     let left = measuredW
       ? Math.max(80, Math.min(rightLimit - barW - (editor.openNoteId ? 0 : 60), b.x + b.w / 2 - barW / 2))
       : Math.max(80, Math.min(rightLimit - (editor.openNoteId ? 460 : 560), b.x + b.w / 2 - 230));
