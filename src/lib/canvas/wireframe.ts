@@ -101,7 +101,7 @@ export const WIRE_SIZES: Record<WireKind, { w: number; h: number }> = {
   avatar: { w: 48, h: 48 },
   image: { w: 240, h: 168 },
   line: { w: 240, h: 12 },
-  annotation: { w: 160, h: 64 },
+  annotation: { w: 48, h: 48 },
   link: { w: 56, h: 28 },
   cross: { w: 192, h: 96 },
   dropdown: { w: 220, h: 36 },
@@ -588,6 +588,23 @@ export function linePatchFromPoints(a: Point, b: Point): Partial<WireElement> {
   };
 }
 
+const LINE_SNAP_RAD = (10 * Math.PI) / 180;
+
+/**
+ * Snaps `target` to exact horizontal or vertical relative to `anchor` when within ~10°
+ * of either axis. Holding Shift (`freeAngle = true`) disables snapping for free angles.
+ */
+export function snapLinePoint(anchor: Point, target: Point, freeAngle = false): Point {
+  if (freeAngle) return target;
+  const dx = target.x - anchor.x;
+  const dy = target.y - anchor.y;
+  if (Math.hypot(dx, dy) < 1) return target;
+  const ang = Math.atan2(Math.abs(dy), Math.abs(dx));
+  if (ang <= LINE_SNAP_RAD) return { x: target.x, y: anchor.y };
+  if (ang >= Math.PI / 2 - LINE_SNAP_RAD) return { x: anchor.x, y: target.y };
+  return target;
+}
+
 export function progressHandlePos(el: WireElement): Point {
   const v = Math.max(0, Math.min(1, el.value));
   return { x: el.x + el.w * v, y: el.y + el.h + 12 };
@@ -604,7 +621,26 @@ export function annotationArrowTip(el: WireElement): Point {
   if (el.arrowTarget) {
     return { x: el.x + el.arrowTarget.x, y: el.y + el.arrowTarget.y };
   }
-  return { x: el.x + el.w + 14, y: el.y + el.h / 2 };
+  return { x: el.x + el.w + 20, y: el.y + el.h / 2 };
+}
+
+/**
+ * Point on the annotation box boundary facing `tip`, via ray-box intersection from the
+ * box center so the arrow always exits from the side or corner toward its tip and never
+ * crosses the box. Returns null when the tip is inside the box.
+ */
+export function annotationArrowStart(el: WireElement, tip: Point = annotationArrowTip(el)): Point | null {
+  const cx = el.x + el.w / 2;
+  const cy = el.y + el.h / 2;
+  const dx = tip.x - cx;
+  const dy = tip.y - cy;
+  const hw = el.w / 2;
+  const hh = el.h / 2;
+  if (Math.abs(dx) <= hw && Math.abs(dy) <= hh) return null;
+  const tx = dx !== 0 ? hw / Math.abs(dx) : Infinity;
+  const ty = dy !== 0 ? hh / Math.abs(dy) : Infinity;
+  const t = Math.min(tx, ty);
+  return { x: cx + dx * t, y: cy + dy * t };
 }
 
 export function tooltipArrowSideOf(el: WireElement): Side {
@@ -1106,8 +1142,8 @@ export function makeWire(kind: WireKind, r: Rect, extra: Partial<WireElement> = 
   // final box, so drag creation and vertical click placement span the whole line.
   if (kind === "annotation") {
     defaults.fillStyle = "outline";
-    defaults.showAuthor = true;
-    defaults.showNumber = false;
+    defaults.showAuthor = false;
+    defaults.showNumber = true;
     defaults.annotationNumber = 1;
     defaults.authorName = "Anthony";
   }
@@ -1193,6 +1229,11 @@ export function fitWidth(el: WireElement, text: string, font: TextStyle = el.fon
     }
     case "tooltip": {
       return tooltipBoundsForText(el, text).w;
+    }
+    case "annotation": {
+      if (!text.trim()) return Math.max(48, el.w);
+      const prefix = (el.showNumber ? 24 : 0) + (el.icon ? 22 : 0) + 24;
+      return Math.max(el.w, 48, tw + prefix);
     }
     default:
       return null;
@@ -2340,93 +2381,113 @@ export function drawWire(
 
     case "line": {
       const { p1, p2 } = lineEndpointsOf(el);
+      ctx.save();
       ctx.beginPath();
       ctx.moveTo(p1.x, p1.y);
       ctx.lineTo(p2.x, p2.y);
       ctx.strokeStyle = accent ?? "#94a3b8";
       ctx.lineWidth = 2;
       ctx.lineCap = "round";
+      if (el.style.strokeStyle === "dashed") ctx.setLineDash([6, 6]);
       ctx.stroke();
+      ctx.restore();
       break;
     }
 
     case "annotation": {
       const fillSt = wireFillStyleOf(el);
       const col = accent ?? "#9333ea";
-      const bg = fillSt === "fill" ? col : hexToRgba(col, 0.12);
+      const bg = fillSt === "fill" ? col : hexToRgba(col, 0.14);
       const txtCol = fillSt === "fill" && isDark(col) ? "#ffffff" : WF.ink;
 
-      // Arrow extending from right edge to arrowTarget
-      const startPt = { x: x + w, y: y + h / 2 };
+      // Arrow automatically exits from the side or corner facing its tip and never crosses the box
       const tip = annotationArrowTip(el);
-      const dx = tip.x - startPt.x;
-      const dy = tip.y - startPt.y;
-      const dist = Math.hypot(dx, dy);
-      if (dist > 2) {
-        const ang = Math.atan2(dy, dx);
-        ctx.save();
-        ctx.strokeStyle = col;
-        ctx.fillStyle = col;
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.moveTo(startPt.x, startPt.y);
-        ctx.lineTo(tip.x - Math.cos(ang) * 6, tip.y - Math.sin(ang) * 6);
-        ctx.stroke();
-        // Arrowhead
-        const headLen = 9;
-        ctx.beginPath();
-        ctx.moveTo(tip.x, tip.y);
-        ctx.lineTo(tip.x - headLen * Math.cos(ang - 0.45), tip.y - headLen * Math.sin(ang - 0.45));
-        ctx.lineTo(tip.x - headLen * Math.cos(ang + 0.45), tip.y - headLen * Math.sin(ang + 0.45));
-        ctx.closePath();
-        ctx.fill();
-        ctx.restore();
+      const startPt = annotationArrowStart(el, tip);
+      if (startPt) {
+        const dx = tip.x - startPt.x;
+        const dy = tip.y - startPt.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist > 2) {
+          const ang = Math.atan2(dy, dx);
+          ctx.save();
+          ctx.strokeStyle = col;
+          ctx.fillStyle = col;
+          ctx.lineWidth = 2.5;
+          ctx.beginPath();
+          ctx.moveTo(startPt.x, startPt.y);
+          ctx.lineTo(tip.x - Math.cos(ang) * 6, tip.y - Math.sin(ang) * 6);
+          ctx.stroke();
+          // Arrowhead
+          const headLen = 9;
+          ctx.beginPath();
+          ctx.moveTo(tip.x, tip.y);
+          ctx.lineTo(tip.x - headLen * Math.cos(ang - 0.45), tip.y - headLen * Math.sin(ang - 0.45));
+          ctx.lineTo(tip.x - headLen * Math.cos(ang + 0.45), tip.y - headLen * Math.sin(ang + 0.45));
+          ctx.closePath();
+          ctx.fill();
+          ctx.restore();
+        }
       }
 
-      // Note card
+      // Note card (Whimsical-style rounded square, ~48px default)
       ctx.beginPath();
-      ctx.roundRect(x, y, w, h, 8);
+      ctx.roundRect(x, y, w, h, 6);
       ctx.fillStyle = bg;
       ctx.fill();
       if (fillSt === "outline") {
         ctx.strokeStyle = col;
-        ctx.lineWidth = 2;
+        ctx.lineWidth = 2.5;
         ctx.stroke();
       }
 
-      let curX = x + 12;
-      if (el.showNumber) {
+      const hasBody = !!el.text.trim();
+      const hasIconBadge = !!(el.icon && hasIcon(el.icon));
+      if (el.showNumber && !hasBody && !hasIconBadge) {
+        // Centered bold number badge when the annotation is compact with no text
         const numStr = String(el.annotationNumber ?? 1);
         singleLineLabel(
           ctx,
           numStr,
-          { x: curX, y: y + 10, w: 20, h: 20 },
-          { size: el.font.size, bold: true, align: "left" },
-          fillSt === "fill" && isDark(col) ? "#ffffff" : col,
+          { x, y, w, h },
+          { size: Math.max(18, el.font.size + 4), bold: true, align: "center" },
+          fillSt === "fill" && isDark(col) ? "#ffffff" : WF.ink,
           zoom,
         );
-        curX += 20;
-      }
-      if (el.icon && hasIcon(el.icon)) {
-        const isz = Math.min(18, el.font.size + 2);
-        drawWireIcon(ctx, el.icon, { x: curX, y: y + 11, w: isz, h: isz }, txtCol);
-        curX += isz + 6;
-      }
-      if (showText && el.text) {
-        ctx.save();
-        ctx.beginPath();
-        ctx.rect(curX, y + 8, Math.max(0, x + w - curX - 10), Math.max(0, h - 16));
-        ctx.clip();
-        label(
-          ctx,
-          el.text,
-          { x: curX, y: y + 10, w: Math.max(8, x + w - curX - 10), h: Math.max(8, h - 20) },
-          el.font,
-          txtCol,
-          zoom,
-          "top",
-        );
-        ctx.restore();
+      } else {
+        let curX = x + 12;
+        if (el.showNumber) {
+          const numStr = String(el.annotationNumber ?? 1);
+          singleLineLabel(
+            ctx,
+            numStr,
+            { x: curX, y: y + 10, w: 20, h: 20 },
+            { size: el.font.size, bold: true, align: "left" },
+            fillSt === "fill" && isDark(col) ? "#ffffff" : WF.ink,
+            zoom,
+          );
+          curX += 20;
+        }
+        if (hasIconBadge) {
+          const isz = Math.min(18, el.font.size + 2);
+          drawWireIcon(ctx, el.icon!, { x: curX, y: y + 11, w: isz, h: isz }, txtCol);
+          curX += isz + 6;
+        }
+        if (showText && el.text) {
+          ctx.save();
+          ctx.beginPath();
+          ctx.rect(curX, y + 8, Math.max(0, x + w - curX - 10), Math.max(0, h - 16));
+          ctx.clip();
+          label(
+            ctx,
+            el.text,
+            { x: curX, y: y + 10, w: Math.max(8, x + w - curX - 10), h: Math.max(8, h - 20) },
+            el.font,
+            txtCol,
+            zoom,
+            "top",
+          );
+          ctx.restore();
+        }
       }
       if (el.showAuthor !== false) {
         const ay = y + h + 6;
