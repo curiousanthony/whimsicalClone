@@ -552,11 +552,11 @@ function drawQuickPreview(
 function drawGhost(ctx: CanvasRenderingContext2D, c: Camera, dpr: number, el: BoardElement) {
   ctx.save();
   ctx.setTransform(dpr * c.zoom, 0, 0, dpr * c.zoom, dpr * c.ox, dpr * c.oy);
-  ctx.globalAlpha = 0.55;
+  ctx.globalAlpha = el.type === "mindnode" ? 0.9 : 0.55;
   drawElement(ctx, el, c.zoom);
   ctx.restore();
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  if (el.type === "icon") return;
+  if (el.type === "icon" || el.type === "mindnode") return;
   const r = worldRectToScreen(c, el);
   strokeScreenRect(ctx, r, COLORS.accent, 1);
   const label = Math.round(el.w) + " x " + Math.round(el.h);

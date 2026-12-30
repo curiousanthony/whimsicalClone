@@ -1960,7 +1960,7 @@ export class Editor {
     const at = this.pointerScreen;
     if (!at || this.interaction.kind !== "idle" || this.mode === "drawing" || this.spaceHeld) return null;
     const t = this.tool;
-    if (!CREATE_TOOLS.has(t) || t === "text" || t === "section" || t === "mindmap") return null;
+    if (!CREATE_TOOLS.has(t) || t === "text" || t === "section") return null;
     const p = this.lastPointer ?? {
       ...at,
       button: 0,
@@ -1969,6 +1969,11 @@ export class Editor {
       metaKey: false,
       ctrlKey: false,
     };
+    if (t === "mindmap") {
+      const s = nodeSize("Mind map", 0);
+      const r = this.placementRect(t, this.toWorld(at), p);
+      return makeMindNode({ x: r.x, y: r.y + r.h / 2 - s.h / 2 }, { w: s.w, h: s.h, text: "Mind map" });
+    }
     return this.dress(makeForTool(t, this.placementRect(t, this.toWorld(at), p), this.icon));
   }
 
@@ -2887,10 +2892,13 @@ export class Editor {
       else this.mindAddSibling(id, mod);
       return true;
     }
-    if (e.key === "Tab" && !e.shiftKey) {
+    if (e.key === "Tab") {
       const id = el.id;
       this.stopEditing();
-      if (this.scene.get(id)) this.mindAddChild(id);
+      if (this.scene.get(id)) {
+        if (e.shiftKey) this.mindNavigate(id, "ArrowLeft");
+        else this.mindAddChild(id);
+      }
       return true;
     }
     return false;
@@ -3780,11 +3788,19 @@ export class Editor {
         label: "Add child",
       },
       {
-        id: "mindSibling",
+        id: "mindEditEnter",
         key: "Enter",
         when: mind,
-        run: onMind((n) => this.mindAddSibling(n.id)),
-        label: "Add sibling",
+        run: onMind((n) => this.startEditing(n.id)),
+        label: "Edit node",
+      },
+      {
+        id: "mindParentNav",
+        key: "Tab",
+        shift: true,
+        when: mind,
+        run: onMind((n) => this.mindNavigate(n.id, "ArrowLeft")),
+        label: "Select parent node",
       },
       {
         id: "mindSiblingAbove",
