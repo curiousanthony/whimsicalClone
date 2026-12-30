@@ -69,18 +69,132 @@ export function calloutKindFromTag(tag: string): CalloutKind | null {
 /**
  * Turns `> [!TAG]` callout headers into a standalone marker paragraph inside the blockquote so
  * Milkdown parses the blockquote with a `callout` attribute without escaping `[`.
+ *
+ * Tracks fenced code across lines, aware of the blockquote and list containers the fence opened in.
+ * A fence opened inside a list item is closed by its indented closer, and a line that leaves the
+ * container (drops the `>` prefix, or is indented less than the list content) ends the fence.
+ * A backtick opener whose info string contains a backtick is inline code, not a fence.
  */
-function updateFence(
-  line: string,
-  fence: { ch: string; len: number } | null,
-): { ch: string; len: number } | null {
-  const trimmed = line.replace(/^\s*(?:>\s?)*\s*/, "");
-  if (!fence) {
-    const open = /^(`{3,}|~{3,})/.exec(trimmed);
-    return open ? { ch: open[1]![0]!, len: open[1]!.length } : null;
+interface Fence {
+  ch: string;
+  len: number;
+  /** The opening fence sat inside a blockquote. */
+  quote: boolean;
+  /** Column where the content of the innermost list item starts, or null outside lists. */
+  listIndent: number | null;
+}
+
+interface ContainerScan {
+  content: string;
+  quote: boolean;
+  listIndent: number | null;
+}
+
+function expandLeadingTabs(line: string): string {
+  let out = "";
+  let i = 0;
+  for (; i < line.length; i++) {
+    const c = line[i];
+    if (c === " ") out += " ";
+    else if (c === "\t") out += " ".repeat(4 - (out.length % 4));
+    else break;
   }
-  const close = new RegExp("^" + fence.ch + "{" + fence.len + ",}\\s*$");
-  return close.test(trimmed) ? null : fence;
+  return out + line.slice(i);
+}
+
+const QUOTE_RE = /^( {0,3})> ?/;
+const LIST_RE = /^( {0,3})([-*+]|\d{1,9}[.)])(?:( {1,4})|(?=[ \t]*$))/;
+
+/** Removes blockquote and list markers, in any nesting, and records which containers were seen. */
+function scanContainers(line: string): ContainerScan {
+  let s = expandLeadingTabs(line);
+  let quote = false;
+  let listIndent: number | null = null;
+  for (;;) {
+    const q = QUOTE_RE.exec(s);
+    if (q) {
+      quote = true;
+      s = s.slice(q[0].length);
+      continue;
+    }
+    const l = LIST_RE.exec(s);
+    if (l) {
+      const spaces = l[3] ? l[3].length : 1;
+      listIndent = (listIndent ?? 0) + l[1]!.length + l[2]!.length + spaces;
+      s = s.slice(l[0].length);
+      continue;
+    }
+    return { content: s, quote, listIndent };
+  }
+}
+
+function fenceOpener(content: string): { ch: string; len: number } | null {
+  const open = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(content);
+  if (!open) return null;
+  const marker = open[1]!;
+  if (marker[0] === "`" && open[2]!.includes("`")) return null;
+  return { ch: marker[0]!, len: marker.length };
+}
+
+function isCloser(content: string, fence: Fence): boolean {
+  return new RegExp("^ {0,3}" + fence.ch + "{" + fence.len + ",}[ \\t]*$").test(content);
+}
+
+/**
+ * Advances the fence state for one line.
+ * `code` is true when the line belongs to a fenced code block (opener, content or closer).
+ * When a line leaves the fence's container, the fence ends and the line is read again from scratch.
+ */
+function updateFence(line: string, fence: Fence | null): { fence: Fence | null; code: boolean } {
+  if (!fence) {
+    const scan = scanContainers(line);
+    const open = fenceOpener(scan.content);
+    if (!open) return { fence: null, code: false };
+    return {
+      fence: { ...open, quote: scan.quote, listIndent: scan.listIndent },
+      code: true,
+    };
+  }
+
+  let s = expandLeadingTabs(line);
+  const blank = s.trim() === "";
+
+  if (fence.quote && !blank) {
+    if (QUOTE_RE.test(s)) {
+      // Blockquote outside any list: every quoted line repeats the `>` prefix.
+      s = stripQuotesOnly(s);
+    } else {
+      // Blockquote inside a list item: the `>` follows the list indentation.
+      const indent = /^ */.exec(s)![0].length;
+      const rest = s.slice(indent);
+      if (fence.listIndent === null || indent < fence.listIndent || !QUOTE_RE.test(rest)) {
+        return updateFence(line, null);
+      }
+    }
+  } else if (fence.quote && blank) {
+    // An empty line ends a blockquote, and with it the fence.
+    return updateFence(line, null);
+  }
+
+  if (fence.listIndent !== null && !blank) {
+    const indent = /^ */.exec(s)![0].length;
+    if (indent < fence.listIndent) return updateFence(line, null);
+    s = s.slice(fence.listIndent);
+  }
+  // A blockquote nested inside the list item repeats its `>` after the list indentation.
+  if (fence.quote) s = stripQuotesOnly(s);
+
+  if (isCloser(s, fence)) return { fence: null, code: true };
+  return { fence, code: true };
+}
+
+function stripQuotesOnly(line: string): string {
+  let s = line;
+  for (;;) {
+    const q = QUOTE_RE.exec(s);
+    if (!q) return s;
+    s = s.slice(q[0].length);
+  }
 }
 
 export function encodeCallouts(md: string): string {
@@ -88,13 +202,13 @@ export function encodeCallouts(md: string): string {
   const out: string[] = [];
   const headerRe =
     /^(\s*(?:>\s?)+)\[!(WARNING|NOTE|INFO|IMPORTANT|QUESTION|TIP|CAUTION|ALARM)\](?:\s+(.*))?$/i;
-  let fence: { ch: string; len: number } | null = null;
+  let fence: Fence | null = null;
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]!;
-    const nextFence = updateFence(line, fence);
-    if (fence || nextFence) {
-      fence = nextFence;
+    const step = updateFence(line, fence);
+    fence = step.fence;
+    if (step.code) {
       out.push(line);
       continue;
     }
@@ -134,13 +248,13 @@ export function decodeCallouts(md: string): string {
   const lines = md.replace(/\r\n?/g, "\n").split("\n");
   const out: string[] = [];
   const markerRe = /^(\s*(?:>\s?)+)WHIMSYCALLOUT_(WARNING|INFO|QUESTION|TIP|ALARM)\s*$/;
-  let fence: { ch: string; len: number } | null = null;
+  let fence: Fence | null = null;
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]!;
-    const nextFence = updateFence(line, fence);
-    if (fence || nextFence) {
-      fence = nextFence;
+    const step = updateFence(line, fence);
+    fence = step.fence;
+    if (step.code) {
       out.push(line);
       continue;
     }

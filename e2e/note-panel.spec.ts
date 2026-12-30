@@ -145,3 +145,27 @@ test("paste Markdown and rich text, Copy Markdown, Esc closes and canvas shortcu
   const afterUndo = await page.evaluate(() => window.__wc!.scene.get("s1")?.note);
   expect(afterUndo).toBeUndefined();
 });
+
+test("copying a multi-block callout puts the GFM alert, not the internal marker, on the clipboard", async ({
+  page,
+  context,
+}) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await openSeededBoard(page);
+  await page.evaluate(() => window.__wc!.openNote("s1"));
+  const panel = page.getByTestId("note-panel");
+  const editor = panel.locator(".ProseMirror");
+  await expect(editor).toBeVisible();
+  await editor.click();
+  const md = "> [!TIP]\n> First paragraph\n>\n> Second paragraph\n\nAfter";
+  await page.evaluate(async (t) => navigator.clipboard.writeText(t), md);
+  await page.keyboard.press("ControlOrMeta+v");
+  await expect(editor.locator('blockquote[data-callout="tip"]')).toContainText("Second paragraph");
+
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.press("ControlOrMeta+c");
+  const copied = await page.evaluate(() => navigator.clipboard.readText());
+  expect(copied).not.toContain("WHIMSYCALLOUT");
+  expect(copied).toContain("> [!TIP]");
+  expect(copied).toContain("Second paragraph");
+});

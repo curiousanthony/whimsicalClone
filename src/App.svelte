@@ -39,7 +39,11 @@
   let updaterVersion = $state(0);
   // The backend is chosen from the runtime: Tauri plugins in the Mac app, a mock in tests, none on the web.
   const updater = createUpdater(async () => {
-    if (open) await open.session.close();
+    if (open) {
+      // commit a note draft still inside its 500 ms debounce before the restart closes the session
+      open.editor.flushNote?.();
+      await open.session.close();
+    }
   });
   updater.subscribe(() => updaterVersion++);
 

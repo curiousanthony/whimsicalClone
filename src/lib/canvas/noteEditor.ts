@@ -166,6 +166,49 @@ const underscoreChecklistRule = $inputRule((ctx) => {
   });
 });
 
+/**
+ * Copying a selection that spans blocks serializes it with the schema serializer, which writes the
+ * internal callout marker paragraph. Decode it so text/plain carries the GFM `> [!TAG]` alert,
+ * matching what getMarkdown() stores. Mirrors Milkdown 7.28.1's clipboardTextSerializer otherwise.
+ */
+const calloutClipboardText = $prose((ctx) => {
+  return new Plugin({
+    key: new PluginKey("whimsy-callout-clipboard-text"),
+    props: {
+      clipboardTextSerializer: (slice) => {
+        const serializer = ctx.get(serializerCtx);
+        // Same rule as Milkdown 7.28.1: only a single unmarked text node counts as pure text.
+        const isPureText = (content: unknown): boolean => {
+          if (!content) return false;
+          if (Array.isArray(content)) {
+            if (content.length > 1) return false;
+            return isPureText(content[0]);
+          }
+          const node = content as { type?: string; content?: unknown; marks?: unknown[] };
+          if (node.content) return isPureText(node.content);
+          return node.type === "text" && (!Array.isArray(node.marks) || node.marks.length === 0);
+        };
+        if (isPureText(slice.content.toJSON()))
+          return slice.content.textBetween(0, slice.content.size, "\n\n");
+        const isInlineFragment = Boolean(slice.content.firstChild?.isInline);
+        const isOpenTextblock =
+          slice.openStart > 0 &&
+          slice.openEnd > 0 &&
+          slice.content.childCount === 1 &&
+          Boolean(slice.content.firstChild?.isTextblock);
+        const paragraph = slice.content.firstChild?.type.schema.nodes.paragraph;
+        const content =
+          isInlineFragment && paragraph ? paragraph.create(undefined, slice.content) : slice.content;
+        const top = slice.content.firstChild?.type.schema.topNodeType ?? paragraph;
+        const doc = top?.createAndFill(undefined, content);
+        if (!doc) return "";
+        const value = decodeCallouts(serializer(doc));
+        return isInlineFragment || isOpenTextblock ? value.replace(/\n$/, "") : value;
+      },
+    },
+  });
+});
+
 function createInteractionPlugin(
   getCtx: () => { parse: (md: string) => ProseNode | null } | null,
   onDocChange: () => void,
@@ -323,6 +366,8 @@ export async function createNoteEditor(opts: {
     .use(underscoreChecklistRule)
     .use(listTabKeymap)
     .use(interaction)
+    // Before `clipboard`: ProseMirror uses the first clipboardTextSerializer it finds.
+    .use(calloutClipboardText)
     .use(clipboard)
     .use(history)
     .create();

@@ -181,3 +181,77 @@ test("⌘⇧M, context menu (Add/Open/Remove), standalone note opening, connecto
   await expect(sheet).toBeVisible();
   await expect(sheet).toContainText("Add / open note");
 });
+
+test("a note badge painted over a neighbouring link badge opens the note, not the link", async ({
+  page,
+  context,
+}) => {
+  await page.goto("/");
+  await page.waitForFunction(() => !!window.__wclib);
+  await page.evaluate(async () => {
+    const lib = window.__wclib!;
+    const base = {
+      rotation: 0,
+      groupIds: [],
+      locked: false,
+      style: { fill: "#ffffff", stroke: "#293845", strokeStyle: "solid", strokeWidth: 2, opacity: 1 },
+    };
+    // Link badge of "linked" sits at (-4 + 100 + 2, 100 - 2) = (98, 98);
+    // note badge of "noted" sits at (100 - 2, 100 - 2) = (98, 98).
+    const linked = {
+      ...base,
+      id: "linked",
+      type: "shape",
+      shape: "rect",
+      x: -4,
+      y: 100,
+      w: 100,
+      h: 80,
+      radius: 2,
+      text: "Linked",
+      link: "https://example.com/",
+    };
+    const noted = {
+      ...base,
+      id: "noted",
+      type: "shape",
+      shape: "rect",
+      x: 100,
+      y: 100,
+      w: 160,
+      h: 80,
+      radius: 2,
+      text: "Noted",
+      note: { markdown: "# Noted\n\nOpened from the overlapping badge", pinned: false },
+    };
+    await lib.createBoard({
+      name: "Overlap board",
+      scene: { elements: { linked, noted }, order: ["linked", "noted"] } as never,
+    });
+  });
+  await page.reload();
+  await page.getByRole("listitem", { name: "Overlap board" }).getByRole("button", { name: /^Open/ }).click();
+  await page.waitForFunction(() => !!window.__wc);
+
+  const opened: string[] = [];
+  context.on("page", (p) => opened.push(p.url()));
+  const hit = await page.evaluate(() => {
+    const ed = window.__wc!;
+    const c = ed.camera;
+    const r = document.querySelector("canvas")!.getBoundingClientRect();
+    const q = { x: 98 * c.zoom + c.ox, y: 98 * c.zoom + c.oy };
+    return {
+      page: { x: r.left + q.x, y: r.top + q.y },
+      link: ed.linkAt(q),
+      note: ed.noteBadgeAt(q),
+    };
+  });
+  expect(hit.link).toBe("https://example.com/");
+  expect(hit.note).toBe("noted");
+  const pt = hit.page;
+  await page.mouse.click(pt.x, pt.y);
+  const panel = page.getByTestId("note-panel");
+  await expect(panel).toBeVisible();
+  await expect(panel.locator(".ProseMirror")).toContainText("Opened from the overlapping badge");
+  expect(opened).toEqual([]);
+});

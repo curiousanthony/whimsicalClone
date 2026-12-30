@@ -190,11 +190,7 @@
     onpointerdown={(e) => {
       if (e.button === 2) return;
       const q = pointer(e);
-      const link = editor.tool === "select" && editor.mode !== "drawing" ? editor.linkAt(q) : null;
-      if (link) {
-        openLink(link).catch((err) => onNotice?.(String(err)));
-        return;
-      }
+      // Note badges are painted above link badges, so when the two overlap the note badge wins.
       const noteBadgeId =
         e.button === 0 &&
         !editor.spaceHeld &&
@@ -207,6 +203,11 @@
       if (noteBadgeId) {
         editor.scene.setSelection([noteBadgeId]);
         editor.openNote(noteBadgeId);
+        return;
+      }
+      const link = editor.tool === "select" && editor.mode !== "drawing" ? editor.linkAt(q) : null;
+      if (link) {
+        openLink(link).catch((err) => onNotice?.(String(err)));
         return;
       }
       canvas.setPointerCapture(e.pointerId);

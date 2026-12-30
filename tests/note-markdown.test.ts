@@ -109,3 +109,49 @@ describe("CodeRabbit review fixes", () => {
     expect(decodeCallouts(encodeCallouts(md))).toBe(md);
   });
 });
+
+describe("fence tracking around Markdown containers", () => {
+  it("still converts a callout after a fenced code block inside a list item", () => {
+    const md = ["- ```", "  example", "  ```", "", "> [!TIP]", "> Body"].join("\n");
+    const encoded = encodeCallouts(md);
+    expect(encoded).toContain("WHIMSYCALLOUT_TIP");
+    expect(decodeCallouts(encoded)).toBe(md);
+  });
+
+  it("does not treat an inline code span of backticks as a fence opener", () => {
+    const md = ["```code```", "", "> [!TIP]", "> Body"].join("\n");
+    expect(encodeCallouts(md)).toContain("WHIMSYCALLOUT_TIP");
+  });
+
+  it("still leaves callout-like lines inside a real fence untouched", () => {
+    const md = ["```", "> [!TIP]", "```", "", "> [!NOTE]", "> After"].join("\n");
+    const encoded = encodeCallouts(md);
+    expect(encoded).toContain(["```", "> [!TIP]", "```"].join("\n"));
+    expect(encoded).toContain("WHIMSYCALLOUT_INFO");
+  });
+});
+
+it("keeps a top-level fence open across a code line that looks like a list fence", () => {
+  const md = ["```", "- ```", "> [!TIP]", "```", "", "> [!NOTE]", "> After"].join("\n");
+  const encoded = encodeCallouts(md);
+  expect(encoded).toContain(["```", "- ```", "> [!TIP]", "```"].join("\n"));
+  expect(encoded).toContain("WHIMSYCALLOUT_INFO");
+});
+
+it("pairs fences inside blockquotes and inside lists nested in blockquotes", () => {
+  const quoted = ["> ```", "> > [!TIP]", "> ```", ">", "> [!NOTE]", "> After"].join("\n");
+  const q = encodeCallouts(quoted);
+  expect(q).toContain("> > [!TIP]");
+  expect(q).toContain("WHIMSYCALLOUT_INFO");
+
+  const quotedList = ["> - ```", ">   x", ">   ```", "", "> [!TIP]", "> Body"].join("\n");
+  expect(encodeCallouts(quotedList)).toContain("WHIMSYCALLOUT_TIP");
+
+  const listQuote = ["- > ```", "  > x", "  > ```", "", "> [!TIP]", "> Body"].join("\n");
+  expect(encodeCallouts(listQuote)).toContain("WHIMSYCALLOUT_TIP");
+});
+
+it("ends an unclosed list fence when the list item ends", () => {
+  const md = ["- ```", "  x", "", "> [!TIP]", "> Body"].join("\n");
+  expect(encodeCallouts(md)).toContain("WHIMSYCALLOUT_TIP");
+});
