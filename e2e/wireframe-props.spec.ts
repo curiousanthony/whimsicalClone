@@ -303,9 +303,9 @@ test("short components resize from the corner instead of starting a connector", 
     const el = window.__wc!.scene.selected()[0]!;
     return { w: el.w, x: el.x, y: el.y, h: el.h };
   });
-  await page.mouse.move(before.x + before.w, before.y + before.h);
+  await page.mouse.move(before.x + before.w, before.y + before.h / 2);
   await page.mouse.down();
-  await page.mouse.move(before.x + 80, before.y + before.h, { steps: 6 });
+  await page.mouse.move(before.x + 80, before.y + before.h / 2, { steps: 6 });
   await page.mouse.up();
   const after = await page.evaluate(() =>
     window.__wc!.scene.ordered().map((e) => ({ type: e.type, w: e.w })),

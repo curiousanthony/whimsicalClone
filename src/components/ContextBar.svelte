@@ -90,6 +90,7 @@
     addTabPatch,
     buttonIconPatch,
     buttonSizePatch,
+    buttonVariantPatch,
     buttonVariant,
     isWireDisabled,
     removeTabPatch,
@@ -1383,9 +1384,9 @@
             aria-label="Fill"
             use:barTip={"Fill"}
             onclick={() =>
-              editor.updateSelected("Button style", () => ({
-                variant: "solid" as WireButtonVariant,
-              }))}
+              editor.updateSelected("Button style", (e) =>
+                e.type === "wire" ? buttonVariantPatch(e, "solid") : {},
+              )}
           >
             <BarIcon name="fill" />
           </button>
@@ -1397,9 +1398,9 @@
             aria-label="Outline"
             use:barTip={"Outline"}
             onclick={() =>
-              editor.updateSelected("Button style", () => ({
-                variant: "outline" as WireButtonVariant,
-              }))}
+              editor.updateSelected("Button style", (e) =>
+                e.type === "wire" ? buttonVariantPatch(e, "outline") : {},
+              )}
           >
             <BarIcon name="outline" />
           </button>
@@ -1411,9 +1412,9 @@
             aria-label="Link"
             use:barTip={"Link"}
             onclick={() =>
-              editor.updateSelected("Button style", () => ({
-                variant: "text" as WireButtonVariant,
-              }))}
+              editor.updateSelected("Button style", (e) =>
+                e.type === "wire" ? buttonVariantPatch(e, "text") : {},
+              )}
           >
             <BarIcon name="link" />
           </button>
@@ -3688,7 +3689,9 @@
                 title={name}
                 onclick={() =>
                   editor.updateSelected("Button style", (e) =>
-                    e.type === "wire" && e.kind === "button" ? { variant: v as WireButtonVariant } : {},
+                    e.type === "wire" && e.kind === "button"
+                      ? buttonVariantPatch(e, v as WireButtonVariant)
+                      : {},
                   )}
               >
                 {name}

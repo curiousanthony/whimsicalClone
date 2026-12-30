@@ -115,6 +115,8 @@ import {
   wireCanEditText,
   wireHasNoCornerHandles,
   wireLabelRect,
+  wireMinSize,
+  wireResizeMode,
   starsLabelFontSize,
   wireSizeOf,
   wireStateOf,
@@ -1142,9 +1144,9 @@ export class Editor {
     const b = this.selectionScreenBounds();
     if (!b) return null;
     if (sel.length === 1 && sel[0]!.type === "wire" && wireHasNoCornerHandles(sel[0]!)) return null;
-    if (sel.length === 1 && isWireTabs(sel[0])) {
-      if (this.editedTabs()) return null;
-      // Whimsical tabs resize their width from the left and right handles.
+    if (sel.length === 1 && sel[0]!.type === "wire" && wireResizeMode(sel[0]!) === "horizontal") {
+      if (isWireTabs(sel[0]) && this.editedTabs()) return null;
+      // Horizontal-only wireframe components resize width from left/right handles only (Whimsical).
       for (const h of ["w", "e"] as Handle[]) {
         const p = handlePoint(b, h);
         if (Math.abs(p.x - screen.x) <= HANDLE_HIT && Math.abs(p.y - screen.y) <= HANDLE_HIT) return h;
@@ -2286,18 +2288,45 @@ export class Editor {
       };
       const el = this.scene.get(id);
       if (el?.type === "stroke") i.tx.update(id, { pts: scaleStroke(el.pts, o, r) });
-      if (el?.type === "wire" && el.kind === "line") {
-        if (el.p1 && el.p2) {
-          const lx = o.w > 0 ? r.w / o.w : 1;
-          const ly = o.h > 0 ? r.h / o.h : 1;
-          const np1 = { x: r.x + el.p1.x * lx, y: r.y + el.p1.y * ly };
-          const np2 = { x: r.x + el.p2.x * lx, y: r.y + el.p2.y * ly };
-          i.tx.update(id, linePatchFromPoints(np1, np2));
-          continue;
+      if (el?.type === "wire") {
+        if (el.kind === "line") {
+          if (el.p1 && el.p2) {
+            const lx = o.w > 0 ? r.w / o.w : 1;
+            const ly = o.h > 0 ? r.h / o.h : 1;
+            const np1 = { x: r.x + el.p1.x * lx, y: r.y + el.p1.y * ly };
+            const np2 = { x: r.x + el.p2.x * lx, y: r.y + el.p2.y * ly };
+            i.tx.update(id, linePatchFromPoints(np1, np2));
+            continue;
+          }
+          // a line only changes length; its thickness stays put
+          if (o.w >= o.h) Object.assign(r, { y: r.y + (r.h - o.h) / 2, h: o.h });
+          else Object.assign(r, { x: r.x + (r.w - o.w) / 2, w: o.w });
+        } else {
+          const mode = wireResizeMode(el);
+          const min = wireMinSize(el);
+          if (mode === "none") {
+            r.x = o.x;
+            r.y = o.y;
+            r.w = o.w;
+            r.h = o.h;
+          } else if (mode === "horizontal") {
+            r.y = o.y;
+            r.h = Math.max(o.h, min.h);
+            if (r.w < min.w) {
+              if (i.handle.includes("w")) r.x = o.x + o.w - min.w;
+              r.w = min.w;
+            }
+          } else {
+            if (r.w < min.w) {
+              if (i.handle.includes("w")) r.x = o.x + o.w - min.w;
+              r.w = min.w;
+            }
+            if (r.h < min.h) {
+              if (i.handle.includes("n")) r.y = o.y + o.h - min.h;
+              r.h = min.h;
+            }
+          }
         }
-        // a line only changes length; its thickness stays put
-        if (o.w >= o.h) Object.assign(r, { y: r.y + (r.h - o.h) / 2, h: o.h });
-        else Object.assign(r, { x: r.x + (r.w - o.w) / 2, w: o.w });
       }
       i.tx.update(id, r);
     }
