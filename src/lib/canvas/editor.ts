@@ -36,7 +36,7 @@ import {
   pointAt,
   projectOntoPolyline,
 } from "./connectors";
-import { snapSpacing, snapToObjects, type Guide } from "./snapping";
+import { snapSpacing, snapToObjects, type Guide, type SpacingCache } from "./snapping";
 import { directionalRect, findQuickAddTarget, OPPOSITE_SIDE, quickAddConnector } from "./quickAdd";
 import {
   DEVICE_LABELS,
@@ -888,6 +888,9 @@ export class Editor {
     const softHit = section as BoardElement | null;
     if (opts.soft) return softHit;
     if (softHit && softHit.type === "frame" && sectionBody && inside(softHit, sectionBody)) return null;
+    // A locked section's body is a soft hit: dragging from it draws a marquee over its contents.
+    // Its title and border still select it directly, so it can be unlocked.
+    if ((sectionBody as BoardElement | null)?.locked) return null;
     return sectionBody;
   }
 
@@ -1999,6 +2002,8 @@ export class Editor {
     return el;
   }
 
+  private placementSpacingCache: SpacingCache = {};
+
   /** Snaps a candidate placement rect to visible elements (edges, centres, equal spacing) and returns guides. */
   private snapPlacementRect(r: Rect): { rect: Rect; guides: Guide[] } {
     if (this.backtickHeld) return { rect: r, guides: [] };
@@ -2017,7 +2022,7 @@ export class Editor {
     const snapY = guides.some((g) => g.axis === "y");
     const boxes = others.filter((e) => !isContainer(e)).map((e) => ({ x: e.x, y: e.y, w: e.w, h: e.h }));
     if (boxes.length >= 2) {
-      const sp = snapSpacing(r, boxes, (SNAP_DISTANCE + 2) / this.camera.zoom);
+      const sp = snapSpacing(r, boxes, (SNAP_DISTANCE + 2) / this.camera.zoom, this.placementSpacingCache);
       if (sp.snappedX && (!snapX || Math.abs(sp.dx) < Math.abs(snap.dx) - 0.01)) {
         dx = sp.dx;
         guides = [...guides.filter((g) => g.axis !== "x"), ...sp.guides.filter((g) => g.axis === "y")];
@@ -2079,12 +2084,31 @@ export class Editor {
     this.pointerScreen = null;
     this.notify();
   }
+  /** Guides and preview for one canvas draw, sharing the same placement calculation. */
+  placementPreview(): { guides: Guide[]; ghost: BoardElement | null } {
+    const at = this.pointerScreen;
+    if (!at || this.interaction.kind !== "idle" || this.mode === "drawing" || this.spaceHeld)
+      return { guides: [], ghost: null };
+    const t = this.tool;
+    if (!CREATE_TOOLS.has(t)) return { guides: [], ghost: null };
+    const p = this.lastPointer ?? {
+      ...at,
+      button: 0,
+      shiftKey: false,
+      altKey: false,
+      metaKey: false,
+      ctrlKey: false,
+    };
+    const placement = this.placementRectWithGuides(t, this.toWorld(at), p);
+    return { guides: placement.guides, ghost: this.placementGhost(placement.rect) };
+  }
+
   /**
    * What a click would place with the armed tool, drawn translucent under the cursor until the
    * click (Whimsical previews shapes, components, frames and icons this way). Text, sections and
    * mind maps show only the cursor, as there.
    */
-  placementGhost(): BoardElement | null {
+  placementGhost(precomputed?: Rect): BoardElement | null {
     const at = this.pointerScreen;
     if (!at || this.interaction.kind !== "idle" || this.mode === "drawing" || this.spaceHeld) return null;
     const t = this.tool;
@@ -2099,11 +2123,13 @@ export class Editor {
     };
     if (t === "mindmap") {
       const s = nodeSize("Mind map", 0);
-      const r = this.placementRect(t, this.toWorld(at), p);
+      const r = precomputed ?? this.placementRect(t, this.toWorld(at), p);
       return makeMindNode({ x: r.x, y: r.y + r.h / 2 - s.h / 2 }, { w: s.w, h: s.h, text: "Mind map" });
     }
     return this.dress(
-      this.withPreviewSeed(makeForTool(t, this.placementRect(t, this.toWorld(at), p), this.icon)),
+      this.withPreviewSeed(
+        makeForTool(t, precomputed ?? this.placementRect(t, this.toWorld(at), p), this.icon),
+      ),
     );
   }
 

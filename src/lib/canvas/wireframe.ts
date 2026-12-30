@@ -914,7 +914,8 @@ export function buttonSizePatch(
   const font: TextStyle = { ...el.font, size: spec.font };
   const v = variantOverride ?? buttonVariant(el);
   if (v === "text") {
-    const pad = el.icon ? 32 : 18;
+    // The renderer needs the icon, a 6 px gap and 4 px of padding on each side.
+    const pad = el.icon ? spec.icon + 14 : 18;
     const needed = Math.ceil(textWidth(el.text || " ", font)) + pad;
     return {
       size,
@@ -953,7 +954,7 @@ export function wireSizePatch(el: WireElement, size: WireSize): Partial<WireElem
       const spec = WIRE_BUTTON_SIZES[size];
       const font: TextStyle = { ...el.font, size: spec.font };
       const v = buttonVariant(el);
-      const pad = v === "text" ? (el.icon ? 28 : 12) : el.icon ? 52 : 32;
+      const pad = v === "text" ? (el.icon ? spec.icon + 14 : 12) : el.icon ? 52 : 32;
       const needed = Math.ceil(textWidth(el.text || "Link", font)) + pad;
       return {
         size,
@@ -1374,7 +1375,8 @@ export function fitWidth(el: WireElement, text: string, font: TextStyle = el.fon
   switch (el.kind) {
     case "link": {
       const v = buttonVariant(el);
-      const pad = v === "text" ? (el.icon ? 28 : 12) : el.icon ? 52 : 32;
+      const pad =
+        v === "text" ? (el.icon ? WIRE_BUTTON_SIZES[wireSizeOf(el)].icon + 14 : 12) : el.icon ? 52 : 32;
       return Math.max(v === "text" ? 36 : WIRE_BUTTON_SIZES[wireSizeOf(el)].minW, tw + pad);
     }
     case "checkbox":
@@ -1384,7 +1386,8 @@ export function fitWidth(el: WireElement, text: string, font: TextStyle = el.fon
     }
     case "button": {
       const v = buttonVariant(el);
-      const pad = v === "text" ? (el.icon ? 28 : 12) : el.icon ? 52 : 32;
+      const pad =
+        v === "text" ? (el.icon ? WIRE_BUTTON_SIZES[wireSizeOf(el)].icon + 14 : 12) : el.icon ? 52 : 32;
       const minW = v === "text" ? 36 : WIRE_BUTTON_SIZES[wireSizeOf(el)].minW;
       return Math.max(el.w, minW, tw + pad);
     }

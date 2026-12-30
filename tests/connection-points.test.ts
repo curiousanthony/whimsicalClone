@@ -9,8 +9,19 @@ import {
   makeSticky,
   makeText,
 } from "../src/lib/canvas/elements";
-import { fitWidth, linePatchFromPoints, makeFrame, makeWire } from "../src/lib/canvas/wireframe";
+import {
+  buttonSizePatch,
+  buttonVariantPatch,
+  fitWidth,
+  lineEndpointsOf,
+  linePatchFromPoints,
+  makeFrame,
+  makeWire,
+  WIRE_BUTTON_SIZES,
+  wireSizePatch,
+} from "../src/lib/canvas/wireframe";
 import { Keymap } from "../src/lib/canvas/keyboard";
+import { textWidth } from "../src/lib/canvas/text";
 
 const P = (x: number, y: number, extra: Partial<{ shiftKey: boolean; altKey: boolean }> = {}) => ({
   x,
@@ -107,14 +118,70 @@ describe("CodeRabbit review fixes", () => {
     };
     e.scene.transact("Add line", (tx) => tx.add(line));
     e.scene.setSelection([line.id]);
-    // Drag NW handle upward repeatedly to (100, 50)
-    e.pointerDown(P(line.x, line.y));
-    e.pointerMove(P(100, 50));
-    e.pointerMove(P(100, 50));
-    e.pointerMove(P(100, 50));
-    e.pointerUp(P(100, 50));
+    // The NW and SE corners are also line endpoints; NE is only a resize handle.
+    e.pointerDown(P(200, 100));
+    expect(e.interactionKind).toBe("resize");
+    for (const point of [P(250, 50), P(300, 40), P(300, 40)]) {
+      e.pointerMove(point);
+      const current = e.scene.get(line.id)!;
+      if (current.type !== "wire") throw new Error("Expected a wire line");
+      const { p1, p2 } = lineEndpointsOf(current);
+      expect(p1.x).toBeCloseTo(100, 1);
+      expect(p1.y).toBeCloseTo(point.y, 1);
+      expect(p2.x).toBeCloseTo(point.x, 1);
+      expect(p2.y).toBeCloseTo(200, 1);
+    }
+    e.pointerUp(P(300, 40));
     const after = e.scene.get(line.id)!;
-    expect(after.y + after.h).toBeCloseTo(200, 0);
+    if (after.type !== "wire") throw new Error("Expected a wire line");
+    const { p1, p2 } = lineEndpointsOf(after);
+    expect([Math.round(p1.x), Math.round(p1.y), Math.round(p2.x), Math.round(p2.y)]).toEqual([
+      100, 40, 300, 200,
+    ]);
+  });
+
+  it("starts a marquee inside a locked section and still selects the section by its title", () => {
+    const e = setup();
+    const section = { ...makeSection({ x: 50, y: 50, w: 600, h: 500 }), locked: true };
+    const a = makeShape("rect", { x: 180, y: 180, w: 80, h: 60 });
+    const b = makeShape("rect", { x: 300, y: 180, w: 80, h: 60 });
+    e.scene.transact("Add", (tx) => {
+      tx.add(section);
+      tx.add(a);
+      tx.add(b);
+    });
+    expect(e.hitTest({ x: 150, y: 150 })).toBeNull();
+    expect(e.hitTest({ x: 150, y: 150 }, { soft: true })?.id).toBe(section.id);
+    e.pointerDown(P(150, 150));
+    expect(e.interactionKind).toBe("marquee");
+    e.pointerMove(P(400, 280));
+    e.pointerUp(P(400, 280));
+    expect([...e.scene.selection].sort()).toEqual([a.id, b.id].sort());
+
+    e.pointerDown(P(70, 40));
+    e.pointerUp(P(70, 40));
+    expect([...e.scene.selection]).toEqual([section.id]);
+  });
+
+  it("keeps text-style button and link labels beside their icons at every size", () => {
+    for (const size of Object.keys(WIRE_BUTTON_SIZES) as (keyof typeof WIRE_BUTTON_SIZES)[]) {
+      const spec = WIRE_BUTTON_SIZES[size];
+      for (const kind of ["button", "link"] as const) {
+        const base = makeWire(kind, { x: 0, y: 0, w: 36, h: 24 });
+        const el = {
+          ...base,
+          ...wireSizePatch({ ...base, variant: "text" as const }, size),
+          variant: "text" as const,
+          icon: "star",
+          text: "Continue to your account",
+        };
+        const needed = Math.ceil(textWidth(el.text, el.font)) + spec.icon + 14;
+        expect(fitWidth(el, el.text)).toBeGreaterThanOrEqual(needed);
+        const patch = kind === "button" ? buttonSizePatch(el, size) : wireSizePatch(el, size);
+        expect(patch.w).toBeGreaterThanOrEqual(needed);
+        expect(buttonVariantPatch({ ...el, variant: "solid" }, "text").w).toBeGreaterThanOrEqual(needed);
+      }
+    }
   });
 
   it("Alt-resize clamping keeps original center when hitting min width", () => {

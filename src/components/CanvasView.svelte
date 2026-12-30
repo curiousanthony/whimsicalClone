@@ -35,6 +35,7 @@
       canvas.height = Math.round(h * dpr);
     }
     const t0 = performance.now();
+    const placement = editor.placementPreview();
     lastStats = renderScene(ctx, {
       elements: editor.scene.data.elements,
       order: editor.scene.data.order,
@@ -57,7 +58,7 @@
           ? "text"
           : editor.editPart,
       tableTarget: editor.tableTarget,
-      guides: editor.guides.length ? editor.guides : editor.placementGuides(),
+      guides: editor.guides.length ? editor.guides : placement.guides,
       targetId: editor.targetId,
       dropContainerId: editor.dropContainerId,
       dotsFor: editor.isTransforming || editor.interactionKind === "marquee" ? null : editor.triggerHost,
@@ -67,7 +68,7 @@
       // wireframe mode hides the dot grid (and snaps to whole pixels), spec §1.8
       showGrid: editor.mode !== "wireframe",
       liveStroke: editor.liveStroke,
-      ghost: editor.placementGhost(),
+      ghost: placement.ghost,
       quickPreview: editor.quickAddPreview(),
       eraser:
         editor.mode === "drawing" && editor.draw.tool === "eraser" && eraserAt ? { ...eraserAt, r: 8 } : null,

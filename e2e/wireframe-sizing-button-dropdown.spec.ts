@@ -60,21 +60,24 @@ test("sizing constraints, Button Fill/Outline/Link heights, and Dropdown options
   expect(ddOpts).toEqual(["Apple", "Banana", "Cherry"]);
 
   // Verify the canvas actually paints the option rows below the dropdown after deselecting
-  const hasPaintedMenu = await page.evaluate(() => {
-    const dd = window.__wc!.scene.ordered().find((e) => e.type === "wire" && e.kind === "dropdown")!;
-    const canvas = document.querySelector("canvas")!;
-    const ctx = canvas.getContext("2d")!;
-    const dpr = window.devicePixelRatio || 1;
-    const x = Math.round((dd.x + 8) * dpr);
-    const y = Math.round((dd.y + dd.h + 8) * dpr);
-    const w = Math.round((dd.w - 16) * dpr);
-    const h = Math.round(40 * dpr);
-    const data = ctx.getImageData(x, y, w, h).data;
-    let darkPixels = 0;
-    for (let i = 0; i < data.length; i += 4) {
-      if (data[i]! < 200 || data[i + 1]! < 200 || data[i + 2]! < 200) darkPixels++;
-    }
-    return darkPixels;
-  });
-  expect(hasPaintedMenu).toBeGreaterThan(20);
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const dd = window.__wc!.scene.ordered().find((e) => e.type === "wire" && e.kind === "dropdown")!;
+        const canvas = document.querySelector("canvas")!;
+        const ctx = canvas.getContext("2d")!;
+        const dpr = window.devicePixelRatio || 1;
+        const x = Math.round((dd.x + 8) * dpr);
+        const y = Math.round((dd.y + dd.h + 8) * dpr);
+        const w = Math.round((dd.w - 16) * dpr);
+        const h = Math.round(40 * dpr);
+        const data = ctx.getImageData(x, y, w, h).data;
+        let darkPixels = 0;
+        for (let i = 0; i < data.length; i += 4) {
+          if (data[i]! < 200 || data[i + 1]! < 200 || data[i + 2]! < 200) darkPixels++;
+        }
+        return darkPixels;
+      }),
+    )
+    .toBeGreaterThan(20);
 });
