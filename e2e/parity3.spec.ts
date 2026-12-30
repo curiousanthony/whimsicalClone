@@ -343,7 +343,9 @@ test("wireframe components get colour and prop controls, frames preview and land
     return { x: (b.x + 8) * c.zoom + c.ox, y: (b.y + b.h / 2) * c.zoom + c.oy };
   });
   await page.mouse.click(cbScreen.x + 30, cbScreen.y);
-  await page.keyboard.press("Escape");
+  // wireframe components no longer have quick-add dots, so this click selects the checkbox
+  // instead of landing on its top trigger; leave edit mode only if one is open
+  if (await page.evaluate(() => !!window.__wc!.editingId)) await page.keyboard.press("Escape");
   await expect(bar.getByRole("button", { name: "Color" })).toBeVisible();
   await bar.getByRole("button", { name: "Edit text" }).click();
   await bar.getByRole("button", { name: "State" }).click();

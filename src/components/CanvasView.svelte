@@ -44,6 +44,7 @@
       dpr,
       selection: editor.scene.selection,
       hoverId: editor.hoverId,
+      hoverLabel: editor.hoverLabel,
       marquee: editor.marqueeRect,
       showHandles: !editor.isTransforming || editor.interactionKind === "resize",
       sizeLabel:

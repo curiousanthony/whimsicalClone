@@ -74,6 +74,7 @@ export interface RenderState {
   dpr: number;
   selection?: ReadonlySet<ElementId>;
   hoverId?: ElementId | null;
+  hoverLabel?: ElementId | null;
   marquee?: Rect | null;
   showHandles?: boolean;
   /** "240 x 240" badge under the selection while resizing. */
@@ -197,6 +198,21 @@ export function renderScene(ctx: CanvasRenderingContext2D, s: RenderState): Rend
   if (s.dropContainerId) {
     const el = s.elements[s.dropContainerId];
     if (el) mindOrOutline(ctx, c, el, COLORS.accent, 2);
+  }
+  // hovering a component label: text cursor plus Whimsical's thin blue outline around the whole
+  // component, label included (reference wireframe-ux item 6)
+  if (s.hoverLabel && s.editingId !== s.hoverLabel) {
+    const el = s.elements[s.hoverLabel];
+    if (el?.type === "wire") {
+      const r = worldRectToScreen(c, wireVisualRect(el));
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(Math.round(r.x) - 2.5, Math.round(r.y) - 2.5, Math.round(r.w) + 5, Math.round(r.h) + 5);
+      ctx.strokeStyle = "rgba(41, 135, 215, 0.7)";
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.restore();
+    }
   }
   if (s.hoverId && !s.selection?.has(s.hoverId)) {
     const el = s.elements[s.hoverId];

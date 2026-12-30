@@ -21,6 +21,7 @@
   } from "@lucide/svelte";
   import type { Editor } from "../lib/canvas/editor";
   import { flatten } from "../lib/canvas/connectors";
+  import { worldRectToScreen } from "../lib/canvas/camera";
   import { isMac } from "../lib/platform";
   import {
     PALETTE,
@@ -98,6 +99,7 @@
     tableRowsPatch,
     wireFillStyleOf,
     wireHasLabel,
+    wireVisualRect,
     wireShapeOf,
     wireSizeOf,
     wireSizePatch,
@@ -390,7 +392,14 @@
   const info = $derived.by(() => {
     void version;
     const sel = editor.scene.selected();
-    const b = editor.selectionScreenBounds();
+    const rawBounds = editor.selectionScreenBounds();
+    // a component label sits above the component: the bar keeps its usual gap above the label too
+    const labelTop =
+      sel.length === 1 && rawBounds && sel[0]!.type === "wire" && sel[0]!.showLabel
+        ? worldRectToScreen(editor.camera, wireVisualRect(sel[0]!)).y
+        : null;
+    const b =
+      rawBounds && labelTop !== null ? { ...rawBounds, y: Math.min(rawBounds.y, labelTop) } : rawBounds;
     if (!b || sel.length === 0 || editor.isTransforming || editor.interactionKind === "marquee") return null;
     const first = sel[0]!;
     const colour = PALETTE.find((p) => p.stroke === first.style.stroke) ?? PALETTE[0]!;

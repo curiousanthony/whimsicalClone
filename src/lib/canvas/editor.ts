@@ -151,6 +151,13 @@ import {
 } from "./types";
 
 export const GRID = 12;
+
+/** The "Section" title tab drawn above a section's top-left corner (22px tall, see renderer). */
+function onSectionTab(el: Rect, world: Point): boolean {
+  return (
+    world.y >= el.y - 22 && world.y < el.y && world.x >= el.x - 2 && world.x <= el.x + Math.min(el.w, 220)
+  );
+}
 export const DRAG_THRESHOLD = 3;
 export const HANDLE_HIT = 7;
 export const DUPLICATE_OFFSET = 24;
@@ -446,6 +453,17 @@ export class Editor {
   targetId: ElementId | null = null;
   hoverHandle: Handle | null = null;
   hoverTabEnd: boolean = false;
+  /** The pointer is over a wireframe component's label (above the component): show it is editable. */
+  hoverLabel: ElementId | null = null;
+
+  /** The wireframe component whose label band is under `world`, if any. */
+  labelAt(world: Point): BoardElement | null {
+    if (this.tool !== "select" || this.editingId) return null;
+    const hit = this.hitTest(world);
+    if (!hit || hit.type !== "wire" || !hit.showLabel || hit.locked) return null;
+    const lr = wireLabelRect(hit);
+    return lr && rectContainsPoint(lr, world, 4 / this.camera.zoom) ? hit : null;
+  }
   spaceHeld = false;
   backtickHeld = false;
   zHeld = false;
@@ -599,6 +617,7 @@ export class Editor {
     )
       return this.tool === "text" ? "text" : "crosshair";
     if (this.hoverDot) return "pointer";
+    if (i.kind === "idle" && this.hoverLabel) return "text";
     return "default";
   }
 
@@ -727,6 +746,7 @@ export class Editor {
     if (t === "device") this.panel = "devices";
     else if (PANELS[t]) this.panel = t;
     else if (!(this.panel && this.panelHas(this.panel, t))) this.panel = null;
+    if (t !== this.tool) this.previewSeed = null;
     this.tool = t;
     if (t !== "icons") this.iconTarget = null;
     this.dotsFor = null;
@@ -742,8 +762,8 @@ export class Editor {
 
   // ---------------------------------------------------------------- hit testing
   /**
-   * Topmost element under `world`. Connectors hit along their line; sections only on their
-   * title bar and border unless `soft` is set (then their inside counts too).
+   * Topmost element under `world`. Connectors hit along their line; sections anywhere on them,
+   * including their body and the "Section" title tab above their top-left corner (Whimsical).
    */
   hitTest(world: Point, opts: { soft?: boolean; skip?: ReadonlySet<ElementId> } = {}): BoardElement | null {
     const tol = 4 / this.camera.zoom;
@@ -785,6 +805,8 @@ export class Editor {
         continue;
       }
       if (!rectContainsPoint(el, world, tol)) {
+        // the section's title tab sits just above its top edge
+        if (el.type === "section" && onSectionTab(el, world)) return el;
         // An open dropdown paints its menu below the control; clicking or dragging that menu
         // should keep the dropdown selected instead of hitting the empty canvas.
         if (el.type === "wire") {
@@ -829,14 +851,8 @@ export class Editor {
         continue;
       }
       if (el.type === "section") {
-        const onTab = world.y >= el.y - 22 && world.y < el.y && world.x <= el.x + Math.min(el.w, 220);
-        const onTitle = onTab || world.y <= el.y + SECTION_TITLE.height;
-        const edge = 6 / this.camera.zoom;
-        const onBorder =
-          world.x - el.x < edge || el.x + el.w - world.x < edge || el.y + el.h - world.y < edge;
-        if (onTitle || onBorder) return el;
-        section ??= el;
-        continue;
+        // anywhere inside the section selects and drags it; elements on top of it win first
+        return el;
       }
       return el;
     }
@@ -979,27 +995,19 @@ export class Editor {
     return sel ? sel.id : this.dotsFor;
   }
 
+  /**
+   * Wireframe components never show connection dots or quick-add triggers (Whimsical): moving the
+   * mouse around a wireframe must not offer to connect it. Tabs keep their own + end handle.
+   */
+  private showsTriggers(el: BoardElement): boolean {
+    return isConnectable(el) && el.type !== "mindnode" && el.type !== "wire" && !el.locked;
+  }
+
   /** The single selected element that shows quick-add triggers, if any. */
   private selectedTriggerHost(): BoardElement | null {
     if (this.scene.selection.size !== 1) return null;
     const only = this.scene.get([...this.scene.selection][0]!);
-    if (!only || !isConnectable(only) || only.type === "mindnode" || only.locked) return null;
-    if (only.type === "wire") {
-      if (
-        wireHasNoCornerHandles(only) ||
-        only.kind === "tabs" ||
-        only.kind === "tabs-mobile" ||
-        only.kind === "tabs-vertical" ||
-        only.kind === "lorem" ||
-        only.kind === "block" ||
-        only.kind === "circle" ||
-        only.kind === "cross" ||
-        only.kind === "overlay" ||
-        only.kind === "video" ||
-        only.kind === "map"
-      )
-        return null;
-    }
+    if (!only || !this.showsTriggers(only)) return null;
     return only;
   }
 
@@ -1036,8 +1044,7 @@ export class Editor {
       if (rectContainsPoint(cur, world, m) && !this.hitOther(world, cur.id)) return cur.id;
     }
     const hit = this.hitTest(world);
-    if (hit && isConnectable(hit) && hit.type !== "mindnode" && !isWireTabs(hit) && !hit.locked)
-      return hit.id;
+    if (hit && this.showsTriggers(hit)) return hit.id;
     void screen;
     return null;
   }
@@ -1505,6 +1512,8 @@ export class Editor {
         const hover =
           onMindToggle ??
           (this.tool === "select" && !inkTool && !handle && !hoverDot ? this.hoverAt(world) : null);
+        const label = this.tool === "select" && !inkTool ? (this.labelAt(world)?.id ?? null) : null;
+        if (label !== this.hoverLabel) this.hoverLabel = label;
         if (
           hover !== this.hoverId ||
           handle !== this.hoverHandle ||
@@ -1746,6 +1755,10 @@ export class Editor {
                   break;
                 }
               }
+            } else if (i.wasSelected && el.showLabel && this.labelAt(cw)) {
+              // a second click on the label of the selected component edits the label (Whimsical)
+              editAfter = el.id;
+              this.pendingEditPart = "label";
             } else if (i.wasSelected && el.kind === "table") {
               const rows = tableRowsOf(el);
               const rCount = rows.length;
@@ -1786,7 +1799,7 @@ export class Editor {
         if (!i.tx) {
           // plain click: drop a default-size element; text starts where you clicked
           const placed = this.placementRect(i.tool, i.start, p);
-          const el = this.dress(makeForTool(i.tool, placed, this.icon));
+          const el = this.dress(this.withPreviewSeed(makeForTool(i.tool, placed, this.icon)));
           id = el.id;
           this.scene.transact(
             labelFor(i.tool),
@@ -1969,7 +1982,22 @@ export class Editor {
       metaKey: false,
       ctrlKey: false,
     };
-    return this.dress(makeForTool(t, this.placementRect(t, this.toWorld(at), p), this.icon));
+    return this.dress(
+      this.withPreviewSeed(makeForTool(t, this.placementRect(t, this.toWorld(at), p), this.icon)),
+    );
+  }
+
+  /**
+   * Text, lorem / Text, block get a random text seed when created. The placement preview is rebuilt
+   * on every pointer move, so it keeps one seed per armed tool: the preview text stays put while the
+   * mouse moves, and the click places exactly the text that was previewed.
+   */
+  private previewSeed: { tool: string; seed: number } | null = null;
+  private withPreviewSeed<T extends BoardElement>(el: T): T {
+    if (el.type !== "wire" || (el.kind !== "lorem" && el.kind !== "block")) return el;
+    if (!this.previewSeed || this.previewSeed.tool !== this.tool)
+      this.previewSeed = { tool: this.tool, seed: el.seed ?? nextLoremSeed() };
+    return { ...el, seed: this.previewSeed.seed };
   }
 
   /** Click-placed line: horizontal, ⇧ vertical, ⌘ spans the frame (or section) it was clicked in. */
@@ -2209,7 +2237,9 @@ export class Editor {
     if (!i.tx) {
       if (Math.hypot(screen.x - i.startScreen.x, screen.y - i.startScreen.y) < DRAG_THRESHOLD) return;
       i.tx = this.scene.begin(labelFor(i.tool));
-      const el = this.dress(makeForTool(i.tool, { x: i.start.x, y: i.start.y, w: 1, h: 1 }));
+      const el = this.dress(
+        this.withPreviewSeed(makeForTool(i.tool, { x: i.start.x, y: i.start.y, w: 1, h: 1 })),
+      );
       if (isContainer(el)) i.tx.add(el, 0);
       else i.tx.add(el);
       i.id = el.id;
@@ -2494,7 +2524,8 @@ export class Editor {
       const label = this.mindLabelAt(world);
       if (label) hit = this.scene.get(label) ?? hit;
     }
-    const under = hit;
+    // a section is a backdrop: its body never blocks the path to a mind map fold circle
+    const under = hit?.type === "section" ? null : hit;
     const blocked = (id: ElementId): boolean =>
       !!under && under.id !== id && (!isMind(under) || rectContainsPoint(under, world));
     const activeToggle = this.mindToggleAt(world);
@@ -3757,7 +3788,7 @@ export class Editor {
     const single = () => {
       if (this.scene.selection.size !== 1) return false;
       const el = this.scene.get([...this.scene.selection][0]!)!;
-      return isConnectable(el) && el.type !== "mindnode";
+      return this.showsTriggers(el);
     };
     this.keymap.register(
       { id: "quickL", key: "ArrowLeft", alt: true, when: single, run: quick("left"), label: "Quick add" },
