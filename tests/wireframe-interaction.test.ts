@@ -279,4 +279,41 @@ describe("review fixes: sections and labels", () => {
     e.pointerLeave();
     expect(e.hoverLabel).toBeNull();
   });
+
+  it("wireframe rectangles never show connection dots, even after switching back to diagram mode", () => {
+    const pt = (x: number, y: number) => ({
+      x,
+      y,
+      button: 0,
+      shiftKey: false,
+      altKey: false,
+      metaKey: false,
+      ctrlKey: false,
+    });
+    const e = new Editor(new Scene(), { mac: true });
+    e.setCamera({ zoom: 1, ox: 0, oy: 0 });
+    e.setViewport(1280, 800);
+    e.setMode("wireframe");
+    e.setTool("rect");
+    e.pointerDown(pt(200, 200));
+    e.pointerUp(pt(200, 200));
+    const wrect = e.scene.ordered()[0]!;
+    expect(e.triggerHost).toBeNull();
+    e.pointerMove(pt(wrect.x + wrect.w / 2, wrect.y + wrect.h / 2));
+    expect(e.triggerHost).toBeNull();
+
+    // Switching back to diagram mode still hides dots on the wireframe rectangle
+    e.setMode("diagram");
+    e.pointerMove(pt(wrect.x + wrect.w / 2, wrect.y + wrect.h / 2));
+    expect(e.triggerHost).toBeNull();
+
+    // A diagram rectangle still shows connection dots
+    e.setTool("rect");
+    e.pointerDown(pt(600, 200));
+    e.pointerUp(pt(600, 200));
+    e.stopEditing();
+    const drect = e.scene.ordered()[1]!;
+    e.pointerMove(pt(drect.x + drect.w / 2, drect.y + drect.h / 2));
+    expect(e.triggerHost).toBe(drect.id);
+  });
 });

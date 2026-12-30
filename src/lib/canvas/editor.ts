@@ -1020,6 +1020,7 @@ export class Editor {
    * mouse around a wireframe must not offer to connect it. Tabs keep their own + end handle.
    */
   private showsTriggers(el: BoardElement): boolean {
+    if (el.type === "shape" && (el.wireframe || this.mode === "wireframe")) return false;
     return isConnectable(el) && el.type !== "mindnode" && el.type !== "wire" && !el.locked;
   }
 
@@ -1973,7 +1974,12 @@ export class Editor {
     // right-click ▸ Save as default style (wireframe boxes keep their greyscale look)
     if (!(el.type === "shape" && this.mode === "wireframe")) el = withDefaultStyle(el);
     if (el.type === "shape" && this.mode === "wireframe")
-      return { ...el, radius: 2, style: { ...el.style, fill: "#ffffff", stroke: "#c4cfda", strokeWidth: 2 } };
+      return {
+        ...el,
+        radius: 2,
+        wireframe: true,
+        style: { ...el.style, fill: "#ffffff", stroke: "#c4cfda", strokeWidth: 2 },
+      };
     if (el.type === "wire" && el.kind === "annotation") {
       const n = this.scene.ordered().filter((e) => e.type === "wire" && e.kind === "annotation").length;
       return { ...el, annotationNumber: n + 1 };
@@ -2388,6 +2394,28 @@ export class Editor {
       b.y = a.y + Math.sign(b.y - a.y || 1) * s;
     }
     const r = rectFromPoints(a, b);
+    const created = this.scene.get(i.id!);
+    if (created?.type === "wire") {
+      const mode = wireResizeMode(created);
+      const min = wireMinSize(created);
+      if (mode === "none") {
+        const def = WIRE_SIZES[created.kind];
+        i.tx.update(i.id!, { x: a.x, y: a.y, w: def.w, h: def.h });
+        return;
+      }
+      if (mode === "horizontal") {
+        const w = Math.max(min.w, r.w);
+        const x = b.x < a.x ? a.x - w : a.x;
+        i.tx.update(i.id!, { x, y: a.y, w, h: min.h });
+        return;
+      }
+      const w = Math.max(min.w, r.w);
+      const h = Math.max(min.h, r.h);
+      const x = b.x < a.x ? a.x - w : a.x;
+      const y = b.y < a.y ? a.y - h : a.y;
+      i.tx.update(i.id!, { x, y, w, h });
+      return;
+    }
     i.tx.update(i.id!, { x: r.x, y: r.y, w: Math.max(MIN_SIZE, r.w), h: Math.max(MIN_SIZE, r.h) });
   }
 

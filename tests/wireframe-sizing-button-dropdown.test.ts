@@ -125,4 +125,28 @@ describe("Dropdown persistent option values", () => {
     const empty = makeWire("dropdown", { x: 50, y: 50, w: 200, h: 40 }, { text: "" });
     expect(dropdownShowsMenu(empty)).toBe(false);
   });
+
+  it("drag-creating wireframe components enforces wireResizeMode and wireMinSize", () => {
+    const e = setup();
+    e.setMode("wireframe");
+
+    // Drag-creating a Text Input with a tiny 30x20 drag clamps to minWidth 152 and fixed height 40
+    e.setTool("wire:input");
+    e.pointerDown(pt(200, 200));
+    e.pointerMove(pt(230, 220));
+    e.pointerUp(pt(230, 220));
+    const inp = e.scene.ordered().find((el) => el.type === "wire" && el.kind === "input")!;
+    expect(inp.w).toBeGreaterThanOrEqual(152);
+    expect(inp.h).toBe(40);
+
+    // Drag-creating a fixed-size Switch with a huge drag keeps default 44x24
+    e.stopEditing();
+    e.setTool("wire:switch");
+    e.pointerDown(pt(400, 200));
+    e.pointerMove(pt(580, 310));
+    e.pointerUp(pt(580, 310));
+    const sw = e.scene.ordered().find((el) => el.type === "wire" && el.kind === "switch")!;
+    expect(sw.w).toBe(44);
+    expect(sw.h).toBe(24);
+  });
 });

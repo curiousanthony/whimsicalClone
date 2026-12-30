@@ -588,16 +588,16 @@ function drawGhost(ctx: CanvasRenderingContext2D, c: Camera, dpr: number, el: Bo
     : Math.round(el.w) + " x " + Math.round(el.h);
   ctx.font = "500 11px " + FONT_FAMILY;
   if (el.type === "frame") {
-    // frames are centred on the pointer, so their size sits just below the pointer
+    // frames hang from the pointer's top-left corner, so their size sits just beside the pointer
     const tw = ctx.measureText(label).width;
     ctx.beginPath();
-    ctx.roundRect(r.x + r.w / 2 + 12, r.y + r.h / 2 + 14, tw + 12, 18, 4);
+    ctx.roundRect(r.x + 12, r.y + 14, tw + 12, 18, 4);
     ctx.fillStyle = COLORS.accent;
     ctx.fill();
     ctx.fillStyle = "#ffffff";
     ctx.textAlign = "left";
     ctx.textBaseline = "middle";
-    ctx.fillText(label, r.x + r.w / 2 + 18, r.y + r.h / 2 + 23.5);
+    ctx.fillText(label, r.x + 18, r.y + 23.5);
     return;
   }
   ctx.fillStyle = COLORS.accent;
