@@ -215,7 +215,7 @@ test("wireframe frames picker and components match Whimsical", async ({ page }) 
   );
   expect(comps).toEqual([
     ["button", 88, 40, expect.any(String)],
-    ["input", 220, 36, expect.any(String)],
+    ["input", 220, 40, expect.any(String)],
     ["checkbox", 108, 26, expect.any(String)],
     ["rect", 240, 168, "#c4cfda"],
   ]);
