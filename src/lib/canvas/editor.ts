@@ -1975,16 +1975,22 @@ export class Editor {
     return this.dress(makeForTool(t, this.placementRect(t, this.toWorld(at), p), this.icon));
   }
 
-  /** Innermost container (frame, section, or wireframe rectangle) enclosing `c`. */
+  /** Innermost container (frame, section, or wireframe rectangle) enclosing `c`, preferring smallest area. */
   private lineContainerAt(c: Point): BoardElement | null {
-    const list = this.scene.ordered();
-    for (let idx = list.length - 1; idx >= 0; idx--) {
-      const el = list[idx]!;
+    let best: BoardElement | null = null;
+    let bestArea = Infinity;
+    for (const el of this.scene.ordered()) {
       if (el.locked) continue;
       if (!isContainer(el) && !isWireRectangle(el)) continue;
-      if (c.x >= el.x && c.x <= el.x + el.w && c.y >= el.y && c.y <= el.y + el.h) return el;
+      if (c.x >= el.x && c.x <= el.x + el.w && c.y >= el.y && c.y <= el.y + el.h) {
+        const area = el.w * el.h;
+        if (area <= bestArea) {
+          best = el;
+          bestArea = area;
+        }
+      }
     }
-    return null;
+    return best;
   }
 
   /**
@@ -2003,7 +2009,7 @@ export class Editor {
         : { x: box.x, y: Math.round(c.y - t / 2), w: box.w, h: t };
     if (!vertical && box) {
       const cx = box.x + box.w / 2;
-      const w = Math.max(40, Math.min(box.w, Math.round(Math.abs(c.x - cx) * 2)));
+      const w = Math.min(box.w, Math.max(40, Math.round(Math.abs(c.x - cx) * 2)));
       return { x: Math.round(cx - w / 2), y: this.snapValue(c.y - t / 2), w, h: t };
     }
     return vertical
@@ -2216,6 +2222,14 @@ export class Editor {
       const el = this.scene.get(id);
       if (el?.type === "stroke") i.tx.update(id, { pts: scaleStroke(el.pts, o, r) });
       if (el?.type === "wire" && el.kind === "line") {
+        if (el.p1 && el.p2) {
+          const lx = o.w > 0 ? r.w / o.w : 1;
+          const ly = o.h > 0 ? r.h / o.h : 1;
+          const np1 = { x: r.x + el.p1.x * lx, y: r.y + el.p1.y * ly };
+          const np2 = { x: r.x + el.p2.x * lx, y: r.y + el.p2.y * ly };
+          i.tx.update(id, linePatchFromPoints(np1, np2));
+          continue;
+        }
         // a line only changes length; its thickness stays put
         if (o.w >= o.h) Object.assign(r, { y: r.y + (r.h - o.h) / 2, h: o.h });
         else Object.assign(r, { x: r.x + (r.w - o.w) / 2, w: o.w });
