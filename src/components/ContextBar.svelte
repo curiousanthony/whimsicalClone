@@ -401,7 +401,9 @@
         : null;
     const labelTop = labelRect ? worldRectToScreen(editor.camera, labelRect).y : null;
     const b =
-      rawBounds && labelTop !== null ? { ...rawBounds, y: Math.min(rawBounds.y, labelTop) } : rawBounds;
+      rawBounds && labelTop !== null && labelTop < rawBounds.y
+        ? { ...rawBounds, y: labelTop, h: rawBounds.h + rawBounds.y - labelTop }
+        : rawBounds;
     if (!b || sel.length === 0 || editor.isTransforming || editor.interactionKind === "marquee") return null;
     const first = sel[0]!;
     const colour = PALETTE.find((p) => p.stroke === first.style.stroke) ?? PALETTE[0]!;

@@ -159,3 +159,28 @@ test("component labels show they are editable and edit from anywhere on the labe
     await page.evaluate(() => (window.__wc!.scene.ordered()[0] as unknown as { label: string }).label),
   ).toBe("Email");
 });
+
+test("labeled component near the top of the screen puts the toolbar below the component", async ({
+  page,
+}) => {
+  await newBoard(page);
+  await page.keyboard.press("w");
+  await page.keyboard.press("p");
+  await page.mouse.click(500, 130);
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await page.mouse.click(1150, 720);
+  const inp = await page.evaluate(() => {
+    const s = window.__wc!.scene.ordered().find((e) => e.type === "wire")!;
+    return { id: s.id, x: s.x, y: s.y, h: s.h };
+  });
+  await page.mouse.click(inp.x + 20, inp.y + 10);
+  const bar = page.getByRole("toolbar", { name: "Selection" });
+  await bar.getByRole("button", { name: "Add label" }).click();
+  await page.mouse.click(1150, 720);
+  await page.evaluate(() => window.__wc!.setCamera({ zoom: 1, ox: 0, oy: 0 }));
+  await page.mouse.click(inp.x + 20, inp.y + 10);
+  await expect(bar).toBeVisible();
+  const bb = (await bar.boundingBox())!;
+  expect(bb.y).toBeGreaterThanOrEqual(inp.y + inp.h + 27);
+});
