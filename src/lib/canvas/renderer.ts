@@ -1,5 +1,6 @@
 import { visibleWorldRect, worldRectToScreen, worldToScreen, type Camera } from "./camera";
 import { rectsIntersect } from "./geometry";
+import { connectionDotSides } from "./elements";
 import { handlePoint, type Handle } from "./editor";
 import { shapePath, textBox, isOpenShape } from "./shapes";
 import { FONT_FAMILY, LINE_HEIGHT, fontCss, wrapText } from "./text";
@@ -13,6 +14,7 @@ import {
   annotationArrowTip,
   drawFrame,
   drawWire,
+  dropdownShowsMenu,
   isWireTabs,
   MAX_WIRE_TABS,
   tabItemsOf,
@@ -27,6 +29,7 @@ import {
   starsHandlePos,
   tooltipArrowHandlePos,
   wireHasNoCornerHandles,
+  wireResizeMode,
   wireVisualRect,
 } from "./wireframe";
 import type {
@@ -74,6 +77,7 @@ export interface RenderState {
   dpr: number;
   selection?: ReadonlySet<ElementId>;
   hoverId?: ElementId | null;
+  hoverLabel?: ElementId | null;
   marquee?: Rect | null;
   showHandles?: boolean;
   /** "240 x 240" badge under the selection while resizing. */
@@ -169,15 +173,7 @@ export function renderScene(ctx: CanvasRenderingContext2D, s: RenderState): Rend
   // Open dropdown menus extend below the control and should stay readable above elements placed there.
   for (const id of s.order) {
     const el = s.elements[id];
-    if (
-      !el ||
-      el.type !== "wire" ||
-      el.kind !== "dropdown" ||
-      !el.open ||
-      el.disabled ||
-      el.state === "disabled"
-    )
-      continue;
+    if (!el || el.type !== "wire" || !dropdownShowsMenu(el)) continue;
     const vis = wireVisualRect(el);
     if (vis.h <= el.h) continue;
     ctx.save();
@@ -192,11 +188,26 @@ export function renderScene(ctx: CanvasRenderingContext2D, s: RenderState): Rend
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   if (s.targetId) {
     const el = s.elements[s.targetId];
-    if (el) mindOrOutline(ctx, c, el, COLORS.accent, 2);
+    if (el) drawConnectorTarget(ctx, c, el);
   }
   if (s.dropContainerId) {
     const el = s.elements[s.dropContainerId];
     if (el) mindOrOutline(ctx, c, el, COLORS.accent, 2);
+  }
+  // hovering a component label: text cursor plus Whimsical's thin blue outline around the whole
+  // component, label included (reference wireframe-ux item 6)
+  if (s.hoverLabel && s.editingId !== s.hoverLabel) {
+    const el = s.elements[s.hoverLabel];
+    if (el?.type === "wire") {
+      const r = worldRectToScreen(c, wireVisualRect(el));
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(Math.round(r.x) - 2.5, Math.round(r.y) - 2.5, Math.round(r.w) + 5, Math.round(r.h) + 5);
+      ctx.strokeStyle = "rgba(41, 135, 215, 0.7)";
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.restore();
+    }
   }
   if (s.hoverId && !s.selection?.has(s.hoverId)) {
     const el = s.elements[s.hoverId];
@@ -213,7 +224,7 @@ export function renderScene(ctx: CanvasRenderingContext2D, s: RenderState): Rend
       ctx.lineCap = "round";
       ctx.stroke();
       ctx.restore();
-    } else if (el) {
+    } else if (el && !(el.type === "wire" && el.kind === "image")) {
       mindOrOutline(ctx, c, el, "rgba(41, 135, 215, 0.7)", 1.5);
     }
   }
@@ -294,7 +305,13 @@ export function renderScene(ctx: CanvasRenderingContext2D, s: RenderState): Rend
         !noCornerHandles &&
         !sel.some((e) => e.locked || e.type === "mindnode")
       )
-        drawHandles(ctx, b, sel.length === 1 && isWireTabs(sel[0]) ? ["w", "e"] : CORNER_HANDLES);
+        drawHandles(
+          ctx,
+          b,
+          sel.length === 1 && sel[0]!.type === "wire" && wireResizeMode(sel[0]!) === "horizontal"
+            ? ["w", "e"]
+            : CORNER_HANDLES,
+        );
       if (s.sizeLabel && !onlyConnectors) {
         const label = s.sizeLabel;
         ctx.font = "500 11px " + FONT_FAMILY;
@@ -550,28 +567,38 @@ function drawQuickPreview(
 }
 
 function drawGhost(ctx: CanvasRenderingContext2D, c: Camera, dpr: number, el: BoardElement) {
+  const isLineGhost = el.type === "wire" && el.kind === "line";
   ctx.save();
   ctx.setTransform(dpr * c.zoom, 0, 0, dpr * c.zoom, dpr * c.ox, dpr * c.oy);
-  ctx.globalAlpha = 0.55;
-  drawElement(ctx, el, c.zoom);
+  if (isLineGhost) {
+    ctx.globalAlpha = 0.75;
+    drawElement(ctx, { ...el, style: { ...el.style, strokeStyle: "dashed" } }, c.zoom);
+  } else {
+    ctx.globalAlpha = el.type === "mindnode" ? 0.9 : 0.55;
+    drawElement(ctx, el, c.zoom);
+  }
   ctx.restore();
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  if (el.type === "icon") return;
+  if (el.type === "icon" || el.type === "mindnode") return;
   const r = worldRectToScreen(c, el);
-  strokeScreenRect(ctx, r, COLORS.accent, 1);
-  const label = Math.round(el.w) + " x " + Math.round(el.h);
+  if (!isLineGhost) strokeScreenRect(ctx, r, COLORS.accent, 1);
+  const label = isLineGhost
+    ? el.h > el.w
+      ? "0 x " + Math.round(el.h)
+      : Math.round(el.w) + " x 0"
+    : Math.round(el.w) + " x " + Math.round(el.h);
   ctx.font = "500 11px " + FONT_FAMILY;
   if (el.type === "frame") {
-    // frames are centred on the pointer, so their size sits just below the pointer
+    // frames hang from the pointer's top-left corner, so their size sits just beside the pointer
     const tw = ctx.measureText(label).width;
     ctx.beginPath();
-    ctx.roundRect(r.x + r.w / 2 + 12, r.y + r.h / 2 + 14, tw + 12, 18, 4);
+    ctx.roundRect(r.x + 12, r.y + 14, tw + 12, 18, 4);
     ctx.fillStyle = COLORS.accent;
     ctx.fill();
     ctx.fillStyle = "#ffffff";
     ctx.textAlign = "left";
     ctx.textBaseline = "middle";
-    ctx.fillText(label, r.x + r.w / 2 + 18, r.y + r.h / 2 + 23.5);
+    ctx.fillText(label, r.x + 18, r.y + 23.5);
     return;
   }
   ctx.fillStyle = COLORS.accent;
@@ -1617,8 +1644,8 @@ function drawHandles(ctx: CanvasRenderingContext2D, b: Rect, handles: Handle[] =
   const s = 8;
   ctx.lineWidth = 1;
   for (const h of handles) {
-    if (b.w < 24 && (h === "n" || h === "s")) continue;
-    if (b.h < 24 && (h === "e" || h === "w")) continue;
+    if (handles.length > 2 && b.w < 24 && (h === "n" || h === "s")) continue;
+    if (handles.length > 2 && b.h < 24 && (h === "e" || h === "w")) continue;
     const p = handlePoint(b, h);
     const x = Math.round(p.x - s / 2) + 0.5;
     const y = Math.round(p.y - s / 2) + 0.5;
@@ -1666,6 +1693,55 @@ export function sideDir(s: Side): Point {
         : { x: 1, y: 0 };
 }
 
+/**
+ * Connector-drag target overlay (Whimsical section 19):
+ * shape-following blue outline + thin center guide lines + blue center dot with translucent halo.
+ * Images omit the outer outline (19i); text places the target dot on its top midpoint (19f).
+ */
+function drawConnectorTarget(ctx: CanvasRenderingContext2D, c: Camera, el: BoardElement) {
+  const isImage = el.type === "wire" && el.kind === "image";
+  if (!isImage) mindOrOutline(ctx, c, el, COLORS.accent, 2);
+  const r = worldRectToScreen(c, el);
+  const cx = r.x + r.w / 2;
+  const cy = r.y + r.h / 2;
+  if (el.type === "text") {
+    // 19f: blue dot with halo at top midpoint
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(cx, r.y, 11, 0, Math.PI * 2);
+    ctx.fillStyle = "rgba(41, 135, 215, 0.24)";
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(cx, r.y, 4.5, 0, Math.PI * 2);
+    ctx.fillStyle = COLORS.accent;
+    ctx.fill();
+    ctx.restore();
+    return;
+  }
+  ctx.save();
+  if (el.type !== "mindnode" && el.type !== "icon") {
+    // thin horizontal & vertical center guide lines across the target
+    ctx.strokeStyle = "rgba(215, 75, 110, 0.4)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(r.x, Math.round(cy) + 0.5);
+    ctx.lineTo(r.x + r.w, Math.round(cy) + 0.5);
+    ctx.moveTo(Math.round(cx) + 0.5, r.y);
+    ctx.lineTo(Math.round(cx) + 0.5, r.y + r.h);
+    ctx.stroke();
+  }
+  // center blue dot with translucent halo
+  ctx.beginPath();
+  ctx.arc(cx, cy, 11, 0, Math.PI * 2);
+  ctx.fillStyle = "rgba(41, 135, 215, 0.24)";
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(cx, cy, 4.5, 0, Math.PI * 2);
+  ctx.fillStyle = COLORS.accent;
+  ctx.fill();
+  ctx.restore();
+}
+
 function drawDots(
   ctx: CanvasRenderingContext2D,
   c: Camera,
@@ -1676,8 +1752,10 @@ function drawDots(
 ) {
   void used;
   if (isWireTabs(el)) return;
+  const sides = connectionDotSides(el);
+  if (sides.length === 0) return;
   const pos = dotPositions(c, el);
-  for (const s of SIDES) {
+  for (const s of sides) {
     const p = pos[s];
     const d = sideDir(s);
     ctx.fillStyle = QUICK_ADD_BLUE;

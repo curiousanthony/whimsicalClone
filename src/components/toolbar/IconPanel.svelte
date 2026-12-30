@@ -115,7 +115,13 @@
 {/snippet}
 
 <section class="panel" aria-label="Icons">
-  <header>
+  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+  <!-- The whole header row closes the panel, not just the × (Whimsical); the × button keeps keyboard access. -->
+  <header
+    onclick={(e) => {
+      if (!(e.target as HTMLElement).closest("button")) onClose();
+    }}
+  >
     <button class="close" aria-label="Unselect tool" onclick={onClose}>
       <X size={16} /><Tip label="Unselect tool" keys={["Esc"]} />
     </button>
@@ -187,9 +193,16 @@
   header {
     background: #3a4552;
     padding: 4px 6px;
+    cursor: pointer;
     display: flex;
     align-items: center;
     gap: 6px;
+  }
+  header:hover {
+    background: #44505e;
+  }
+  header:hover .close {
+    background: rgba(255, 255, 255, 0.1);
   }
   .hint {
     font-size: 12px;

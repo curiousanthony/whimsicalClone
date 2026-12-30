@@ -5,6 +5,7 @@
   import FrameIcon from "./FrameIcon.svelte";
   import Keys from "./Keys.svelte";
   import Tip from "./Tip.svelte";
+  import { digitOf } from "../../lib/canvas/digits";
 
   let {
     panel,
@@ -55,9 +56,11 @@
     } else if (e.key === "ArrowUp" && n) {
       e.preventDefault();
       hi = Math.max(0, hi - 1);
-    } else if (/^[1-9]$/.test(e.key) && !q && !e.metaKey && !e.ctrlKey && !e.altKey) {
-      // key chips (frames 1–7, shapes…) arm that item straight away
-      const it = items.find((x) => x.keys?.includes(e.key));
+    } else if (!q && digitOf(e) !== null && /^[1-9]$/.test(String(digitOf(e)))) {
+      // key chips (frames 1–7, shapes…) arm that item straight away; the physical top-row key
+      // counts too, so French AZERTY's unshifted & é " ' ( - è work like 1–7
+      const d = String(digitOf(e));
+      const it = items.find((x) => x.keys?.includes(d));
       if (it?.tool) {
         e.preventDefault();
         e.stopPropagation();
@@ -77,7 +80,13 @@
 </script>
 
 <section class="panel" aria-label={panel.search.replace("Search ", "")}>
-  <header>
+  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+  <!-- The whole header row closes the panel, not just the × (Whimsical); the × button keeps keyboard access. -->
+  <header
+    onclick={(e) => {
+      if (!(e.target as HTMLElement).closest("button")) onClose();
+    }}
+  >
     <button class="close" aria-label="Unselect tool" onclick={onClose}>
       <X size={16} /><Tip label="Unselect tool" keys={["Esc"]} />
     </button>
@@ -136,6 +145,13 @@
   header {
     background: #3a4552;
     padding: 4px 6px;
+    cursor: pointer;
+  }
+  header:hover {
+    background: #44505e;
+  }
+  header:hover .close {
+    background: rgba(255, 255, 255, 0.1);
   }
   .close {
     position: relative;

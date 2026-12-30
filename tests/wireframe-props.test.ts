@@ -280,8 +280,8 @@ describe("wireframe component props (Whimsical parity)", () => {
     const dd = makeWire("dropdown", { x: 10, y: 20, w: 200, h: 40 });
     expect(wireVisualRect(dd).h).toBe(40);
     const open = { ...dd, open: true };
-    // 4 px gap + 3 default options × 30 px + 8 px menu padding
-    expect(wireVisualRect(open)).toEqual({ x: 10, y: 20, w: 200, h: 40 + 4 + 3 * 30 + 8 });
+    // 4 px gap + 2 default options × 36 px (rowH = max(30, h - 4))
+    expect(wireVisualRect(open)).toEqual({ x: 10, y: 20, w: 200, h: 40 + 4 + 2 * 36 });
     expect(wireVisualRect({ ...open, disabled: true }).h).toBe(40);
   });
 });

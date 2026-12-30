@@ -119,6 +119,32 @@ function gapsAlong(boxes: Rect[], horizontal: boolean): Gap[] {
   return out;
 }
 
+/** Equal-spacing gaps for the geometry seen during previous placement previews. */
+export interface SpacingCache {
+  boxes?: Rect[];
+  horizontal?: Gap[];
+  vertical?: Gap[];
+}
+
+function cachedGaps(boxes: Rect[], horizontal: boolean, cache?: SpacingCache): Gap[] {
+  if (!cache) return gapsAlong(boxes, horizontal);
+  const prev = cache.boxes;
+  const same =
+    prev !== undefined &&
+    prev.length === boxes.length &&
+    boxes.every((b, i) => {
+      const p = prev[i]!;
+      return p.x === b.x && p.y === b.y && p.w === b.w && p.h === b.h;
+    });
+  if (!same) {
+    cache.boxes = boxes.map(({ x, y, w, h }) => ({ x, y, w, h }));
+    cache.horizontal = undefined;
+    cache.vertical = undefined;
+  }
+  const key = horizontal ? "horizontal" : "vertical";
+  return (cache[key] ??= gapsAlong(cache.boxes!, horizontal));
+}
+
 interface SpacingHit {
   d: number;
   delta: number;
@@ -130,6 +156,7 @@ function spacingOnAxis(
   others: Rect[],
   threshold: number,
   horizontal: boolean,
+  cache?: SpacingCache,
 ): SpacingHit | null {
   const start = (r: Rect) => (horizontal ? r.x : r.y);
   const end = (r: Rect) => (horizontal ? r.x + r.w : r.y + r.h);
@@ -154,7 +181,7 @@ function spacingOnAxis(
     const d = Math.abs(delta);
     if (d <= threshold && (!best || d < best.d - EPS)) best = { d, delta, marks };
   };
-  const gaps = gapsAlong(others, horizontal);
+  const gaps = cachedGaps(others, horizontal, cache);
   // neighbours of the moving box on each side, sharing its cross band
   const before = others
     .filter((o) => end(o) <= start(moving) + threshold && overlap(c0(o), c1(o), c0(moving), c1(moving)))
@@ -207,9 +234,10 @@ export function snapSpacing(
   moving: Rect,
   others: Rect[],
   threshold: number,
+  cache?: SpacingCache,
 ): { dx: number; dy: number; guides: Guide[]; snappedX: boolean; snappedY: boolean } {
-  const hx = spacingOnAxis(moving, others, threshold, true);
-  const vy = spacingOnAxis(moving, others, threshold, false);
+  const hx = spacingOnAxis(moving, others, threshold, true, cache);
+  const vy = spacingOnAxis(moving, others, threshold, false, cache);
   return {
     dx: hx?.delta ?? 0,
     dy: vy?.delta ?? 0,

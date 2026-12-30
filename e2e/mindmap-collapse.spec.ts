@@ -37,7 +37,8 @@ async function createMap(page: Page) {
   await page.keyboard.press("Escape");
   await page.keyboard.press("ArrowLeft");
   await page.keyboard.press("ArrowLeft");
-  await page.keyboard.press("Enter");
+  await page.keyboard.press("Enter"); // enter edit on Upper
+  await page.keyboard.press("Enter"); // create sibling Lower
   await page.keyboard.type("Lower");
   await page.keyboard.press("Tab");
   await page.keyboard.type("Lower one");

@@ -53,9 +53,10 @@ function build(e: Editor) {
     for (let i = 0; i < 3; i++) type(e, `${b} ${i + 1}`, i < 2 ? "Enter" : undefined);
     if (i_last(bi, branches)) return;
     e.stopEditing();
-    // back to the main branch node, then a sibling
+    // back to the main branch node, enter edit, then Enter adds a sibling
     e.keyDown(key("ArrowLeft"));
     e.keyDown(key("Enter"));
+    e.editKey(key("Enter"));
   });
   e.stopEditing();
 }
@@ -80,6 +81,7 @@ describe("mind maps (spec §1.5)", () => {
     e.scene.setSelection([after.id]);
     for (let i = 4; i <= 6; i++) {
       e.keyDown(key("Enter"));
+      e.editKey(key("Enter"));
       type(e, "After " + i);
       e.stopEditing();
     }

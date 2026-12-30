@@ -1,6 +1,7 @@
 import { newId } from "./ids";
 import { defaultStyle } from "./style";
 import type {
+  Side,
   BoardElement,
   ConnectorElement,
   ConnectorEnd,
@@ -16,6 +17,7 @@ import type {
   TextElement,
   TextStyle,
 } from "./types";
+const ALL_SIDES: readonly Side[] = ["top", "right", "bottom", "left"];
 
 /** Whimsical default diagram border (light blue-gray). */
 export const DIAGRAM_BORDER = "#c4cfda";
@@ -159,6 +161,28 @@ export function makeConnector(
     style: { ...defaultStyle(), fill: "transparent", stroke: CONNECTOR_COLOUR, strokeWidth: 4 },
     ...extra,
   };
+}
+
+/**
+ * Which sides show connection / quick-add dots when `el` is selected (Whimsical section 19).
+ * Never shown on hover; only shown on single selection:
+ * - Diagram shapes and icons: 4 dots at bounding-box midpoints.
+ * - Sticky note: 1 dot at the right-edge midpoint.
+ * - Wireframe rectangles/components, text, image, section, frame, connector, stroke: none.
+ *   (Mind map nodes render their own 2 left/right quick-add dots when selected.)
+ */
+export function connectionDotSides(
+  el: BoardElement,
+  mode?: "diagram" | "wireframe" | "drawing",
+): readonly Side[] {
+  if (el.locked) return [];
+  if (el.type === "shape") {
+    if (el.wireframe || mode === "wireframe") return [];
+    return ALL_SIDES;
+  }
+  if (el.type === "icon") return ALL_SIDES;
+  if (el.type === "sticky") return ["right"];
+  return [];
 }
 
 /** Elements a connector can attach to. */

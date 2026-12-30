@@ -76,6 +76,8 @@ export interface ShapeElement extends ElementBase {
   icon?: string | null;
   /** Icon rendering variant for diagram shapes (Multicolor / Fill / Outline). */
   iconVariant?: IconVariant;
+  /** Placed in Wireframe mode (greyscale layout box, no connection dots). */
+  wireframe?: boolean;
 }
 
 /** Free text block: wraps at its width, height follows the text. */
