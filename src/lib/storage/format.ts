@@ -1,4 +1,5 @@
 import type { BoardElement, SceneData } from "../canvas/types";
+import { noteMarkdownOf, noteSearchText } from "../canvas/notes";
 
 /**
  * Board file format, version 1 (`.wcboard`, UTF-8 JSON, pretty-printed so humans and AI agents can read it):
@@ -125,12 +126,17 @@ export function sceneFromFile(f: BoardFile): SceneData {
   return { elements, order: f.elements.map((e) => e.id) };
 }
 
-/** Text searched by global search (names + any text inside elements). */
+/** Text searched by global search (names + any text inside elements + note text, without Markdown symbols). */
 export function searchTextOf(scene: SceneData): string {
   const parts: string[] = [];
   for (const id of scene.order) {
     const e = scene.elements[id] as unknown as { text?: unknown };
     if (typeof e?.text === "string" && e.text.trim()) parts.push(e.text.trim());
+    const md = noteMarkdownOf(scene.elements[id]);
+    if (md) {
+      const plain = noteSearchText(md);
+      if (plain) parts.push(plain);
+    }
   }
   return parts.join(" ").toLowerCase().slice(0, 20000);
 }

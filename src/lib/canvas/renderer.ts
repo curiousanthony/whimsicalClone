@@ -8,6 +8,7 @@ import { distToSegment, flatten, pointAt, sidePoint } from "./connectors";
 import type { Guide } from "./snapping";
 import { MIND_PAD, MIND_STUB, mindIconSpace, mindToggle } from "./mindmap";
 import { drawIcon } from "./icons";
+import { noteTitle } from "./notes";
 import { drawStroke } from "./strokes";
 import {
   FRAME_TITLE,
@@ -36,6 +37,7 @@ import type {
   StrokeElement,
   Arrowhead,
   BoardElement,
+  NoteElement,
   ConnectorElement,
   ElementId,
   MindNodeElement,
@@ -507,6 +509,26 @@ export function renderScene(ctx: CanvasRenderingContext2D, s: RenderState): Rend
     ctx.stroke();
     drawIcon(ctx, "link", { x: b.x - 5.5, y: b.y - 5.5, w: 11, h: 11 }, COLORS.accent, "outline");
   }
+  // note badges: a small white disc with a note icon on elements that carry a Markdown note (#49).
+  // Top-left corner, so it never meets the link badge (top-right) or a mind map's fold circle (right).
+  // Sections and frames carry their title along the top edge, so their badge sits bottom-left.
+  if (c.zoom >= NOTE_BADGE_MIN_ZOOM) {
+    for (const id of s.order) {
+      const el = s.elements[id];
+      if (!el || el.type === "connector" || el.type === "note" || !el.note) continue;
+      if (el.type === "mindnode" && el.hidden) continue;
+      const b = noteBadge(c, el);
+      if (b.x < -20 || b.y < -20 || b.x > width + 20 || b.y > height + 20) continue;
+      ctx.beginPath();
+      ctx.arc(b.x, b.y, NOTE_BADGE_R, 0, Math.PI * 2);
+      ctx.fillStyle = "#ffffff";
+      ctx.fill();
+      ctx.lineWidth = 1;
+      ctx.strokeStyle = "rgba(41, 56, 69, 0.18)";
+      ctx.stroke();
+      drawIcon(ctx, "sticky-note", { x: b.x - 5.5, y: b.y - 5.5, w: 11, h: 11 }, "#7b4fe0", "outline");
+    }
+  }
   if (s.dotsFor) {
     const el = s.elements[s.dotsFor];
     if (el) drawDots(ctx, c, el, s.hoverDot ?? null, s.usedSides, !!s.quickPreview?.branched);
@@ -671,6 +693,9 @@ export function drawElement(
       break;
     case "stroke":
       drawStroke(ctx, el);
+      break;
+    case "note":
+      drawNoteCard(ctx, el, zoom);
       break;
   }
   ctx.globalAlpha = 1;
@@ -1857,4 +1882,70 @@ export const LINK_BADGE_R = 9;
 export function linkBadge(c: Camera, el: BoardElement): { x: number; y: number } {
   const r = worldRectToScreen(c, el);
   return { x: r.x + r.w + 2, y: r.y - 2 };
+}
+
+export const NOTE_BADGE_R = 9;
+/** Note badges are hidden when zoomed out far, like the issue's 30% threshold. */
+export const NOTE_BADGE_MIN_ZOOM = 0.3;
+
+/** Screen centre of an element's note badge: top-left corner, or bottom-left for sections and frames. */
+export function noteBadge(c: Camera, el: BoardElement): { x: number; y: number } {
+  const r = worldRectToScreen(c, el);
+  if (el.type === "section" || el.type === "frame") return { x: r.x - 2, y: r.y + r.h + 2 };
+  return { x: r.x - 2, y: r.y - 2 };
+}
+
+/** Standalone note, title-only card (Anthony's choice): a white card with a note icon and the title. */
+function drawNoteCard(ctx: CanvasRenderingContext2D, el: NoteElement, zoom: number) {
+  const radius = 6;
+  ctx.save();
+  if (zoom * el.w > 40) {
+    ctx.shadowColor = "rgba(41, 56, 69, 0.14)";
+    ctx.shadowBlur = 8 * zoom;
+    ctx.shadowOffsetY = 2 * zoom;
+  }
+  ctx.beginPath();
+  ctx.roundRect(el.x, el.y, el.w, el.h, radius);
+  ctx.fillStyle = el.style.fill && el.style.fill !== "transparent" ? el.style.fill : "#ffffff";
+  ctx.fill();
+  ctx.restore();
+  if (el.style.strokeWidth > 0 && el.style.stroke !== "transparent") {
+    ctx.beginPath();
+    ctx.roundRect(el.x + 0.5, el.y + 0.5, Math.max(0, el.w - 1), Math.max(0, el.h - 1), radius);
+    ctx.lineWidth = el.style.strokeWidth;
+    ctx.strokeStyle = el.style.stroke || "#d5dde5";
+    ctx.stroke();
+  }
+  const pad = 12;
+  const icon = Math.min(18, Math.max(10, el.h - 2 * pad));
+  const showIcon = el.w > icon + 2 * pad + 20;
+  if (showIcon) {
+    drawIcon(
+      ctx,
+      "sticky-note",
+      { x: el.x + pad, y: el.y + (el.h - icon) / 2, w: icon, h: icon },
+      "#7b4fe0",
+      "outline",
+    );
+  }
+  const size = 16;
+  if (size * zoom < 4) return;
+  const left = el.x + pad + (showIcon ? icon + 8 : 0);
+  const maxW = el.x + el.w - pad - left;
+  if (maxW <= 4) return;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(left, el.y, maxW, el.h);
+  ctx.clip();
+  ctx.font = "600 " + size + "px " + FONT_FAMILY;
+  ctx.fillStyle = COLORS.ink;
+  ctx.textBaseline = "middle";
+  ctx.textAlign = "left";
+  let title = noteTitle(el.markdown ?? "");
+  if (ctx.measureText(title).width > maxW) {
+    while (title.length > 1 && ctx.measureText(title + "…").width > maxW) title = title.slice(0, -1);
+    title = title.trimEnd() + "…";
+  }
+  ctx.fillText(title, left, el.y + el.h / 2 + 1);
+  ctx.restore();
 }
