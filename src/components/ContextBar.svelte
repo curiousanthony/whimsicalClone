@@ -572,6 +572,13 @@
         mindTop = Math.min(...above.map((d) => d.y)) - 16 - measuredBarH;
         if (mindTop < 56) mindTop = mindBelow;
       }
+      // Moving above a dot can land on a branch placed above the node: step above that branch too.
+      if (mindTop < b.y)
+        for (let guard = 0; guard < 20; guard++) {
+          const h = hits(mindTop);
+          if (!h.length) break;
+          mindTop = Math.min(...h.map((r) => r.y)) - 8 - measuredBarH;
+        }
       const below = dotHit(mindTop).filter((d) => d.y > b.y + b.h);
       if (below.length && mindTop > b.y) {
         mindTop = Math.min(
