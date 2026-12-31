@@ -86,3 +86,116 @@ kbd {
   overflow: hidden;
   clip: rect(0 0 0 0);
 }
+
+/* Hand cursor over interactive elements. The View menu can switch to the macOS arrow. */
+html:not([data-pointer-cursor="off"])
+  :is(
+    button,
+    a[href],
+    .milkdown-host a,
+    select,
+    summary,
+    label[for],
+    input[type="button"],
+    input[type="checkbox"],
+    input[type="radio"],
+    input[type="range"],
+    input[type="color"],
+    input[type="file"],
+    input[type="submit"],
+    input[type="reset"],
+    [role="button"],
+    [role="link"],
+    [role="menuitem"],
+    [role="menuitemcheckbox"],
+    [role="menuitemradio"],
+    [role="option"],
+    [role="radio"],
+    [role="checkbox"],
+    [role="switch"],
+    [role="tab"],
+    [role="slider"],
+    [data-clickable]
+  ):not(:disabled, [aria-disabled="true"]) {
+  cursor: pointer !important;
+}
+
+html:not([data-pointer-cursor="off"])
+  :is(button, [role="option"], [role="menuitem"]):is(:disabled, [aria-disabled="true"]),
+html:not([data-pointer-cursor="off"])
+  :is(button, [role="option"], [role="menuitem"]):is(:disabled, [aria-disabled="true"])
+  * {
+  cursor: default !important;
+}
+
+html[data-pointer-cursor="off"]
+  :is(
+    button,
+    a[href],
+    .milkdown-host a,
+    select,
+    summary,
+    label[for],
+    input[type="button"],
+    input[type="checkbox"],
+    input[type="radio"],
+    input[type="range"],
+    input[type="color"],
+    input[type="file"],
+    input[type="submit"],
+    input[type="reset"],
+    [role="button"],
+    [role="link"],
+    [role="menuitem"],
+    [role="menuitemcheckbox"],
+    [role="menuitemradio"],
+    [role="option"],
+    [role="radio"],
+    [role="checkbox"],
+    [role="switch"],
+    [role="tab"],
+    [role="slider"],
+    [data-clickable]
+  ),
+html[data-pointer-cursor="off"]
+  :is(
+    button,
+    a[href],
+    .milkdown-host a,
+    select,
+    summary,
+    label[for],
+    input[type="button"],
+    input[type="checkbox"],
+    input[type="radio"],
+    input[type="range"],
+    input[type="color"],
+    input[type="file"],
+    input[type="submit"],
+    input[type="reset"],
+    [role="button"],
+    [role="link"],
+    [role="menuitem"],
+    [role="menuitemcheckbox"],
+    [role="menuitemradio"],
+    [role="option"],
+    [role="radio"],
+    [role="checkbox"],
+    [role="switch"],
+    [role="tab"],
+    [role="slider"],
+    [data-clickable]
+  )
+  * {
+  cursor: default !important;
+}
+
+/* Text fields inside the picker headers keep the text cursor. */
+html[data-pointer-cursor] [data-clickable] input:not([type="checkbox"], [type="radio"]) {
+  cursor: text !important;
+}
+
+html[data-pointer-cursor="off"] .milkdown-host li[data-item-type="task"]::before,
+html[data-pointer-cursor="off"] .milkdown-host a {
+  cursor: default;
+}

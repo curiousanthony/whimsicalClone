@@ -4,6 +4,7 @@
   import type { Editor } from "../lib/canvas/editor";
   import { renderScene, type RenderStats } from "../lib/canvas/renderer";
   import { openLink } from "../lib/platform";
+  import { pointerCursor } from "../lib/pointerCursor";
 
   let {
     editor,
@@ -21,7 +22,7 @@
   let host: HTMLDivElement;
   let frame = 0;
   let eraserAt = $state<{ x: number; y: number } | null>(null);
-  const cursor = $derived((void version, editor.cursor));
+  const cursor = $derived((void version, void $pointerCursor, editor.cursor));
   let lastStats: RenderStats = { drawn: 0, culled: 0 };
 
   function draw() {
@@ -160,7 +161,11 @@
       const q = pointer(e);
       if (editor.tabEndHandleAt(q) || editor.hoverTabEnd) {
         editor.pointerMove(q);
-        (e.target as HTMLElement).style.cursor = editor.hoverTabEnd ? "pointer" : "";
+        (e.target as HTMLElement).style.setProperty(
+          "cursor",
+          editor.hoverTabEnd ? ($pointerCursor ? "pointer" : "default") : "",
+          editor.hoverTabEnd ? "important" : "",
+        );
       }
     };
     const onHandleMouseDown = (e: MouseEvent) => {
