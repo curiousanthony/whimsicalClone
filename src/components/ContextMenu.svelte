@@ -460,7 +460,39 @@
     while (out[out.length - 1] === "sep") out.pop();
     return out;
   }
-  const items = tidy(sel.length ? selectionItems : canvasItems);
+  // Whimsical's mind map node menu (reference 70a-c): Copy, Copy as…, Cut, Delete,
+  // Delete keeping connections, Add comment, plus Wrap in section on the root. Whimsy is offline,
+  // so the attached Markdown note stands in for comments.
+  const mindSel = sel.length > 0 && sel.every((e) => e.type === "mindnode");
+  const mindItems: Entry[] = [
+    { label: "Copy", icon: Copy, keys: keysOf("copy"), run: () => editor.copy() },
+    { label: "Copy as…", icon: Files, sub: copyAs(ids, () => sel) },
+    { label: "Cut", icon: Scissors, keys: keysOf("cut"), run: () => editor.cut() },
+    { label: "Delete", icon: Trash2, keys: keysOf("delete"), run: () => editor.deleteSelection() },
+    {
+      label: "Delete keeping connections",
+      icon: Unlink2,
+      keys: keysOf("deleteKeep"),
+      run: () => editor.mindDeleteKeepChildren(),
+      disabled: !sel.some((e) => e.type === "mindnode" && e.parentId && mindKids > 0),
+    },
+    "sep",
+    one &&
+      canHoldNote(one) && {
+        label: one.note ? "Open note" : "Add note",
+        icon: StickyNote,
+        keys: keysOf("open-note"),
+        run: () => editor.openOrCreateNote(one.id),
+      },
+    mindSel &&
+      sel.every((e) => e.type === "mindnode" && !e.parentId) && {
+        label: "Wrap in section",
+        icon: SquareDashed,
+        run: () => wrapInSection(editor),
+      },
+  ];
+
+  const items = tidy(sel.length ? (mindSel ? mindItems : selectionItems) : canvasItems);
 
   let open = $state<number | null>(null);
   let menu: HTMLElement | undefined = $state();

@@ -12,7 +12,7 @@ import {
   MIND_PAD,
   MIND_STUB,
   mindAddDotScreen,
-  mindFont,
+  rootFontKeepingEmphasis,
   mindIconSpace,
   mindLayoutOf,
   mindToggle,
@@ -979,7 +979,7 @@ function drawMindDragGhost(
   count?: number,
 ) {
   // SPEC §14: when dragged past the detach threshold, the pill turns into a white root-style box with larger text
-  const font = detaching ? mindFont(0) : el.font;
+  const font = detaching ? rootFontKeepingEmphasis(el.font) : el.font;
   const size = detaching ? nodeSize(el.text, 0, !!el.icon) : { w: el.w, h: el.h };
   const bx = detaching ? x : x - 4;
   const by = detaching ? y - (size.h - el.h) / 2 : y - 2;

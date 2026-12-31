@@ -122,6 +122,15 @@ export const BRANCH_COLOURS = [
   "#e5484d",
 ];
 
+/** Root-level font that keeps the node's bold and italic settings. */
+export function rootFontKeepingEmphasis(font: TextStyle | undefined): TextStyle {
+  return {
+    ...mindFont(0),
+    bold: font?.bold ?? false,
+    ...(font?.italic ? { italic: true } : {}),
+  };
+}
+
 export function mindFont(level: number): TextStyle {
   if (level === 0) return { size: 20, bold: false, align: "center" };
   if (level === 1) return { size: 16, bold: false, align: "left" };
@@ -543,6 +552,22 @@ export interface MindDropTarget {
   fromRoot: boolean;
 }
 
+/** `count` increasing indices strictly between prev and next (either may be missing at an end). */
+export function indicesInGap(prev: number | undefined, next: number | undefined, count: number): number[] {
+  const out: number[] = [];
+  if (prev === undefined && next === undefined) {
+    for (let i = 0; i < count; i++) out.push(i + 1);
+  } else if (prev === undefined) {
+    for (let i = 0; i < count; i++) out.push(next! - count + i);
+  } else if (next === undefined) {
+    for (let i = 0; i < count; i++) out.push(prev + i + 1);
+  } else {
+    const step = (next - prev) / (count + 1);
+    for (let i = 0; i < count; i++) out.push(prev + step * (i + 1));
+  }
+  return out;
+}
+
 /** Maximum world-space distance from an attachment slot before dropping detaches into a new mind map. */
 // Matches Whimsical reference (33a-33c): 142px stays attached, 172px detaches.
 export const MIND_DETACH_DISTANCE = 160;
@@ -562,8 +587,9 @@ export function findMindDropTarget(
   const candidates: MindNodeElement[] = [];
   for (const cid of order) {
     const e = els[cid];
-    if (!isMind(e) || e.hidden || branchIds.has(cid)) continue;
-    candidates.push(e);
+    if (!isMind(e) || branchIds.has(cid)) continue;
+    // Hidden (collapsed) children still occupy sibling indices, but cannot be attachment targets.
+    if (!e.hidden) candidates.push(e);
     if (e.parentId && !branchIds.has(e.parentId)) {
       if (!kidsByParent.has(e.parentId)) kidsByParent.set(e.parentId, []);
       kidsByParent.get(e.parentId)!.push(e);

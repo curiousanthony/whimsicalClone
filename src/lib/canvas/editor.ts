@@ -77,13 +77,14 @@ import {
   MIND_ADD_HIT_R,
   MIND_PAD,
   mindAddDotScreen,
-  mindFont,
+  rootFontKeepingEmphasis,
   mindIconSpace,
   mindLayoutOf,
   mindSideOf,
   mindToggle,
   nodeSize,
   subtree,
+  indicesInGap,
   type MindAddKind,
   type MindConnectorShape,
   type MindDropTarget,
@@ -91,7 +92,7 @@ import {
   type MindSide,
 } from "./mindmap";
 import { ICON_DEFAULT } from "./icons";
-import { registerArrangeBindings, type UiRequest } from "./arrange";
+import { normaliseUrl, registerArrangeBindings, type UiRequest } from "./arrange";
 import { isWireRectangle, liftWireContents, wireContents } from "./containers";
 import { PANELS } from "./toolbar";
 import { deleteKeepingConnections, saveAsDefaultStyle, withDefaultStyle } from "./menu";
@@ -259,6 +260,8 @@ type Interaction =
       id: ElementId;
       addKind: MindAddKind;
       startScreen: Point;
+      /** Set once the pointer moved past the drag threshold: releasing must not add a node (SPEC §8). */
+      dragged?: boolean;
     }
   | {
       kind: "marquee";
@@ -286,6 +289,10 @@ type Interaction =
       mindRoot?: ElementId;
       /** Dragging multiple selected mind map branches at once (SPEC §41). */
       mindMultiBranches?: ElementId[];
+      /** Branch the multi-drag started on: the ghost follows it, not the last branch in order. */
+      mindMultiPrimary?: ElementId;
+      /** Node pressed when the drag started. */
+      pressedId?: ElementId;
       wasSelected?: boolean;
       clickWorld?: Point;
     }
@@ -424,8 +431,9 @@ export function makeForTool(
   if (isWireTool(tool)) return makeWire(wireKindOf(tool), r);
   if (isFrameTool(tool)) return makeFrame(deviceOf(tool), r);
   if (tool === "mindmap") {
-    const s = nodeSize("", 0);
-    return makeMindNode({ x: r.x, y: r.y + r.h / 2 - s.h / 2 }, { w: s.w, h: s.h });
+    // SPEC §1: a new root is labeled "Mind map", selected and ready to be replaced by typing.
+    const s = nodeSize("Mind map", 0);
+    return makeMindNode({ x: r.x, y: r.y + r.h / 2 - s.h / 2 }, { w: s.w, h: s.h, text: "Mind map" });
   }
   return makeText(r);
 }
@@ -438,7 +446,7 @@ export function defaultSizeFor(tool: string): { w: number; h: number } {
   if (tool === "section") return SECTION_DEFAULT;
   if (isWireTool(tool)) return WIRE_SIZES[wireKindOf(tool)];
   if (isFrameTool(tool)) return DEVICE_SIZES[deviceOf(tool)];
-  if (tool === "mindmap") return nodeSize("", 0);
+  if (tool === "mindmap") return nodeSize("Mind map", 0);
   return { w: TEXT_DEFAULT_W, h: 24 };
 }
 
@@ -1710,6 +1718,7 @@ export class Editor {
         duplicate: p.altKey,
         wasSelected: wasAlreadySelected,
         clickWorld: world,
+        pressedId: hit.id,
       };
       return this.notify();
     }
@@ -1866,6 +1875,10 @@ export class Editor {
         } else this.notify();
         return;
       }
+      case "mind-add":
+        if (Math.hypot(screen.x - i.startScreen.x, screen.y - i.startScreen.y) >= DRAG_THRESHOLD)
+          i.dragged = true;
+        return;
       case "draw": {
         const last = i.pts[i.pts.length - 1]!;
         const dist = Math.hypot(world.x - last.x, world.y - last.y) * this.camera.zoom;
@@ -2039,7 +2052,7 @@ export class Editor {
         else i.tx.cancel();
         break;
       case "mind-add":
-        if (Math.hypot(p.x - i.startScreen.x, p.y - i.startScreen.y) < DRAG_THRESHOLD) {
+        if (!i.dragged && Math.hypot(p.x - i.startScreen.x, p.y - i.startScreen.y) < DRAG_THRESHOLD) {
           if (i.addKind === "child") this.mindAddChild(i.id);
           else if (i.addKind === "child-left") this.mindAddChild(i.id, "left");
           else this.mindAddSibling(i.id, false);
@@ -2064,7 +2077,7 @@ export class Editor {
           }
         } else if (i.tx && i.mindMultiBranches && i.mindMultiBranches.length > 0) {
           // SPEC §41: multi-select mind branch drag (attach all or detach into separate stacked roots)
-          const primaryId = i.mindMultiBranches[0]!;
+          const primaryId = i.mindMultiPrimary ?? i.mindMultiBranches[0]!;
           const primary = this.scene.get(primaryId) as MindNodeElement;
           const world = screenToWorld(this.camera, { x: p.x, y: p.y });
           const branch = new Set(i.ids);
@@ -2087,6 +2100,16 @@ export class Editor {
           if (drop) {
             const targetParent = this.scene.get(drop.parentId);
             const inheritedCol = isMind(targetParent) && targetParent.parentId ? targetParent.colour : null;
+            const moving = new Set(i.mindMultiBranches);
+            const slotSibs = childrenOf(
+              this.scene.data.elements,
+              this.scene.data.order,
+              drop.parentId,
+              isMind(targetParent) && !targetParent.parentId ? drop.side : undefined,
+            ).filter((k) => !moving.has(k.id) && !branch.has(k.id));
+            const slotPrev = drop.insertAt > 0 ? slotSibs[drop.insertAt - 1] : undefined;
+            const slotNext = slotSibs[drop.insertAt];
+            const slotIndices = indicesInGap(slotPrev?.index, slotNext?.index, i.mindMultiBranches.length);
             i.mindMultiBranches.forEach((bid, idx) => {
               const b = this.scene.get(bid);
               if (!isMind(b)) return;
@@ -2095,7 +2118,7 @@ export class Editor {
               i.tx!.update(bid, {
                 parentId: drop.parentId,
                 rootId: drop.rootId,
-                index: drop.siblingIndex + idx * 0.01,
+                index: slotIndices[idx] ?? drop.siblingIndex + idx * 0.01,
                 side: drop.side,
                 colour: col,
               });
@@ -2122,7 +2145,6 @@ export class Editor {
               const b = this.scene.get(bid);
               if (!isMind(b)) continue;
               const sub = subtree(this.scene.data.elements, this.scene.data.order, bid);
-              const rs = nodeSize(b.text, 0, !!b.icon);
               i.tx.update(bid, {
                 x: gx,
                 y: stackY,
@@ -2130,14 +2152,20 @@ export class Editor {
                 rootId: bid,
                 index: 0,
                 anchor: null,
-                font: mindFont(0),
+                font: rootFontKeepingEmphasis(b.font),
                 side: "right",
               });
               for (const subId of sub) {
                 if (subId !== bid) i.tx.update(subId, { rootId: bid, side: "right" });
               }
               newRootIds.push(bid);
-              stackY += rs.h + 12;
+              // Space the next detached map below this whole subtree, not just the root card.
+              this.relayoutMind(i.tx, bid);
+              const laid = subtree(this.scene.data.elements, this.scene.data.order, bid)
+                .map((id) => this.scene.get(id))
+                .filter((e): e is MindNodeElement => isMind(e) && !e.hidden);
+              const bottom = Math.max(stackY, ...laid.map((e) => e.y + e.h));
+              stackY = bottom + 28;
             }
             for (const oldR of oldRoots) this.relayoutMind(i.tx, oldR);
             for (const nr of newRootIds) this.relayoutMind(i.tx, nr);
@@ -2198,7 +2226,7 @@ export class Editor {
               rootId: node.id,
               index: 0,
               anchor: null,
-              font: mindFont(0),
+              font: rootFontKeepingEmphasis(node.font),
               side: "right",
             });
             for (const subId of i.ids) {
@@ -2702,6 +2730,19 @@ export class Editor {
               (a, b) => d.elements[a]!.y - d.elements[b]!.y || d.elements[a]!.x - d.elements[b]!.x,
             );
             i.mindMultiBranches = topBranches;
+            const pressed = i.pressedId;
+            i.mindMultiPrimary =
+              pressed && topBranches.includes(pressed)
+                ? pressed
+                : (topBranches.find((id) => {
+                    // pressed a descendant of one of the selected branches
+                    let cur = pressed ? d.elements[pressed] : undefined;
+                    while (isMind(cur) && cur.parentId) {
+                      if (cur.id === id) return true;
+                      cur = d.elements[cur.parentId];
+                    }
+                    return false;
+                  }) ?? topBranches[0]);
           }
         }
       }
@@ -2759,19 +2800,22 @@ export class Editor {
       return;
     }
     if (i.mindMultiBranches && i.mindMultiBranches.length > 0) {
-      const primaryId = i.mindMultiBranches[i.mindMultiBranches.length - 1]!;
+      const primaryId = i.mindMultiPrimary ?? i.mindMultiBranches[i.mindMultiBranches.length - 1]!;
       const primary = this.scene.get(primaryId) as MindNodeElement;
       const o0 = i.origins.get(primaryId)!;
       const gx = o0.x + rawDx;
       const gy = o0.y + rawDy;
       this.mindDragGhost = { id: primaryId, x: gx, y: gy, count: i.mindMultiBranches.length };
       const branch = new Set(i.ids);
-      this.mindDropTarget = findMindDropTarget(
-        this.scene.data.elements,
-        this.scene.data.order,
-        branch,
-        { x: gx, y: gy, w: primary.w, h: primary.h },
-        world,
+      this.mindDropTarget = this.previewMindDrop(
+        findMindDropTarget(
+          this.scene.data.elements,
+          this.scene.data.order,
+          branch,
+          { x: gx, y: gy, w: primary.w, h: primary.h },
+          world,
+        ),
+        primary,
       );
       this.targetId = this.mindDropTarget?.parentId ?? null;
       this.dropContainerId = null;
@@ -2787,12 +2831,15 @@ export class Editor {
       const gy = o0.y + rawDy;
       this.mindDragGhost = { id: i.mindBranch, x: gx, y: gy };
       const branch = new Set(i.ids);
-      this.mindDropTarget = findMindDropTarget(
-        this.scene.data.elements,
-        this.scene.data.order,
-        branch,
-        { x: gx, y: gy, w: node.w, h: node.h },
-        world,
+      this.mindDropTarget = this.previewMindDrop(
+        findMindDropTarget(
+          this.scene.data.elements,
+          this.scene.data.order,
+          branch,
+          { x: gx, y: gy, w: node.w, h: node.h },
+          world,
+        ),
+        node,
       );
       this.targetId = this.mindDropTarget?.parentId ?? null;
       this.dropContainerId = null;
@@ -3467,6 +3514,9 @@ export class Editor {
     for (const kind of ["child", "child-left", "sibling"] as const) {
       const pt = mindAddDotScreen(this.camera, el, kind, hasKids, layout);
       if (pt && Math.hypot(screen.x - pt.x, screen.y - pt.y) <= MIND_ADD_HIT_R) {
+        // At low zoom the hit radius can cover a neighbouring label: the label wins.
+        const label = this.mindLabelAt(world);
+        if (label && label !== el.id) return null;
         return { id: el.id, kind };
       }
     }
@@ -3554,7 +3604,13 @@ export class Editor {
     const parent = this.scene.get(node.parentId) as MindNodeElement;
     const mid = makeMindNode(
       { x: node.x, y: node.y },
-      { rootId: node.rootId, parentId: parent.id, index: node.index, colour: node.colour },
+      {
+        rootId: node.rootId,
+        parentId: parent.id,
+        index: node.index,
+        colour: node.colour,
+        side: mindSideOf(node),
+      },
     );
     this.scene.transact(
       "Add parent",
@@ -3619,6 +3675,21 @@ export class Editor {
     });
   }
 
+  /** Preview stripe uses the colour the branch will actually have after the drop. */
+  private previewMindDrop(drop: MindDropTarget | null, dragged: MindNodeElement): MindDropTarget | null {
+    if (!drop) return null;
+    const keepsOwnColour = drop.fromRoot || drop.parentId === dragged.parentId;
+    return keepsOwnColour ? { ...drop, colour: dragged.colour } : drop;
+  }
+
+  /** Selects the parent of a mind map node (Shift+Tab), independent of arrow direction. */
+  mindSelectParent(id: ElementId) {
+    const node = this.scene.get(id);
+    if (!isMind(node) || !node.parentId) return;
+    this.scene.setSelection([node.parentId]);
+    this.notify();
+  }
+
   /** ⌘/: collapse or expand a node's children. */
   mindToggleCollapse(id: ElementId) {
     const node = this.scene.get(id);
@@ -3637,12 +3708,24 @@ export class Editor {
     const els = this.scene.data.elements;
     const order = this.scene.data.order;
     if (dir === 1) {
-      const sibs = childrenOf(els, order, node.parentId);
+      const parent = els[node.parentId];
+      const side = isMind(parent) && !parent.parentId ? mindSideOf(node) : undefined;
+      const sibs = childrenOf(els, order, node.parentId, side);
       const prev = sibs[sibs.findIndex((x) => x.id === id) - 1];
       if (!prev) return;
       const last = childrenOf(els, order, prev.id).pop();
+      const inherit = !!prev.parentId;
       this.scene.transact("Indent", (tx) => {
-        tx.update(id, { parentId: prev.id, index: (last?.index ?? 0) + 1 });
+        tx.update(id, {
+          parentId: prev.id,
+          index: (last?.index ?? 0) + 1,
+          side: mindSideOf(prev),
+          ...(inherit ? { colour: prev.colour } : {}),
+        });
+        for (const subId of subtree(els, order, id)) {
+          if (subId === id) continue;
+          tx.update(subId, { side: mindSideOf(prev), ...(inherit ? { colour: prev.colour } : {}) });
+        }
         if (prev.collapsed) tx.update(prev.id, { collapsed: false });
         this.relayoutMind(tx, node.rootId);
       });
@@ -3890,6 +3973,8 @@ export class Editor {
       return true;
     }
     if (!e.altKey) return false;
+    // Mind map text size follows the node level; layout would discard a manual size.
+    if (el.type === "mindnode") return false;
     const down = e.key === "-" || e.code === "Minus";
     const up = e.key === "=" || e.key === "+" || e.code === "Equal";
     if (!down && !up) return false;
@@ -3940,7 +4025,7 @@ export class Editor {
       const id = el.id;
       this.stopEditing();
       if (this.scene.get(id)) {
-        if (e.shiftKey) this.mindNavigate(id, "ArrowLeft");
+        if (e.shiftKey) this.mindSelectParent(id);
         else this.mindAddChild(id);
       }
       return true;
@@ -4019,7 +4104,8 @@ export class Editor {
   setLink(url: string | null) {
     const els = this.scene.selected().filter((e) => !e.locked);
     if (els.length === 0 || !this.guard()) return;
-    const clean = url?.trim() || undefined;
+    const trimmed = url?.trim();
+    const clean = trimmed ? normaliseUrl(trimmed) : undefined;
     this.scene.transact(clean ? "Set link" : "Remove link", (tx) => {
       for (const e of els) tx.update(e.id, { link: clean });
     });
@@ -4040,14 +4126,24 @@ export class Editor {
           newParent = p?.type === "mindnode" ? p.parentId : null;
         }
         const kids = childrenOf(this.scene.data.elements, this.scene.data.order, n.id);
-        for (const k of kids) {
-          if (deleteIds.has(k.id)) continue;
-          if (newParent) {
-            tx.update(k.id, { parentId: newParent, side: n.side });
-          }
+        const promoted = kids.filter((k) => !deleteIds.has(k.id));
+        if (newParent && promoted.length) {
+          const parentEl = this.scene.get(newParent);
+          const side = isMind(parentEl) && !parentEl.parentId ? mindSideOf(n) : undefined;
+          const sibs = childrenOf(this.scene.data.elements, this.scene.data.order, newParent, side).filter(
+            (x) => !deleteIds.has(x.id),
+          );
+          const at = sibs.findIndex((x) => x.index > n.index);
+          const prev = at === -1 ? sibs[sibs.length - 1] : at > 0 ? sibs[at - 1] : undefined;
+          const next = at === -1 ? undefined : sibs[at];
+          const indices = indicesInGap(prev?.index, next?.index, promoted.length);
+          promoted.forEach((k, idx) => {
+            tx.update(k.id, { parentId: newParent!, side: n.side, index: indices[idx]! });
+          });
         }
         roots.add(n.rootId);
       }
+      for (const id of deleteIds) for (const c of this.scene.connectorsOf(id)) tx.remove(c);
       for (const id of deleteIds) tx.remove(id);
       for (const r of roots) if (this.scene.get(r)) this.relayoutMind(tx, r);
     });
@@ -4324,7 +4420,8 @@ export class Editor {
           e.type === "wire" ||
           e.type === "connector" ||
           e.type === "mindnode",
-      );
+      )
+      .filter((e) => !e.locked);
     if (els.length === 0) return;
     const apply = (tx: Transaction) => {
       const roots = new Set<ElementId>();
@@ -4456,14 +4553,18 @@ export class Editor {
 
       // No mind node selected -> create standalone mind map(s) with each top copied node as a root
       const rootByClone = new Map<ElementId, ElementId>();
+      const keptMapRoots = new Set<ElementId>();
       for (const top of topClones) {
         top.parentId = null;
         top.rootId = top.id;
         top.anchor = null;
         top.index = 0;
-        top.font = mindFont(0);
+        top.font = rootFontKeepingEmphasis(top.font);
         top.side = "right";
         rootByClone.set(top.id, top.id);
+        // A copied complete map keeps its left/above branches; a promoted branch becomes right-side.
+        const origTop = origs[clones.indexOf(top)];
+        if (origTop && !origTop.parentId) keptMapRoots.add(top.id);
       }
       const byCloneId = new Map(clones.map((c) => [c.id, c]));
       for (const c of clones) {
@@ -4474,13 +4575,35 @@ export class Editor {
         }
         const newRoot = (cur && rootByClone.get(cur.id)) ?? topClones[0]!.id;
         c.rootId = newRoot;
-        c.side = "right";
+        if (!keptMapRoots.has(newRoot)) c.side = "right";
       }
       this.scene.transact(
         "Paste",
         (tx) => {
           clones.forEach((c) => tx.add(c));
           for (const top of topClones) this.relayoutMind(tx, top.id);
+          // SPEC §38: the copy sits slightly below and to the right, but never on top of existing nodes.
+          const pasted = new Set(clones.map((c) => c.id));
+          const others = this.scene
+            .ordered()
+            .filter((e) => !pasted.has(e.id) && e.type !== "connector" && !("hidden" in e && e.hidden));
+          const liveClones = () =>
+            clones
+              .map((c) => this.scene.get(c.id))
+              .filter((c): c is MindNodeElement => c?.type === "mindnode");
+          const hits = () =>
+            liveClones().some((c) =>
+              others.some((o) => c.x < o.x + o.w && c.x + c.w > o.x && c.y < o.y + o.h && c.y + c.h > o.y),
+            );
+          for (let guard = 0; hits() && guard < 40; guard++) {
+            for (const live of liveClones()) {
+              tx.update(live.id, {
+                x: live.x + 24,
+                y: live.y + 24,
+                ...(live.anchor ? { anchor: { x: live.anchor.x + 24, y: live.anchor.y + 24 } } : {}),
+              });
+            }
+          }
         },
         topClones.map((c) => c.id),
       );
@@ -4493,6 +4616,10 @@ export class Editor {
       (tx) => {
         clones.forEach((c) => tx.add(c));
         this.liftWireContentsIn(tx);
+        // cloneElements moves nodes but not their connector anchors: relayout copied maps.
+        const copiedRoots = new Set<ElementId>();
+        for (const c of clones) if (c.type === "mindnode") copiedRoots.add(c.rootId);
+        for (const r of copiedRoots) if (this.scene.get(r)?.type === "mindnode") this.relayoutMind(tx, r);
       },
       clones.map((c) => c.id),
     );
@@ -4709,7 +4836,11 @@ export class Editor {
         key: "Backspace",
         mod: true,
         when: has,
-        run: () => void deleteKeepingConnections(this),
+        run: () => {
+          const minds = this.scene.selected().filter((e) => e.type === "mindnode");
+          if (minds.length > 0 && minds.length === this.scene.selection.size) this.mindDeleteKeepChildren();
+          else void deleteKeepingConnections(this);
+        },
         label: "Delete keeping connections",
       },
       {
@@ -5004,7 +5135,7 @@ export class Editor {
         key: "Tab",
         shift: true,
         when: mind,
-        run: onMind((n) => this.mindNavigate(n.id, "ArrowLeft")),
+        run: onMind((n) => this.mindSelectParent(n.id)),
         label: "Select parent node",
       },
       {

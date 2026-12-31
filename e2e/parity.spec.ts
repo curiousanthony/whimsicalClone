@@ -161,8 +161,13 @@ test("right-click the canvas ▸ Paste as ▸ Mind map; the mind map menu folds 
     return { x: (n.x + 8) * e.camera.zoom + e.camera.ox, y: (n.y + n.h / 2) * e.camera.zoom + e.camera.oy };
   });
   await page.mouse.click(pack.x, pack.y, { button: "right" });
-  await expect(page.getByRole("menuitem", { name: /Add child/ })).toBeVisible();
-  await page.getByRole("menuitem", { name: /^Collapse/ }).click();
+  // Whimsical's mind map menu has no Collapse item: folding lives on the branch toolbar (Ctrl+/).
+  await expect(page.getByRole("menuitem", { name: /^Delete keeping connections/ })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: /Add child/ })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await page.mouse.click(pack.x, pack.y);
+  if (await page.evaluate(() => !!window.__wc!.editingId)) await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Collapse branch" }).click();
   expect(
     await page.evaluate(
       () => window.__wc!.scene.ordered().filter((x) => (x as { hidden?: boolean }).hidden).length,
