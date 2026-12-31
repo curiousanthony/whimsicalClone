@@ -4557,7 +4557,13 @@ export class Editor {
           const pasted = new Set(clones.map((c) => c.id));
           const others = this.scene
             .ordered()
-            .filter((e) => !pasted.has(e.id) && e.type !== "connector" && !("hidden" in e && e.hidden));
+            .filter(
+              (e) =>
+                !pasted.has(e.id) &&
+                e.type !== "connector" &&
+                !isContainer(e) &&
+                !("hidden" in e && e.hidden),
+            );
           const liveClones = () =>
             clones
               .map((c) => this.scene.get(c.id))

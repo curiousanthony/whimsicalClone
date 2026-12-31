@@ -474,7 +474,12 @@
       icon: Unlink2,
       keys: keysOf("deleteKeep"),
       run: () => editor.mindDeleteKeepChildren(),
-      disabled: !sel.some((e) => e.type === "mindnode" && e.parentId && mindKids > 0),
+      disabled: !sel.some(
+        (e) =>
+          e.type === "mindnode" &&
+          !!e.parentId &&
+          childrenOf(editor.scene.data.elements, editor.scene.data.order, e.id).length > 0,
+      ),
     },
     "sep",
     one &&
