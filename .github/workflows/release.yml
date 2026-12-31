@@ -1,8 +1,8 @@
 name: Release
 
 # Releases are cut by hand from the Actions tab ("Run workflow" on main), so several
-# merges can ship together as one release. Each run publishes a signed macOS build
-# as the latest GitHub Release.
+# merges can ship together as one release. By default, each run publishes a signed macOS build
+# as the latest GitHub Release. Set publish=false to build and upload the bundles as an artifact only.
 # The app checks https://github.com/curiousanthony/whimsy/releases/latest/download/latest.json
 # on startup and offers "Update & restart" when the release version is newer than the installed one.
 #
@@ -14,6 +14,11 @@ name: Release
 
 on:
   workflow_dispatch:
+    inputs:
+      publish:
+        description: "Publish as the latest GitHub Release (uncheck to build and upload an artifact only)"
+        type: boolean
+        default: true
 
 permissions:
   contents: write
@@ -26,7 +31,7 @@ concurrency:
 jobs:
   release:
     name: macOS · build, sign and publish
-    runs-on: macos-26-intel
+    runs-on: macos-26
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -59,18 +64,18 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
-          key: macos-universal
+          key: macos-aarch64
           cache-on-failure: true
-      - run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - run: rustup target add aarch64-apple-darwin
       - run: bun install --frozen-lockfile
 
-      - name: Build universal app, dmg and signed updater bundle
+      - name: Build Apple Silicon app, dmg and signed updater bundle
         id: build
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
-          bun run tauri build --bundles app,dmg --target universal-apple-darwin \
+          bun run tauri build --bundles app,dmg --target aarch64-apple-darwin \
             --config '{"version":"${{ steps.version.outputs.version }}"}'
 
       - name: Collect release assets and write latest.json
@@ -79,7 +84,7 @@ jobs:
           TAG: ${{ steps.version.outputs.tag }}
         run: |
           set -euo pipefail
-          bundle="src-tauri/target/universal-apple-darwin/release/bundle"
+          bundle="src-tauri/target/aarch64-apple-darwin/release/bundle"
           mkdir -p release-assets
           cp "$bundle/macos/Whimsy.app.tar.gz" release-assets/Whimsy.app.tar.gz
           cp "$bundle/macos/Whimsy.app.tar.gz.sig" release-assets/Whimsy.app.tar.gz.sig
@@ -112,14 +117,14 @@ jobs:
               notes: $notes,
               pub_date: $date,
               platforms: {
-                "darwin-aarch64": { signature: $sig, url: $url },
-                "darwin-x86_64": { signature: $sig, url: $url }
+                "darwin-aarch64": { signature: $sig, url: $url }
               }
             }' > release-assets/latest.json
           cat release-assets/latest.json
           ls -la release-assets
 
       - name: Publish the GitHub Release
+        if: ${{ inputs.publish }}
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.version.outputs.tag }}
@@ -142,14 +147,23 @@ jobs:
               --notes-file release-assets/notes.txt --latest
           fi
 
+      - name: Upload test build without publishing
+        if: ${{ !inputs.publish }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: Whimsy-release-test
+          path: release-assets/
+          retention-days: 7
+          if-no-files-found: error
+
       - name: Preserve built bundles if packaging or publishing fails
         if: failure() && steps.build.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
           name: Whimsy-release-recovery
           path: |
-            src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
-            src-tauri/target/universal-apple-darwin/release/bundle/macos/Whimsy.app.tar.gz
-            src-tauri/target/universal-apple-darwin/release/bundle/macos/Whimsy.app.tar.gz.sig
+            src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/*.dmg
+            src-tauri/target/aarch64-apple-darwin/release/bundle/macos/Whimsy.app.tar.gz
+            src-tauri/target/aarch64-apple-darwin/release/bundle/macos/Whimsy.app.tar.gz.sig
           retention-days: 7
           if-no-files-found: warn

@@ -44,7 +44,7 @@ jobs:
           sudo apt-get install -y libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-apple-darwin,x86_64-apple-darwin
+          targets: aarch64-apple-darwin
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
@@ -53,11 +53,11 @@ jobs:
 
   macos:
     name: macOS · bun run tauri build
-    # Build a universal binary that runs natively on both Apple silicon and Intel Macs.
+    # Build a native binary for Apple Silicon Macs.
     # The slow app build runs only after merging to main or when started by hand,
     # not on every pull request push. The Linux jobs above still run on every PR.
     if: github.event_name != 'pull_request'
-    runs-on: macos-26-intel
+    runs-on: macos-26
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -68,15 +68,15 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
-          key: macos-universal
+          key: macos-aarch64
           cache-on-failure: true
-      - run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - run: rustup target add aarch64-apple-darwin
       - run: bun install --frozen-lockfile
       # --no-sign: updater signatures are only made by release.yml (which holds the signing key).
-      - run: bun run tauri build --bundles app --target universal-apple-darwin --no-sign
+      - run: bun run tauri build --bundles app --target aarch64-apple-darwin --no-sign
       - name: Package the .app
         run: |
-          cd "src-tauri/target/universal-apple-darwin/release/bundle/macos"
+          cd "src-tauri/target/aarch64-apple-darwin/release/bundle/macos"
           ditto -c -k --keepParent "Whimsy.app" "${{ github.workspace }}/Whimsy-macOS.zip"
       - uses: actions/upload-artifact@v4
         with:
