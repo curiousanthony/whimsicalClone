@@ -87,6 +87,8 @@ pub fn spawn_waiter(
 /// exited, so it reuses the pinned Dock icon. Elsewhere this is Tauri's normal restart.
 #[tauri::command]
 pub fn relaunch_after_update(app: tauri::AppHandle) {
+    // Save synchronously: the new instance must find the current window when it starts.
+    crate::window_state::save(&app);
     #[cfg(target_os = "macos")]
     {
         let scheduled = std::env::current_exe()
