@@ -4756,25 +4756,6 @@ export class Editor {
   keyDown(e: KeyInput): boolean {
     if (!this.editingId && this.textFormatShortcut(e)) return true;
     const mod = isModPressed(e, this.mac);
-    // typing on a selected mind map node replaces its text
-    const node = this.selectedMind();
-    if (
-      node &&
-      !mod &&
-      !e.ctrlKey &&
-      !e.metaKey &&
-      !e.altKey &&
-      e.key.length === 1 &&
-      e.key !== " " &&
-      // ⇧X adds an icon to the node instead of typing a capital X
-      !(e.shiftKey && e.key.toLowerCase() === "x") &&
-      !node.locked
-    ) {
-      this.startEditing(node.id);
-      this.editSeed = e.key;
-      this.setEditText(e.key);
-      return true;
-    }
     if (!mod && e.key === " ") {
       if (!this.spaceHeld) {
         this.spaceHeld = true;

@@ -123,7 +123,7 @@ describe("mind maps (spec §1.5)", () => {
     expect(e.scene.get(a.parentId!)).toMatchObject({ text: "Group", parentId: root.id });
   });
 
-  it("typing on a selected node replaces its text; empty new nodes disappear", () => {
+  it("typing on a selected node does not edit it (SPEC §27); empty new nodes disappear", () => {
     const e = setup();
     e.keyDown(key("m"));
     e.pointerDown(P(200, 400));
@@ -133,6 +133,9 @@ describe("mind maps (spec §1.5)", () => {
     expect(nodes(e)).toHaveLength(1);
     expect(sel(e).text).toBe("Root");
     e.keyDown(key("Z", { shiftKey: true }));
+    expect(e.editingId).toBeNull();
+    expect(sel(e).text).toBe("Root");
+    e.keyDown(key("Enter"));
     expect(e.editingId).toBe(sel(e).id);
     type(e, "Zen");
     e.stopEditing();
