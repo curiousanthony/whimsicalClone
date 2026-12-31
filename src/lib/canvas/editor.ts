@@ -695,11 +695,16 @@ export class Editor {
     if (el.kind === "checkbox" || el.kind === "radio" || el.kind === "switch") {
       // Clicks toggle these controls only when the resulting selection contains one element.
       const mod = this.lastPointer ? isModPressed(this.lastPointer, this.mac) : false;
-      const ids = this.scene.selection.has(el.id)
-        ? [...this.scene.selection]
-        : mod
-          ? [el.id]
-          : groupMembers(this.scene, el);
+      const target = mod ? [el.id] : groupMembers(this.scene, el);
+      const sel = new Set(this.scene.selection);
+      if (this.lastPointer?.shiftKey) {
+        if (target.every((id) => sel.has(id))) return false;
+        for (const id of target) sel.add(id);
+      } else if (!sel.has(el.id)) {
+        sel.clear();
+        for (const id of target) sel.add(id);
+      }
+      const ids = [...sel];
       const active = ids.filter((id) => {
         const item = this.scene.get(id);
         return item && !item.locked;

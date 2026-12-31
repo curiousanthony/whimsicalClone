@@ -88,6 +88,41 @@ describe("pointer cursor on canvas controls", () => {
     expect((e.scene.get(el.id) as WireElement).state).not.toBe(el.state);
   });
 
+  it("matches click selection when Shift is held", () => {
+    const { e, el } = setup("checkbox");
+    const other = makeSection({ x: 700, y: 300, w: 200, h: 150 });
+    e.scene.transact("Group", (tx) => {
+      tx.add(other);
+      tx.update(el.id, { groupIds: ["g"] });
+      tx.update(other.id, { groupIds: ["g"] });
+    });
+    const x = el.x + 9;
+    const y = el.y + el.h / 2;
+    const shifted = { ...P(x, y, true), shiftKey: true };
+
+    e.pointerMove(shifted);
+    expect(e.cursor).toBe("pointer");
+    e.pointerDown(shifted);
+    e.pointerUp(shifted);
+    expect((e.scene.get(el.id) as WireElement).checked).toBe(true);
+
+    // Shift-clicking the selected checkbox deselects it without toggling.
+    e.pointerMove(shifted);
+    expect(e.cursor).toBe("default");
+    e.pointerDown(shifted);
+    e.pointerUp(shifted);
+    expect(e.scene.selection.size).toBe(0);
+    expect((e.scene.get(el.id) as WireElement).checked).toBe(true);
+
+    e.scene.setSelection([other.id]);
+    e.pointerMove(shifted);
+    expect(e.cursor).toBe("default");
+    e.pointerDown(shifted);
+    e.pointerUp(shifted);
+    expect(e.scene.selection.size).toBe(2);
+    expect((e.scene.get(el.id) as WireElement).checked).toBe(true);
+  });
+
   it("matches the tooltip arrow handle's hit area", () => {
     const { e, el } = setup("tooltip");
     e.scene.setSelection([el.id]);
