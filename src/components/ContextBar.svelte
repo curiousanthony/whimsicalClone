@@ -483,36 +483,67 @@
         : scaled
           ? barH + gap
           : 70;
-    // 16 px above the selected node, as in Whimsical, so the bar stays next to the node.
-    // If that spot covers a sibling's label, the bar goes just below the node instead,
-    // under the bottom sibling dot. Near the top of the screen it also flips below the node.
-    const barWGuess = barEl ? barEl.offsetWidth * zrV : 420;
-    const barLeftGuess = b.x + b.w / 2 - barWGuess / 2;
-    const coversOtherNode = (topY: number) => {
-      const selIds = new Set(sel.map((e) => e.id));
-      for (const el of editor.scene.ordered()) {
-        if (el.type !== "mindnode" || el.hidden || selIds.has(el.id)) continue;
-        const r = worldRectToScreen(editor.camera, el);
-        if (
-          r.x < barLeftGuess + barWGuess &&
-          r.x + r.w > barLeftGuess &&
-          r.y < topY + measuredBarH &&
-          r.y + r.h > topY
-        )
-          return true;
-      }
-      return false;
-    };
+    // 16 px above the selected node, as in Whimsical. Sibling rows are closer together than the
+    // bar is tall, so when that spot would hide a neighbouring node's label (making it
+    // unclickable), the bar moves just above that neighbour; failing that, just below the node,
+    // clear of the bottom sibling dot, or just below the neighbour it would hide there.
+    // Near the top of the screen it flips below the node.
     const mindBelow = Math.min(b.y + b.h + 44, editor.viewport.h - (scaled ? barH + 22 : 64));
     const mindAbove = b.y - aboveOffset;
-    const map = mindOnly ? (editor.mindMapScreenBounds() ?? b) : b;
-    const mindBelowMap = Math.min(
-      Math.max(map.y + map.h, b.y + b.h + 32) + 36,
-      editor.viewport.h - (scaled ? barH + 22 : 64),
-    );
-    let mindTop = mindBelow;
-    if (mindAbove >= 56 && !coversOtherNode(mindAbove)) mindTop = mindAbove;
-    else if (coversOtherNode(mindBelow) && !coversOtherNode(mindBelowMap)) mindTop = mindBelowMap;
+    const barWGuess = barEl ? barEl.offsetWidth * zrV : 420;
+    const barLeftGuess = b.x + b.w / 2 - barWGuess / 2;
+    const selIds = new Set(sel.map((e) => e.id));
+    let others = editor.scene
+      .ordered()
+      .filter((el) => el.type === "mindnode" && !el.hidden && !selIds.has(el.id))
+      .map((el) => worldRectToScreen(editor.camera, el));
+    const allOthers = others;
+    others = others.filter((r) => r.x < barLeftGuess + barWGuess && r.x + r.w > barLeftGuess);
+    const hits = (topY: number) =>
+      others.filter((r) => r.y < topY + measuredBarH + 4 && r.y + r.h > topY - 4);
+    let mindTop = mindAbove;
+    let mindShift: number | null = null;
+    // Near the top: just below the node. If a sibling sits there, slide the bar sideways
+    // instead of pushing it below the whole map, so it stays next to the node.
+    const placeBelow = () => {
+      mindTop = mindBelow;
+      if (!hits(mindTop).length) return;
+      const band = allOthers.filter((r) => r.y < mindTop + measuredBarH + 4 && r.y + r.h > mindTop - 4);
+      const candidates = [
+        Math.min(...band.map((r) => r.x)) - 12 - barWGuess,
+        Math.max(...band.map((r) => r.x + r.w)) + 12,
+      ];
+      const fits = (l: number) =>
+        l >= 80 &&
+        l + barWGuess <= editor.viewport.w - 12 &&
+        !allOthers.some(
+          (r) =>
+            r.x < l + barWGuess &&
+            r.x + r.w > l &&
+            r.y < mindTop + measuredBarH + 4 &&
+            r.y + r.h > mindTop - 4,
+        );
+      const side = candidates.find(fits);
+      if (side !== undefined) mindShift = side;
+      else {
+        const belowHits = hits(mindTop);
+        if (belowHits.length)
+          mindTop = Math.min(
+            Math.max(...belowHits.map((r) => r.y + r.h)) + 12,
+            editor.viewport.h - (scaled ? barH + 22 : 64),
+          );
+      }
+    };
+    if (mindAbove < 56) {
+      placeBelow();
+    } else {
+      for (let guard = 0; guard < 20; guard++) {
+        const h = hits(mindTop);
+        if (!h.length) break;
+        mindTop = Math.min(...h.map((r) => r.y)) - 8 - measuredBarH;
+      }
+      if (mindTop < 56 || hits(mindTop).length) placeBelow();
+    }
     let top = mindOnly
       ? mindTop
       : b.y - aboveOffset >= 56
@@ -528,6 +559,7 @@
     let left = measuredW
       ? Math.max(80, Math.min(rightLimit - barW - (editor.openNoteId ? 0 : 60), b.x + b.w / 2 - barW / 2))
       : Math.max(80, Math.min(rightLimit - (editor.openNoteId ? 460 : 560), b.x + b.w / 2 - 230));
+    if (mindOnly && mindShift !== null) left = mindShift;
     // Keep an upward connection and its arrowhead visible: move the bar when it would hide
     // the preview or the existing connector above the selected element.
     if (!mindOnly && sel.length === 1 && first.type !== "connector" && top < b.y) {
