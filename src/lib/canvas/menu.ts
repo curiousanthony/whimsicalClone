@@ -6,7 +6,7 @@
  */
 import type { Editor } from "./editor";
 import { makeConnector, makeSticky, STICKY_SIZE } from "./elements";
-import { childrenOf, makeMindNode } from "./mindmap";
+import { BRANCH_COLOURS, childrenOf, makeMindNode } from "./mindmap";
 import { GRID } from "./editor";
 import {
   hasText,
@@ -358,7 +358,8 @@ export function pasteAsMindMap(editor: Editor, text: string, at: Point): number 
     const parent = stack[stack.length - 1]!.node;
     const index = count.get(parent.id) ?? 0;
     count.set(parent.id, index + 1);
-    const n = makeMindNode({ x: root.x, y: root.y }, { rootId: root.id, parentId: parent.id, index });
+    const colour = !parent.parentId ? BRANCH_COLOURS[index % BRANCH_COLOURS.length]! : parent.colour;
+    const n = makeMindNode({ x: root.x, y: root.y }, { rootId: root.id, parentId: parent.id, index, colour });
     n.text = r.text;
     nodes.push(n);
     stack.push({ depth, node: n });

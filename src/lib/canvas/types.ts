@@ -182,6 +182,8 @@ export interface MindNodeElement extends ElementBase {
   icon: string | null;
   /** Set by layout on a collapsed node: how many nodes are folded inside it (shown in its circle). */
   hiddenCount?: number;
+  /** Which side of the root this branch grows on (defaults to "right"). */
+  side?: "left" | "right";
 }
 
 export const WIRE_KINDS = [

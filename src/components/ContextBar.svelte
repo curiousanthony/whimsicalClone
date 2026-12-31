@@ -465,10 +465,14 @@
     // Whimsical's 20 px gap above the top of the label.
     const measuredBarH = barEl ? barEl.offsetHeight * zrV : 40;
     const aboveOffset = labelTop !== null ? measuredBarH + 20 : scaled ? barH + gap : 70;
+    const mindBelowGap = Math.max(gap, 36);
     let top = mindOnly
-      ? map.y + map.h + gap <= editor.viewport.h - (scaled ? barH + 22 : 64)
-        ? map.y + map.h + gap
-        : Math.max(56, map.y - (scaled ? barH + 22 : 64))
+      ? b.y - aboveOffset >= 56
+        ? b.y - aboveOffset
+        : Math.min(
+            Math.max(map.y + map.h, b.y + b.h) + mindBelowGap,
+            editor.viewport.h - (scaled ? barH + 22 : 64),
+          )
       : b.y - aboveOffset >= 56
         ? b.y - aboveOffset
         : Math.min(b.y + b.h + gap, editor.viewport.h - (scaled ? barH + 22 : 64));
