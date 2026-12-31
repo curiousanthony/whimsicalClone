@@ -2,6 +2,7 @@ mod fsops;
 mod pointer_cursor;
 mod relaunch;
 mod ui_zoom;
+mod window_state;
 
 use base64::{engine::general_purpose::STANDARD as B64, Engine};
 use std::path::{Path, PathBuf};
@@ -160,6 +161,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_process::init())
+        .plugin(window_state::plugin())
         .menu(ui_zoom::build_menu)
         .on_menu_event(|app, event| {
             if !ui_zoom::on_menu(app, event.id().as_ref()) {
