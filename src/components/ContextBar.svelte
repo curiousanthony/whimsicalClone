@@ -37,6 +37,7 @@
   } from "../lib/canvas/style";
   import { reverseConnectors } from "../lib/canvas/menu";
   import { normaliseUrl } from "../lib/canvas/arrange";
+  import { mindAddDotScreen, mindLayoutOf } from "../lib/canvas/mindmap";
   import {
     align,
     arrangeUnitCount,
@@ -543,6 +544,41 @@
         mindTop = Math.min(...h.map((r) => r.y)) - 8 - measuredBarH;
       }
       if (mindTop < 56 || hits(mindTop).length) placeBelow();
+    }
+    if (mindOnly) {
+      // Never hide the selected node's own quick-add dots (e.g. the root's "above" dot in vertical layout).
+      const dots: { x: number; y: number }[] = [];
+      for (const n of sel as MindNodeElement[]) {
+        const layout = mindLayoutOf(editor.scene.data.elements, n);
+        const hasKids = editor.scene.ordered().some((e) => e.type === "mindnode" && e.parentId === n.id);
+        for (const kind of ["child", "child-left", "sibling"] as const) {
+          const pt = mindAddDotScreen(editor.camera, n, kind, hasKids, layout);
+          if (pt) dots.push(pt);
+        }
+      }
+      const halfW = barWGuess / 2;
+      const cx = b.x + b.w / 2;
+      const dotHit = (topY: number) =>
+        dots.filter(
+          (d) =>
+            d.x >= cx - halfW - 14 &&
+            d.x <= cx + halfW + 14 &&
+            d.y >= topY - 14 &&
+            d.y <= topY + measuredBarH + 14 &&
+            mindShift === null,
+        );
+      const above = dotHit(mindTop).filter((d) => d.y < b.y);
+      if (above.length && mindTop < b.y) {
+        mindTop = Math.min(...above.map((d) => d.y)) - 16 - measuredBarH;
+        if (mindTop < 56) mindTop = mindBelow;
+      }
+      const below = dotHit(mindTop).filter((d) => d.y > b.y + b.h);
+      if (below.length && mindTop > b.y) {
+        mindTop = Math.min(
+          Math.max(...below.map((d) => d.y)) + 16,
+          editor.viewport.h - (scaled ? barH + 22 : 64),
+        );
+      }
     }
     let top = mindOnly
       ? mindTop
