@@ -321,4 +321,125 @@ describe("mind map drag-to-reorder, reparent, preview stripe, and detach", () =>
     expect(byText("Leaf B1").parentId).toBe(byText("Branch B").id);
     expect(byText("Leaf B1").rootId).toBe(byText("Branch B").id);
   });
+
+  it("SPEC §15: dragging the root uses faded-in-place preview and translates the whole map on drop", () => {
+    const { e, byText, screen } = setup();
+    const root0 = byText("Central");
+    const b0 = byText("Branch A");
+    const start = screen({ x: root0.x + root0.w / 2, y: root0.y + root0.h / 2 });
+    const end = screen({ x: root0.x + root0.w / 2 + 160, y: root0.y + root0.h / 2 + 96 });
+
+    e.pointerDown(start);
+    e.pointerMove(end);
+    expect(e.mindDragGhost?.isRoot).toBe(true);
+    expect(e.fadedMindBranchIds?.has(root0.id)).toBe(true);
+    expect(e.fadedMindBranchIds?.has(b0.id)).toBe(true);
+    e.pointerUp(end);
+
+    expect(e.mindDragGhost).toBeNull();
+    const root1 = byText("Central");
+    const b1 = byText("Branch A");
+    const dx = Math.round(root1.x - root0.x);
+    const dy = Math.round(root1.y - root0.y);
+    expect(dx).toBeGreaterThan(140);
+    expect(dy).toBeGreaterThan(80);
+    expect(Math.round(b1.x - b0.x)).toBe(dx);
+    expect(Math.round(b1.y - b0.y)).toBe(dy);
+  });
+
+  it("SPEC §§35–36: dashed line style and manual branch colour cascade to the whole subtree", () => {
+    const { e, byText } = setup();
+    const branchA = byText("Branch A");
+    const leafA1 = byText("Leaf A1");
+
+    e.scene.setSelection([branchA.id]);
+    e.setMindLineStyle("dashed");
+    expect(byText("Branch A").lineStyle).toBe("dashed");
+    expect(byText("Leaf A1").lineStyle).toBe("dashed");
+
+    e.setMindColour("#8b5cf6");
+    expect(byText("Branch A").colour).toBe("#8b5cf6");
+    expect(byText("Leaf A1").colour).toBe("#8b5cf6");
+
+    e.setMindLineStyle("solid");
+    expect(byText("Branch A").lineStyle).toBe("solid");
+    expect(byText("Leaf A1").lineStyle).toBe("solid");
+    expect(leafA1.parentId).toBe(branchA.id);
+  });
+
+  it("SPEC §37: vertical layout and angular connectors update root and lay out children vertically", () => {
+    const { e, byText } = setup();
+    const root = byText("Central");
+    e.scene.setSelection([root.id]);
+    e.setMindLayout("vertical");
+    e.setMindConnectorShape("angular");
+
+    const r = byText("Central");
+    expect(r.layout).toBe("vertical");
+    expect(r.connectorShape).toBe("angular");
+    const b0 = byText("Branch A");
+    expect(b0.y).toBeGreaterThan(r.y + r.h);
+  });
+
+  it("SPEC §38: copy/paste a subtree attaches into selected node or spawns a standalone root", () => {
+    const { e, byText, kids } = setup();
+    const branchA = byText("Branch A");
+    const branchC = byText("Branch C");
+
+    e.scene.setSelection([branchA.id]);
+    e.copy();
+    e.scene.setSelection([branchC.id]);
+    e.paste();
+    const cKids = kids(branchC.id);
+    expect(cKids.length).toBe(1);
+    expect(cKids[0]!.text).toBe("Branch A");
+    expect(kids(cKids[0]!.id).length).toBe(2);
+
+    // Paste with no selection -> spawns standalone root map
+    e.scene.setSelection([]);
+    e.paste();
+    const roots = e.scene.ordered().filter((el) => el.type === "mindnode" && !el.parentId);
+    expect(roots.length).toBe(2);
+  });
+
+  it("SPEC §§40–41: multi-select drag detaches multiple branches into separate standalone roots", () => {
+    const { e, byText, screen } = setup();
+    const b0 = byText("Branch A");
+    const b1 = byText("Branch C");
+    e.scene.setSelection([b0.id, b1.id]);
+
+    const start = screen({ x: b0.x + b0.w / 2, y: b0.y + b0.h / 2 });
+    const far = screen({ x: b0.x + 600, y: b0.y + 400 });
+    e.pointerDown(start);
+    e.pointerMove(far);
+    expect(e.mindDragGhost?.count).toBe(2);
+    expect(e.mindDropTarget).toBeNull();
+    e.pointerUp(far);
+
+    const roots = e.scene.ordered().filter((el) => el.type === "mindnode" && !el.parentId);
+    expect(roots.length).toBe(3);
+  });
+
+  it("Toolbar actions: Bold/Italic persist across layout, Link & Icon work, Delete keeping connections reparents children", () => {
+    const { e, byText } = setup();
+    const root = byText("Central");
+    const branchA = byText("Branch A");
+
+    e.scene.setSelection([branchA.id]);
+    e.setFont({ bold: true, italic: true });
+    expect(byText("Branch A").font.bold).toBe(true);
+    expect(byText("Branch A").font.italic).toBe(true);
+
+    e.setLink("https://whimsical.com");
+    expect(byText("Branch A").link).toBe("https://whimsical.com");
+
+    e.setMindIcon("star");
+    expect(byText("Branch A").icon).toBe("star");
+
+    // Delete keeping connections reparents Leaf A1 & Leaf A2 directly under Central
+    e.mindDeleteKeepChildren();
+    expect(e.scene.get(branchA.id)).toBeUndefined();
+    expect(byText("Leaf A1").parentId).toBe(root.id);
+    expect(byText("Leaf A2").parentId).toBe(root.id);
+  });
 });

@@ -21,6 +21,7 @@
     ChevronDown,
   } from "@lucide/svelte";
   import type { Editor } from "../lib/canvas/editor";
+  import type { MindNodeElement } from "../lib/canvas/types";
   import { flatten } from "../lib/canvas/connectors";
   import { worldRectToScreen } from "../lib/canvas/camera";
   import { isMac } from "../lib/platform";
@@ -117,6 +118,9 @@
   let barEl: HTMLDivElement | undefined = $state();
 
   let paletteOpen = $state(false);
+  let mindIconOpen = $state(false);
+  let mindLinkOpen = $state(false);
+  let mindLinkDraft = $state("");
   let shapeOpen = $state(false);
   let moreOpen = $state(false);
   let filterOpen = $state(false);
@@ -272,6 +276,8 @@
     filterOpen = false;
   }
   function closeWirePopovers() {
+    mindIconOpen = false;
+    mindLinkOpen = false;
     paletteOpen = false;
     moreOpen = false;
     wireIconOpen = false;
@@ -464,7 +470,13 @@
     // Unlabeled components keep the usual gap (30 px at 100%). A labeled component uses
     // Whimsical's 20 px gap above the top of the label.
     const measuredBarH = barEl ? barEl.offsetHeight * zrV : 40;
-    const aboveOffset = labelTop !== null ? measuredBarH + 20 : scaled ? barH + gap : 70;
+    const aboveOffset = mindOnly
+      ? measuredBarH + 16
+      : labelTop !== null
+        ? measuredBarH + 20
+        : scaled
+          ? barH + gap
+          : 70;
     const mindBelowGap = Math.max(gap, 36);
     let top = mindOnly
       ? b.y - aboveOffset >= 56
@@ -583,7 +595,13 @@
       sel.length > 1 && wires.length === sel.length && wires.every((e) => e.kind === "button");
     const frame = only === "frame" ? (first as FrameElement) : null;
     const icon = only === "icon" ? (first as IconElement) : null;
-    const mindIcon = only === "mindnode" && sel.some((e) => e.type === "mindnode" && !!e.icon);
+    const mindNodes = only === "mindnode" ? (sel as MindNodeElement[]) : [];
+    const mindIcon = mindNodes.some((e) => !!e.icon);
+    const mindRoot = mindNodes.length > 0 && mindNodes.every((e) => !e.parentId) ? mindNodes[0]! : null;
+    const mindBranch = mindNodes.length > 0 && mindNodes.some((e) => !!e.parentId) ? mindNodes[0]! : null;
+    const mindHasKids =
+      mindNodes.length === 1 &&
+      editor.scene.ordered().some((e) => e.type === "mindnode" && e.parentId === mindNodes[0]!.id);
     const shapeEl = only === "shape" ? (first as ShapeElement) : null;
     const editingWire = !!(editor.editingId && wire && editor.editingId === wire.id);
     const editingShape = !!(
@@ -621,6 +639,11 @@
       frame,
       icon,
       mindIcon,
+      mindRoot,
+      mindBranch,
+      mindHasKids,
+      mindNodes,
+      mindOnly,
       size: fontEl?.font.size ?? null,
       fill: first.style.fill,
       editingWire: !!editingWire,
@@ -3229,11 +3252,325 @@
         {/each}
       </div>
       <span class="csep"></span>
-    {:else if info.mindIcon}
-      <button class="cbtn txt" aria-label="Remove icon" onclick={() => editor.clearMindIcon()}>
-        Remove icon
-      </button>
+    {:else if info.mindOnly}
+      {@const mNode = info.mindNodes[0]!}
+      {@const mFont = mNode.font}
+      {@const mRoot = info.mindRoot}
+      {@const mBranch = info.mindBranch}
+      <!-- Text formatting: Bold, Italic -->
+      <div class="seg group" role="group" aria-label="Text formatting">
+        <button
+          class="cbtn sm txt"
+          class:active={mFont.bold}
+          aria-pressed={mFont.bold}
+          aria-label="Bold"
+          use:barTip={{ label: "Bold", keys: [MOD_KEY, "B"] }}
+          onclick={() => editor.setFont({ bold: !mFont.bold })}
+        >
+          <BarIcon name="bold" />
+        </button>
+        <button
+          class="cbtn sm txt"
+          class:active={!!mFont.italic}
+          aria-pressed={!!mFont.italic}
+          aria-label="Italic"
+          use:barTip={{ label: "Italic", keys: [MOD_KEY, "I"] }}
+          onclick={() => editor.setFont({ italic: !mFont.italic })}
+        >
+          <BarIcon name="italic" />
+        </button>
+      </div>
       <span class="csep"></span>
+      <!-- Link -->
+      <div class="pal-wrap">
+        <button
+          class="cbtn"
+          class:active={!!mNode.link}
+          class:open={mindLinkOpen}
+          aria-expanded={mindLinkOpen}
+          aria-label={mNode.link ? "Edit link" : "Add link"}
+          use:barTip={mNode.link ? "Edit link" : "Add link"}
+          onclick={() => {
+            const next = !mindLinkOpen;
+            closeWirePopovers();
+            paletteOpen = false;
+            moreOpen = false;
+            mindLinkDraft = mNode.link ?? "";
+            mindLinkOpen = next;
+          }}
+        >
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+            <path
+              d="M6.75 9.25l2.5-2.5M5.5 11.5h-.75a2.75 2.75 0 0 1 0-5.5H6m4.5-1.5h.75a2.75 2.75 0 0 1 0 5.5H10"
+              stroke="currentColor"
+              stroke-width="1.5"
+              stroke-linecap="round"
+            />
+          </svg>
+        </button>
+        {#if mindLinkOpen}
+          <div class="more mind-link-pop" role="dialog" aria-label="Node link" use:keepOnScreen>
+            <input
+              type="url"
+              class="mind-link-input"
+              placeholder="https://..."
+              bind:value={mindLinkDraft}
+              onkeydown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  editor.setLink(mindLinkDraft);
+                  mindLinkOpen = false;
+                } else if (e.key === "Escape") {
+                  mindLinkOpen = false;
+                }
+              }}
+            />
+            <div class="mind-link-actions">
+              <button
+                type="button"
+                class="mind-link-btn primary"
+                onclick={() => {
+                  editor.setLink(mindLinkDraft);
+                  mindLinkOpen = false;
+                }}
+              >
+                Save
+              </button>
+              {#if mNode.link}
+                <button
+                  type="button"
+                  class="mind-link-btn"
+                  onclick={() => {
+                    editor.setLink(null);
+                    mindLinkOpen = false;
+                  }}
+                >
+                  Remove
+                </button>
+              {/if}
+            </div>
+          </div>
+        {/if}
+      </div>
+      <span class="csep"></span>
+      {#if mRoot}
+        {@const mLayout = mRoot.layout === "vertical" ? "vertical" : "horizontal"}
+        {@const mShape = mRoot.connectorShape === "angular" ? "angular" : "curvy"}
+        <!-- Root layout: Horizontal / Vertical (SPEC §37) -->
+        <div class="seg group" role="radiogroup" aria-label="Mind map layout">
+          <button
+            class="cbtn sm"
+            class:active={mLayout === "horizontal"}
+            role="radio"
+            aria-checked={mLayout === "horizontal"}
+            aria-label="Horizontal layout"
+            use:barTip={"Horizontal layout"}
+            onclick={() => editor.setMindLayout("horizontal")}
+          >
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+              <rect x="2" y="6" width="4" height="4" rx="1" stroke="currentColor" stroke-width="1.4" />
+              <path
+                d="M6 8h3c1 0 1-3 2-3h3M9 8c1 0 1 3 2 3h3"
+                stroke="currentColor"
+                stroke-width="1.4"
+                stroke-linecap="round"
+              />
+            </svg>
+          </button>
+          <button
+            class="cbtn sm"
+            class:active={mLayout === "vertical"}
+            role="radio"
+            aria-checked={mLayout === "vertical"}
+            aria-label="Vertical layout"
+            use:barTip={"Vertical layout"}
+            onclick={() => editor.setMindLayout("vertical")}
+          >
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+              <rect x="6" y="2" width="4" height="4" rx="1" stroke="currentColor" stroke-width="1.4" />
+              <path
+                d="M8 6v3c0 1-3 1-3 2v3M8 9c0 1 3 1 3 2v3"
+                stroke="currentColor"
+                stroke-width="1.4"
+                stroke-linecap="round"
+              />
+            </svg>
+          </button>
+        </div>
+        <span class="csep"></span>
+        <!-- Root connector shape: Curvy / Angular (SPEC §37) -->
+        <div class="seg group" role="radiogroup" aria-label="Connector shape">
+          <button
+            class="cbtn sm"
+            class:active={mShape === "curvy"}
+            role="radio"
+            aria-checked={mShape === "curvy"}
+            aria-label="Curvy connectors"
+            use:barTip={"Curvy connectors"}
+            onclick={() => editor.setMindConnectorShape("curvy")}
+          >
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+              <path d="M3 4c4 0 6 8 10 8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+            </svg>
+          </button>
+          <button
+            class="cbtn sm"
+            class:active={mShape === "angular"}
+            role="radio"
+            aria-checked={mShape === "angular"}
+            aria-label="Angular connectors"
+            use:barTip={"Angular connectors"}
+            onclick={() => editor.setMindConnectorShape("angular")}
+          >
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+              <path
+                d="M3 4h5v8h5"
+                stroke="currentColor"
+                stroke-width="1.6"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+            </svg>
+          </button>
+        </div>
+      {:else if mBranch}
+        {@const lineStyle = mBranch.lineStyle === "dashed" ? "dashed" : "solid"}
+        <!-- Branch line style: Solid / Dashed (SPEC §35) -->
+        <div class="seg group" role="radiogroup" aria-label="Branch line style">
+          <button
+            class="cbtn sm"
+            class:active={lineStyle === "solid"}
+            role="radio"
+            aria-checked={lineStyle === "solid"}
+            aria-label="Solid branch"
+            use:barTip={"Solid branch"}
+            onclick={() => editor.setMindLineStyle("solid")}
+          >
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+              <path d="M3 13L13 3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+            </svg>
+          </button>
+          <button
+            class="cbtn sm"
+            class:active={lineStyle === "dashed"}
+            role="radio"
+            aria-checked={lineStyle === "dashed"}
+            aria-label="Dashed branch"
+            use:barTip={"Dashed branch"}
+            onclick={() => editor.setMindLineStyle("dashed")}
+          >
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+              <path
+                d="M3 13L13 3"
+                stroke="currentColor"
+                stroke-width="1.6"
+                stroke-linecap="round"
+                stroke-dasharray="2.5 2.5"
+              />
+            </svg>
+          </button>
+        </div>
+        <span class="csep"></span>
+        <!-- Branch color swatch (SPEC §36) -->
+        <div class="pal-wrap">
+          <button
+            class="cbtn has-corner"
+            class:open={paletteOpen}
+            aria-expanded={paletteOpen}
+            aria-label="Branch colour"
+            use:barTip={"Branch colour"}
+            onclick={() => {
+              const next = !paletteOpen;
+              closeWirePopovers();
+              moreOpen = false;
+              paletteOpen = next;
+            }}
+          >
+            <span class="swatch solid" style:background={mBranch.colour}></span>
+            <span class="btn-corner" aria-hidden="true"></span>
+          </button>
+          {#if paletteOpen}
+            <ColorMenu
+              value={mBranch.colour}
+              onSelect={(hex) => {
+                editor.setMindColour(hex);
+                paletteOpen = false;
+              }}
+              onClose={() => (paletteOpen = false)}
+            />
+          {/if}
+        </div>
+      {/if}
+      <span class="csep"></span>
+      <!-- Node icon picker -->
+      <div class="pal-wrap">
+        <button
+          class="cbtn has-corner"
+          class:active={!!mNode.icon}
+          class:open={mindIconOpen}
+          aria-expanded={mindIconOpen}
+          aria-label={mNode.icon ? "Change icon" : "Add icon"}
+          use:barTip={mNode.icon ? "Change icon" : "Add icon"}
+          onclick={() => {
+            const next = !mindIconOpen;
+            closeWirePopovers();
+            paletteOpen = false;
+            moreOpen = false;
+            mindIconOpen = next;
+          }}
+        >
+          <BarIcon name="icons" />
+          <span class="btn-corner" aria-hidden="true"></span>
+        </button>
+        {#if mindIconOpen}
+          <IconPicker
+            value={mNode.icon ?? undefined}
+            showSideToggle={false}
+            onSelect={(name) => {
+              editor.setMindIcon(name);
+              mindIconOpen = false;
+            }}
+            onRemove={() => {
+              editor.clearMindIcon();
+              mindIconOpen = false;
+            }}
+            onClose={() => (mindIconOpen = false)}
+          />
+        {/if}
+      </div>
+      {#if info.mindHasKids}
+        <button
+          class="cbtn"
+          class:active={!!mNode.collapsed}
+          aria-label={mNode.collapsed ? "Expand branch" : "Collapse branch"}
+          use:barTip={{ label: mNode.collapsed ? "Expand" : "Collapse", keys: [MOD_KEY, "/"] }}
+          onclick={() => editor.mindToggleCollapse(mNode.id)}
+        >
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+            <path d="M2 8h4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+            <circle cx="9.5" cy="8" r="3.5" stroke="currentColor" stroke-width="1.5" />
+            {#if mNode.collapsed}
+              <circle cx="9.5" cy="8" r="1.4" fill="currentColor" />
+            {/if}
+          </svg>
+        </button>
+      {/if}
+      <button
+        class="cbtn"
+        class:active={info.hasNote}
+        aria-label={info.hasNote ? "Open note" : "Add note"}
+        use:barTip={{ label: info.hasNote ? "Open note" : "Add note", keys: [MOD_KEY, "⇧", "M"] }}
+        onclick={() => editor.openOrCreateNote(mNode.id)}
+      >
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+          <path
+            d="M3.5 3.5h9a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H6.5L3.5 14v-2.5h0a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1Z"
+            stroke="currentColor"
+            stroke-width="1.4"
+            stroke-linejoin="round"
+          />
+        </svg>
+      </button>
     {:else if info.conn}
       {#if !(info.editingConn || textMode)}{@render filterControl()}{/if}
       {@const conn = info.conn}
@@ -3691,8 +4028,8 @@
     {/if}
     {#if (info.wire && (textMode || info.editingWire) && info.wire.kind !== "table") || ((info.shapes || info.conn) && (textMode || info.editingShape || info.editingConn))}
       <!-- Text editing toolbar has no trailing actions -->
-    {:else if info.shapes || info.conn || info.wire || info.count > 1}
-      {#if !(info.shapes || info.conn || info.wire)}
+    {:else if info.shapes || info.conn || info.wire || info.mindOnly || info.count > 1}
+      {#if !(info.shapes || info.conn || info.wire || info.mindOnly)}
         {#if info.multiWire && info.multiButtons}
           {@const lead = info.wires[0]!}
           {@const leadSize = wireSizeOf(lead)}
@@ -4752,5 +5089,42 @@
     align-items: center;
     justify-content: center;
     color: rgba(255, 255, 255, 0.85);
+  }
+  .mind-link-pop {
+    padding: 8px;
+    min-width: 220px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .mind-link-input {
+    width: 100%;
+    padding: 5px 8px;
+    border-radius: 5px;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    background: rgba(255, 255, 255, 0.08);
+    color: #fff;
+    font-size: 12.5px;
+    outline: none;
+  }
+  .mind-link-input:focus {
+    border-color: #2484d4;
+  }
+  .mind-link-actions {
+    display: flex;
+    gap: 6px;
+    justify-content: flex-end;
+  }
+  .mind-link-btn {
+    padding: 4px 10px;
+    border-radius: 5px;
+    border: 0;
+    background: rgba(255, 255, 255, 0.12);
+    color: #fff;
+    font-size: 12px;
+    cursor: pointer;
+  }
+  .mind-link-btn.primary {
+    background: #2484d4;
   }
 </style>

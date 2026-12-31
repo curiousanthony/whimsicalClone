@@ -217,12 +217,12 @@
     { label: "Cut", icon: Scissors, keys: keysOf("cut"), run: () => editor.cut() },
     { label: "Duplicate", icon: CopyPlus, keys: keysOf("duplicate"), run: () => editor.duplicate() },
     { label: "Delete", icon: Trash2, keys: keysOf("delete"), run: () => editor.deleteSelection() },
-    bridgeable && {
+    (bridgeable || !!mind?.parentId) && {
       label: "Delete keeping connections",
       icon: Unlink2,
       keys: keysOf("deleteKeep"),
-      run: () => void deleteKeepingConnections(editor),
-      disabled: !connected,
+      run: () => (mind?.parentId ? editor.mindDeleteKeepChildren() : void deleteKeepingConnections(editor)),
+      disabled: mind?.parentId ? mindKids === 0 : !connected,
     },
     "sep",
     // what this kind of element does (mind map node, connector, text)

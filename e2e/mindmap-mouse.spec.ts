@@ -161,3 +161,80 @@ test("build mind map with mouse indicators, reorder, reparent, detach, and undo"
   expect(afterUndo.find((n) => n.text === "Branch B")!.parentId).toBe(centralId);
   expect(afterUndo.find((n) => n.text === "Leaf B1")!.rootId).toBe(centralId);
 });
+
+test("Whimsical mind map toolbar appears just above root and branch with working controls", async ({
+  page,
+}) => {
+  await newBoard(page);
+
+  // Create root + 2 branches via real mind map tool + keyboard
+  await page.keyboard.press("m");
+  await page.mouse.click(500, 360);
+  await page.keyboard.type("Central");
+  await page.keyboard.press("Tab");
+  await page.keyboard.type("Branch A");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("Branch B");
+  await page.keyboard.press("Escape");
+
+  // Select Root -> verify Root toolbar is positioned just above Root (NOT 250px below!)
+  await page.evaluate(() => {
+    const ed = window.__wc!;
+    const root = ed.scene.ordered().find((e) => e.type === "mindnode" && !e.parentId)!;
+    ed.scene.setSelection([root.id]);
+  });
+
+  const bar = page.locator(".contextbar");
+  await expect(bar).toBeVisible();
+  await expect(bar.getByRole("button", { name: "Bold" })).toBeVisible();
+  await expect(bar.getByRole("button", { name: "Italic" })).toBeVisible();
+  await expect(bar.getByRole("radio", { name: "Horizontal layout" })).toBeVisible();
+  await expect(bar.getByRole("radio", { name: "Vertical layout" })).toBeVisible();
+  await expect(bar.getByRole("radio", { name: "Curvy connectors" })).toBeVisible();
+  await expect(bar.getByRole("radio", { name: "Angular connectors" })).toBeVisible();
+  await expect(bar.getByRole("button", { name: "More" })).toBeVisible();
+  // Generic selection bar buttons (Group / Close) must NOT appear on mind map toolbar
+  await expect(bar.getByRole("button", { name: "Group" })).toHaveCount(0);
+
+  // Verify toolbar sits just above the root node (gap ~16px, well under 40px)
+  const rootGap = await page.evaluate(() => {
+    const ed = window.__wc!;
+    const root = ed.scene.ordered().find((e) => e.type === "mindnode" && !e.parentId)!;
+    const barRect = document.querySelector(".contextbar")!.getBoundingClientRect();
+    const canvasRect = document.querySelector("canvas")!.getBoundingClientRect();
+    const rootTopScreen = canvasRect.top + root.y * ed.camera.zoom + ed.camera.oy;
+    return rootTopScreen - barRect.bottom;
+  });
+  expect(rootGap).toBeGreaterThan(4);
+  expect(rootGap).toBeLessThan(40);
+
+  // Toggle Vertical layout & Angular connectors from toolbar
+  await bar.getByRole("radio", { name: "Vertical layout" }).click();
+  await bar.getByRole("radio", { name: "Angular connectors" }).click();
+  const rootProps = await page.evaluate(() => {
+    const root = window.__wc!.scene.ordered().find((e) => e.type === "mindnode" && !e.parentId)!;
+    return root.type === "mindnode" ? { layout: root.layout, shape: root.connectorShape } : null;
+  });
+  expect(rootProps).toEqual({ layout: "vertical", shape: "angular" });
+
+  // Switch back to Horizontal + Curvy and select Branch A -> verify Branch toolbar
+  await bar.getByRole("radio", { name: "Horizontal layout" }).click();
+  await bar.getByRole("radio", { name: "Curvy connectors" }).click();
+  await page.evaluate(() => {
+    const ed = window.__wc!;
+    const branch = ed.scene.ordered().find((e) => e.type === "mindnode" && e.text === "Branch A")!;
+    ed.scene.setSelection([branch.id]);
+  });
+
+  await expect(bar.getByRole("radio", { name: "Solid branch" })).toBeVisible();
+  await expect(bar.getByRole("radio", { name: "Dashed branch" })).toBeVisible();
+  await expect(bar.getByRole("button", { name: "Branch colour" })).toBeVisible();
+
+  await bar.getByRole("button", { name: "Bold" }).click();
+  await bar.getByRole("radio", { name: "Dashed branch" }).click();
+  const branchProps = await page.evaluate(() => {
+    const b = window.__wc!.scene.ordered().find((e) => e.type === "mindnode" && e.text === "Branch A")!;
+    return b.type === "mindnode" ? { bold: b.font.bold, lineStyle: b.lineStyle } : null;
+  });
+  expect(branchProps).toEqual({ bold: true, lineStyle: "dashed" });
+});

@@ -184,6 +184,12 @@ export interface MindNodeElement extends ElementBase {
   hiddenCount?: number;
   /** Which side of the root this branch grows on (defaults to "right"). */
   side?: "left" | "right";
+  /** Incoming connector line style for this branch and its subtree (defaults to "solid"). */
+  lineStyle?: "solid" | "dashed";
+  /** Map layout direction stored on the root node (defaults to "horizontal"). */
+  layout?: "horizontal" | "vertical";
+  /** Connector shape stored on the root node (defaults to "curvy"). */
+  connectorShape?: "curvy" | "angular";
 }
 
 export const WIRE_KINDS = [
