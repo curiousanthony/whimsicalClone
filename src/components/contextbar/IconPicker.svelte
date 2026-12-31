@@ -116,6 +116,15 @@
   function keepOnScreen(node: HTMLElement) {
     up = false;
     const r = node.getBoundingClientRect();
+    // Mind map icon picker opens above the toolbar, matching Whimsical's palettes.
+    if (node.closest(".contextbar.mind")) {
+      const trigger = node.offsetParent instanceof HTMLElement ? node.offsetParent : node.parentElement;
+      const top = trigger?.getBoundingClientRect().top ?? r.bottom;
+      if (top - r.height - 10 > 8) {
+        up = true;
+        return {};
+      }
+    }
     if (r.bottom > window.innerHeight - 8 && r.top - r.height > 8) up = true;
     return {};
   }

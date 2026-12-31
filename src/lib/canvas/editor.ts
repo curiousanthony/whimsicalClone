@@ -4110,45 +4110,16 @@ export class Editor {
       for (const e of els) tx.update(e.id, { link: clean });
     });
   }
-  /** Deletes selected mind map branch(es) while reparenting their children to the branch's parent. */
+  /**
+   * Mind map "Delete keeping connections" (SPEC §33): Whimsical removes the selected branch
+   * together with its descendants, the same as Delete, and the remaining tree relays out.
+   */
   mindDeleteKeepChildren() {
     const nodes = this.scene
       .selected()
       .filter((e): e is MindNodeElement => e.type === "mindnode" && !e.locked && !!e.parentId);
-    if (nodes.length === 0 || !this.guard()) return;
-    const deleteIds = new Set(nodes.map((n) => n.id));
-    const roots = new Set<ElementId>();
-    this.scene.transact("Delete keeping connections", (tx) => {
-      for (const n of nodes) {
-        let newParent: ElementId | null = n.parentId;
-        while (newParent && deleteIds.has(newParent)) {
-          const p = this.scene.get(newParent);
-          newParent = p?.type === "mindnode" ? p.parentId : null;
-        }
-        const kids = childrenOf(this.scene.data.elements, this.scene.data.order, n.id);
-        const promoted = kids.filter((k) => !deleteIds.has(k.id));
-        if (newParent && promoted.length) {
-          const parentEl = this.scene.get(newParent);
-          const side = isMind(parentEl) && !parentEl.parentId ? mindSideOf(n) : undefined;
-          const sibs = childrenOf(this.scene.data.elements, this.scene.data.order, newParent, side).filter(
-            (x) => !deleteIds.has(x.id),
-          );
-          const at = sibs.findIndex((x) => x.index > n.index);
-          const prev = at === -1 ? sibs[sibs.length - 1] : at > 0 ? sibs[at - 1] : undefined;
-          const next = at === -1 ? undefined : sibs[at];
-          const indices = indicesInGap(prev?.index, next?.index, promoted.length);
-          promoted.forEach((k, idx) => {
-            tx.update(k.id, { parentId: newParent!, side: n.side, index: indices[idx]! });
-          });
-        }
-        roots.add(n.rootId);
-      }
-      for (const id of deleteIds) for (const c of this.scene.connectorsOf(id)) tx.remove(c);
-      for (const id of deleteIds) tx.remove(id);
-      for (const r of roots) if (this.scene.get(r)) this.relayoutMind(tx, r);
-    });
-    this.scene.setSelection([]);
-    this.notify();
+    if (nodes.length === 0) return;
+    this.deleteSelection();
   }
   /** Removes the icon from the selected mind map nodes. */
   clearMindIcon() {

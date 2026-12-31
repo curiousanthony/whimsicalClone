@@ -420,7 +420,7 @@ describe("mind map drag-to-reorder, reparent, preview stripe, and detach", () =>
     expect(roots.length).toBe(3);
   });
 
-  it("Toolbar actions: Bold/Italic persist across layout, Link & Icon work, Delete keeping connections reparents children", () => {
+  it("Toolbar actions: Bold/Italic persist across layout, Link & Icon work, Delete keeping connections removes the subtree", () => {
     const { e, byText } = setup();
     const root = byText("Central");
     const branchA = byText("Branch A");
@@ -436,10 +436,11 @@ describe("mind map drag-to-reorder, reparent, preview stripe, and detach", () =>
     e.setMindIcon("star");
     expect(byText("Branch A").icon).toBe("star");
 
-    // Delete keeping connections reparents Leaf A1 & Leaf A2 directly under Central
+    // SPEC §33: Delete keeping connections removes Branch A and its descendants
     e.mindDeleteKeepChildren();
     expect(e.scene.get(branchA.id)).toBeUndefined();
-    expect(byText("Leaf A1").parentId).toBe(root.id);
-    expect(byText("Leaf A2").parentId).toBe(root.id);
+    expect(e.scene.ordered().some((el) => el.type === "mindnode" && el.text === "Leaf A1")).toBe(false);
+    expect(e.scene.ordered().some((el) => el.type === "mindnode" && el.text === "Leaf A2")).toBe(false);
+    expect(e.scene.get(root.id)).toBeDefined();
   });
 });

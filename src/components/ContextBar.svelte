@@ -241,6 +241,16 @@
     const place = () => {
       node.classList.remove("up");
       const r = node.getBoundingClientRect();
+      // Whimsical opens mind map toolbar palettes and menus above the bar (reference 73a).
+      const mind = !!node.closest(".contextbar.mind");
+      if (mind) {
+        const trigger = node.offsetParent instanceof HTMLElement ? node.offsetParent : node.parentElement;
+        const top = trigger?.getBoundingClientRect().top ?? r.bottom;
+        if (top - r.height - 10 > 8) {
+          node.classList.add("up");
+          return;
+        }
+      }
       if (r.bottom > window.innerHeight - 8 && r.top - r.height > 8) node.classList.add("up");
     };
     place();
@@ -535,15 +545,12 @@
           );
       }
     };
+    // Whimsical keeps the mind map toolbar 16 px above the selected node, even when that
+    // overlaps the sibling label above it (reference 72a / 73a). Climbing above neighbours
+    // pushed the branch toolbar far from the node, which is what the user objected to.
+    // Only flip below the node when there is no room above it on screen.
     if (mindAbove < 56) {
       placeBelow();
-    } else {
-      for (let guard = 0; guard < 20; guard++) {
-        const h = hits(mindTop);
-        if (!h.length) break;
-        mindTop = Math.min(...h.map((r) => r.y)) - 8 - measuredBarH;
-      }
-      if (mindTop < 56 || hits(mindTop).length) placeBelow();
     }
     if (mindOnly) {
       // Never hide the selected node's own quick-add dots (e.g. the root's "above" dot in vertical layout).
@@ -572,13 +579,6 @@
         mindTop = Math.min(...above.map((d) => d.y)) - 16 - measuredBarH;
         if (mindTop < 56) mindTop = mindBelow;
       }
-      // Moving above a dot can land on a branch placed above the node: step above that branch too.
-      if (mindTop < b.y)
-        for (let guard = 0; guard < 20; guard++) {
-          const h = hits(mindTop);
-          if (!h.length) break;
-          mindTop = Math.min(...h.map((r) => r.y)) - 8 - measuredBarH;
-        }
       const below = dotHit(mindTop).filter((d) => d.y > b.y + b.h);
       if (below.length && mindTop > b.y) {
         mindTop = Math.min(
@@ -963,6 +963,7 @@
   <div
     bind:this={barEl}
     class="contextbar"
+    class:mind={info.mindOnly}
     style:top="{toCssPx(info.top, $uiZoomTick)}px"
     style:left="{toCssPx(info.left, $uiZoomTick)}px"
     role="toolbar"
@@ -4753,6 +4754,15 @@
   }
   :global(.palette.up),
   :global(.more.up) {
+    top: auto;
+    bottom: calc(100% + 10px);
+  }
+  /* Mind map toolbar palettes and menus open above the bar, as in Whimsical (reference 73a).
+     Scoped selectors so this wins over each popover's default "below" top. */
+  .contextbar.mind :global(.cb-color-pop),
+  .contextbar.mind :global(.cb-icon-picker),
+  .contextbar.mind .more,
+  .contextbar.mind .palette {
     top: auto;
     bottom: calc(100% + 10px);
   }
