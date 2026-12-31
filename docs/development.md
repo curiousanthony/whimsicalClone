@@ -4,7 +4,7 @@
 
 ### Direct Download (Recommended)
 
-Download the latest universal `.dmg` from [**GitHub Releases**](https://github.com/curiousanthony/whimsy/releases/latest) and drag **Whimsy.app** into **Applications**.
+Download the latest Apple Silicon `.dmg` from [**GitHub Releases**](https://github.com/curiousanthony/whimsy/releases/latest) and drag **Whimsy.app** into **Applications**.
 
 Because the app is not Apple-notarized yet, right-click **Whimsy.app** → **Open** on first launch.
 
@@ -60,7 +60,7 @@ open "src-tauri/target/release/bundle/macos/Whimsy.app"
 
 ## In-App Updates & Release Pipeline
 
-Every push to `main` runs the **Release** workflow (`.github/workflows/release.yml`). It builds a universal macOS binary (Apple Silicon + Intel) with version `0.1.<run number>`, signs the updater archive with a minisign key, and publishes `.dmg`, `.app.tar.gz`, `.sig`, and `latest.json` to GitHub Releases.
+Start the **Release** workflow (`.github/workflows/release.yml`) by hand from the Actions tab on `main`. It builds a native Apple Silicon macOS binary with version `0.1.<run number>`, signs the updater archive with a minisign key, and publishes `.dmg`, `.app.tar.gz`, `.sig`, and `latest.json` to GitHub Releases. To test a build without publishing a release, uncheck **publish** (or pass `-f publish=false` to `gh workflow run`); the signed bundles are then uploaded only as a workflow artifact.
 
 - Installed copies check `releases/latest/download/latest.json` shortly after launch.
 - When a newer version is available, a subtle banner offers **Update & restart**.

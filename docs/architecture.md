@@ -8,7 +8,7 @@ Whimsy is built to stay small, fast, and 100% offline.
 
 | Layer | Choice | Why |
 | --- | --- | --- |
-| **Native shell** | **Tauri 2** | Uses system WebKit so the universal `.app` stays compact and launches instantly. Provides real macOS window chrome: transparent window, overlay title bar with inset traffic lights, and native vibrancy (`macOSPrivateApi`) for the Liquid Glass look, plus a small Rust core for atomic file operations. |
+| **Native shell** | **Tauri 2** | Uses system WebKit so the native `.app` stays compact and launches instantly. Provides real macOS window chrome: transparent window, overlay title bar with inset traffic lights, and native vibrancy (`macOSPrivateApi`) for the Liquid Glass look, plus a small Rust core for atomic file operations. |
 | **UI** | **Svelte 5 (runes) + TypeScript (strict)** | Minimal runtime overhead and fine-grained reactivity so chrome stays light while the canvas redraws smoothly. |
 | **Canvas** | **Custom Canvas 2D engine** | Plain TypeScript modules with zero Tauri dependency — fast to render and directly unit-tested with Vitest. |
 | **Build / dev** | **Vite** | Instant hot reload in both native (`bun run tauri dev`) and browser (`bun run dev`) modes. |
