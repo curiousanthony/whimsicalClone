@@ -181,7 +181,17 @@ export function snapToGrid(editor: Editor) {
 export function wrapInSection(editor: Editor) {
   const els = editor.scene.selected().filter((e) => e.type !== "connector");
   if (!els.length || editor.scene.inTransaction) return;
-  const b = bounds(els);
+  // A mind map root stands for the whole map, so the section surrounds every visible node.
+  const roots = new Set(els.filter((e) => e.type === "mindnode").map((e) => e.rootId));
+  const wrapped = roots.size
+    ? [
+        ...els,
+        ...editor.scene
+          .ordered()
+          .filter((e) => e.type === "mindnode" && roots.has(e.rootId) && !e.hidden && !els.includes(e)),
+      ]
+    : els;
+  const b = bounds(wrapped);
   const pad = 36;
   const r = {
     x: Math.floor((b.x - pad) / GRID) * GRID,

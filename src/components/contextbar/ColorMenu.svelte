@@ -151,6 +151,11 @@
       const gap = 10;
       const below = window.innerHeight - margin - tr.bottom - gap;
       const above = tr.top - margin - gap;
+      // Mind map colour picker opens above the toolbar, as in Whimsical (reference 73a).
+      if (node.closest(".contextbar.mind") && r.height <= above) {
+        up = true;
+        return;
+      }
       if (r.height <= below) return;
       if (r.height <= above) {
         up = true;

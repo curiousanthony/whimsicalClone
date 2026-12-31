@@ -6,7 +6,22 @@ import { shapePath, textBox, isOpenShape } from "./shapes";
 import { FONT_FAMILY, LINE_HEIGHT, fontCss, wrapText } from "./text";
 import { distToSegment, flatten, pointAt, sidePoint } from "./connectors";
 import type { Guide } from "./snapping";
-import { MIND_PAD, MIND_STUB, mindIconSpace, mindToggle } from "./mindmap";
+import {
+  MIND_ADD_DOT_R,
+  MIND_ADD_HOVER_R,
+  MIND_PAD,
+  MIND_STUB,
+  mindAddDotScreen,
+  rootFontKeepingEmphasis,
+  mindIconSpace,
+  mindLayoutOf,
+  mindToggle,
+  nodeSize,
+  type MindAddKind,
+  type MindConnectorShape,
+  type MindDropTarget,
+  type MindLayout,
+} from "./mindmap";
 import { drawIcon } from "./icons";
 import { noteTitle } from "./notes";
 import { drawStroke } from "./strokes";
@@ -120,6 +135,14 @@ export interface RenderState {
   dotsFor?: ElementId | null;
   hoverDot?: Side | null;
   hoverTabEnd?: boolean;
+  /** Selected mind map node quick-add indicator currently hovered. */
+  hoverMindAdd?: { id: ElementId; kind: MindAddKind } | null;
+  /** Low-opacity branch preview while dragging a mind map branch. */
+  mindDropTarget?: MindDropTarget | null;
+  /** Floating card drawn while dragging mind map node(s). */
+  mindDragGhost?: { id: ElementId; x: number; y: number; count?: number; isRoot?: boolean } | null;
+  /** Mind map subtree ids currently being dragged (drawn at low opacity in place). */
+  fadedMindBranchIds?: ReadonlySet<ElementId> | null;
   /** Element whose note badge is hovered. */
   hoverNoteBadgeId?: ElementId | null;
   /** Element whose note is currently open in the side panel. */
@@ -169,10 +192,16 @@ export function renderScene(ctx: CanvasRenderingContext2D, s: RenderState): Rend
     }
     jumpScene = s.elements;
     // a standalone note held over an attach target turns translucent, so the target's highlight shows through
-    const faded = !!s.noteDropTargetId && el.type === "note" && !!s.selection?.has(id);
+    const fadedNote = !!s.noteDropTargetId && el.type === "note" && !!s.selection?.has(id);
+    const fadedMind = !!s.fadedMindBranchIds?.has(id);
+    const renderEl = fadedMind
+      ? { ...el, style: { ...el.style, opacity: el.style.opacity * 0.35 } }
+      : fadedNote
+        ? { ...el, style: { ...el.style, opacity: el.style.opacity * 0.45 } }
+        : el;
     drawElement(
       ctx,
-      faded ? { ...el, style: { ...el.style, opacity: el.style.opacity * 0.45 } } : el,
+      renderEl,
       c.zoom,
       id === s.editingId,
       id === s.editingId ? s.editingPart : null,
@@ -194,9 +223,25 @@ export function renderScene(ctx: CanvasRenderingContext2D, s: RenderState): Rend
     ctx.restore();
   }
 
+  if (s.mindDropTarget) drawMindDropPreview(ctx, s.mindDropTarget);
+  if (s.mindDragGhost) {
+    const ghostEl = s.elements[s.mindDragGhost.id];
+    if (ghostEl?.type === "mindnode") {
+      drawMindDragGhost(
+        ctx,
+        ghostEl,
+        s.mindDragGhost.x,
+        s.mindDragGhost.y,
+        c.zoom,
+        !!s.mindDragGhost.isRoot || !s.mindDropTarget,
+        s.mindDragGhost.count,
+      );
+    }
+  }
+
   // screen-space overlays
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  if (s.targetId) {
+  if (s.targetId && !s.mindDragGhost) {
     const el = s.elements[s.targetId];
     if (el) drawConnectorTarget(ctx, c, el);
   }
@@ -244,10 +289,11 @@ export function renderScene(ctx: CanvasRenderingContext2D, s: RenderState): Rend
   }
   // an open mind map node with children shows its fold ring while hovered or selected
   for (const id of new Set([s.hoverId, ...(s.selection?.size === 1 ? s.selection : [])])) {
+    if (id && s.fadedMindBranchIds?.has(id)) continue;
     const el = id ? s.elements[id] : undefined;
     if (el?.type !== "mindnode" || el.collapsed || el.hidden) continue;
     if (!hasKids(s, el.id)) continue;
-    const t = mindToggle(el);
+    const t = mindToggle(el, mindLayoutOf(s.elements, el));
     const p = worldToScreen(c, t);
     const r = t.r * c.zoom;
     ctx.beginPath();
@@ -302,7 +348,24 @@ export function renderScene(ctx: CanvasRenderingContext2D, s: RenderState): Rend
     const onlyConnectors = sel.every((e) => e.type === "connector");
     const onlyMind = sel.every((e) => e.type === "mindnode");
     if (onlyMind) {
-      for (const el of sel) mindOrOutline(ctx, c, el, COLORS.accent, 2, true, hasKids(s, el.id));
+      if (!s.mindDragGhost) {
+        if (sel.length > 1) {
+          // SPEC §40: connected blue outline around multi-selected mind map siblings, no add dots
+          strokeScreenRect(ctx, b, COLORS.accent, 1.5);
+        } else {
+          for (const el of sel) mindOrOutline(ctx, c, el, COLORS.accent, 2, true, hasKids(s, el.id));
+        }
+      }
+      if (sel.length === 1 && s.showHandles !== false && !sel[0]!.locked && sel[0]!.type === "mindnode") {
+        drawMindAddIndicators(
+          ctx,
+          c,
+          sel[0]!,
+          hasKids(s, sel[0]!.id),
+          s.hoverMindAdd ?? null,
+          mindLayoutOf(s.elements, sel[0]!),
+        );
+      }
     } else if (!onlyConnectors) {
       strokeScreenRect(ctx, b, COLORS.accent, 2);
       const editingTabs =
@@ -713,9 +776,15 @@ export function drawElement(
     case "connector":
       drawConnector(ctx, el, zoom, editing);
       break;
-    case "mindnode":
-      drawMindNode(ctx, el, zoom, editing);
+    case "mindnode": {
+      const rootEl = jumpScene?.[el.rootId];
+      const layout: MindLayout =
+        rootEl?.type === "mindnode" && rootEl.layout === "vertical" ? "vertical" : "horizontal";
+      const shape: MindConnectorShape =
+        rootEl?.type === "mindnode" && rootEl.connectorShape === "angular" ? "angular" : "curvy";
+      drawMindNode(ctx, el, zoom, editing, layout, shape);
       break;
+    }
     case "wire":
       drawWire(ctx, el, zoom, editing, editingPart, dropdownPass);
       break;
@@ -864,38 +933,256 @@ function mindOrOutline(
   ctx.lineWidth = selected ? 1.5 : 1;
   ctx.stroke();
   ctx.globalAlpha = 1;
-  if (!selected || ringed || el.collapsed) return;
-  // the small dot on the side children grow to (Tab adds one there)
-  ctx.beginPath();
-  ctx.arc(x + w + 10, y + h / 2, 3.5, 0, Math.PI * 2);
-  ctx.fillStyle = color;
-  ctx.fill();
-  ctx.lineWidth = 1.5;
-  ctx.strokeStyle = "#ffffff";
-  ctx.stroke();
+  void ringed;
 }
 
-function drawMindNode(ctx: CanvasRenderingContext2D, el: MindNodeElement, zoom: number, editing: boolean) {
+/** Temporary low-opacity branch stripe previewing where a dragged mind map branch will attach. */
+function drawMindDropPreview(ctx: CanvasRenderingContext2D, target: MindDropTarget) {
+  ctx.save();
+  ctx.globalAlpha = 0.35;
+  ctx.beginPath();
+  if (target.layout === "vertical") {
+    const dir = target.side === "left" ? -1 : 1;
+    const stub = target.fromRoot ? 0 : MIND_STUB * dir;
+    const s = { x: target.from.x, y: target.from.y + stub };
+    const b = target.to;
+    const k = Math.max(10, Math.abs(b.y - s.y) * 0.55) * dir;
+    ctx.moveTo(target.from.x, target.from.y);
+    if (stub) ctx.lineTo(s.x, s.y);
+    ctx.bezierCurveTo(s.x, s.y + k, b.x, b.y - k, b.x, b.y);
+  } else {
+    const dir = target.side === "left" ? -1 : 1;
+    const stub = target.fromRoot ? 0 : MIND_STUB * dir;
+    const s = { x: target.from.x + stub, y: target.from.y };
+    const b = target.to;
+    const k = Math.max(10, Math.abs(b.x - s.x) * 0.55) * dir;
+    ctx.moveTo(target.from.x, target.from.y);
+    if (stub) ctx.lineTo(s.x, s.y);
+    ctx.bezierCurveTo(s.x + k, s.y, b.x - k, b.y, b.x, b.y);
+  }
+  ctx.strokeStyle = target.colour;
+  ctx.lineWidth = target.fromRoot ? 3.5 : 3;
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  ctx.stroke();
+  ctx.restore();
+}
+
+/** Floating white card drawn under the cursor while dragging a mind map branch (Whimsical 30b/30c/33c). */
+function drawMindDragGhost(
+  ctx: CanvasRenderingContext2D,
+  el: MindNodeElement,
+  x: number,
+  y: number,
+  zoom: number,
+  detaching: boolean,
+  count?: number,
+) {
+  // SPEC §14: when dragged past the detach threshold, the pill turns into a white root-style box with larger text
+  const font = detaching ? rootFontKeepingEmphasis(el.font) : el.font;
+  const size = detaching ? nodeSize(el.text, 0, !!el.icon, font) : { w: el.w, h: el.h };
+  const bx = detaching ? x : x - 4;
+  const by = detaching ? y - (size.h - el.h) / 2 : y - 2;
+  const bw = detaching ? size.w : el.w + 8;
+  const bh = detaching ? size.h : el.h + 4;
+
+  ctx.save();
+  ctx.shadowColor = detaching ? "rgba(24, 36, 48, 0.16)" : "rgba(24, 36, 48, 0.14)";
+  ctx.shadowBlur = detaching ? 12 : 10;
+  ctx.shadowOffsetY = 2;
+  ctx.beginPath();
+  ctx.roundRect(bx, by, bw, bh, 6);
+  ctx.fillStyle = "#ffffff";
+  ctx.fill();
+  ctx.restore();
+
+  const pad = detaching ? MIND_PAD.root.x : MIND_PAD.node.x;
+  const textY = detaching ? by : y;
+  const textH = detaching ? bh : el.h;
+  const mid = textY + textH / 2;
+  let lead = 0;
+  if (el.icon) {
+    const s = Math.round(font.size * 1.25);
+    drawIcon(
+      ctx,
+      el.icon,
+      { x: bx + pad, y: mid - s / 2, w: s, h: s },
+      detaching ? COLORS.ink : el.colour,
+      "colour",
+    );
+    lead = mindIconSpace(font);
+  }
+  if (el.text) {
+    drawTextIn(
+      ctx,
+      el.text,
+      { x: bx + pad + lead, y: textY, w: (detaching ? bw : el.w) - pad * 2 - lead + 1, h: textH },
+      { ...font, align: detaching ? "center" : "left" },
+      COLORS.ink,
+      zoom,
+      "middle",
+    );
+  }
+  // SPEC §41: multi-selection drag carries a small circular count badge on the top-right corner
+  if (count && count > 1) {
+    const br = 9;
+    const bcx = bx + bw;
+    const bcy = by;
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(bcx, bcy, br, 0, Math.PI * 2);
+    ctx.fillStyle = "#3d4f5f";
+    ctx.fill();
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "600 10px " + FONT_FAMILY;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(String(count), bcx, bcy + 0.5);
+    ctx.restore();
+  }
+}
+
+/** Interactive child (outer side), root-left (child-left), and bottom (sibling) quick-add indicators. */
+function drawMindAddIndicators(
+  ctx: CanvasRenderingContext2D,
+  c: Camera,
+  el: MindNodeElement,
+  kids: boolean,
+  hover: { id: ElementId; kind: MindAddKind } | null,
+  layout: MindLayout = "horizontal",
+) {
+  for (const kind of ["child", "child-left", "sibling"] as const) {
+    const pt = mindAddDotScreen(c, el, kind, kids, layout);
+    if (!pt) continue;
+    const isHovered = hover?.id === el.id && hover.kind === kind;
+    const growsLeft = kind === "child-left" || (kind === "child" && !!el.parentId && el.side === "left");
+    ctx.save();
+    if (isHovered) {
+      ctx.shadowColor = "rgba(24, 36, 48, 0.22)";
+      ctx.shadowBlur = 6;
+      ctx.shadowOffsetY = 1;
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y, MIND_ADD_HOVER_R, 0, Math.PI * 2);
+      ctx.fillStyle = "#1075c2";
+      ctx.fill();
+      ctx.shadowColor = "transparent";
+      if (kind === "sibling") {
+        // Whimsical sibling-branch icon: subtle upper sibling bar + curved line down-right to a white node pill
+        ctx.fillStyle = "rgba(255, 255, 255, 0.45)";
+        ctx.beginPath();
+        ctx.roundRect(pt.x - 1, pt.y - 5.5, 7, 3, 1);
+        ctx.fill();
+        ctx.strokeStyle = "#ffffff";
+        ctx.lineWidth = 1.6;
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.moveTo(pt.x - 6, pt.y - 4);
+        ctx.bezierCurveTo(pt.x - 3.5, pt.y - 4, pt.x - 4.5, pt.y + 3, pt.x - 1, pt.y + 3);
+        ctx.stroke();
+        ctx.fillStyle = "#ffffff";
+        ctx.beginPath();
+        ctx.roundRect(pt.x - 0.5, pt.y + 0.8, 6.5, 4.4, 1.2);
+        ctx.fill();
+      } else {
+        // Whimsical child-branch icon: horizontal stub into a white child node pill (mirrored for left growth)
+        ctx.strokeStyle = "#ffffff";
+        ctx.lineWidth = 1.6;
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        if (growsLeft) {
+          ctx.moveTo(pt.x + 6, pt.y);
+          ctx.lineTo(pt.x + 1, pt.y);
+        } else {
+          ctx.moveTo(pt.x - 6, pt.y);
+          ctx.lineTo(pt.x - 1, pt.y);
+        }
+        ctx.stroke();
+        ctx.fillStyle = "#ffffff";
+        ctx.beginPath();
+        ctx.roundRect(growsLeft ? pt.x - 6 : pt.x - 0.5, pt.y - 2.5, 6.5, 5, 1.2);
+        ctx.fill();
+      }
+    } else {
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y, MIND_ADD_DOT_R, 0, Math.PI * 2);
+      ctx.fillStyle = QUICK_ADD_BLUE;
+      ctx.fill();
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = "#ffffff";
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+}
+
+function drawMindNode(
+  ctx: CanvasRenderingContext2D,
+  el: MindNodeElement,
+  zoom: number,
+  editing: boolean,
+  layout: MindLayout = "horizontal",
+  connectorShape: MindConnectorShape = "curvy",
+) {
   const root = !el.parentId;
   const mid = el.y + el.h / 2;
   if (el.anchor) {
-    // Whimsical: a short stub after the parent's label, then a smooth S-curve that arrives just
-    // before this node's label, at text mid-height. Nodes themselves have no border.
     const a = el.anchor;
     const fromRoot = el.parentId === el.rootId;
-    const stub = fromRoot ? 0 : MIND_STUB;
-    const s = { x: a.x + stub, y: a.y };
-    const b = { x: el.x, y: mid };
-    const k = Math.max(10, (b.x - s.x) * 0.55);
+    const dir = el.side === "left" ? -1 : 1;
+    ctx.save();
     ctx.beginPath();
-    ctx.moveTo(a.x, a.y);
-    if (stub) ctx.lineTo(s.x, s.y);
-    ctx.bezierCurveTo(s.x + k, s.y, b.x - k, b.y, b.x, b.y);
+    if (layout === "vertical") {
+      const b = { x: el.x + el.w / 2, y: dir === -1 ? el.y + el.h : el.y };
+      if (connectorShape === "angular") {
+        if (Math.abs(b.x - a.x) < 4) {
+          ctx.moveTo(a.x, a.y);
+          ctx.lineTo(b.x, b.y);
+        } else {
+          const my = (a.y + b.y) / 2;
+          const r = Math.min(8, Math.abs(b.x - a.x) / 2, Math.abs(my - a.y) / 2);
+          ctx.moveTo(a.x, a.y);
+          ctx.arcTo(a.x, my, b.x, my, r);
+          ctx.arcTo(b.x, my, b.x, b.y, r);
+          ctx.lineTo(b.x, b.y);
+        }
+      } else {
+        const stub = fromRoot ? 0 : MIND_STUB * dir;
+        const s = { x: a.x, y: a.y + stub };
+        const k = Math.max(10, Math.abs(b.y - s.y) * 0.55) * dir;
+        ctx.moveTo(a.x, a.y);
+        if (stub) ctx.lineTo(s.x, s.y);
+        ctx.bezierCurveTo(s.x, s.y + k, b.x, b.y - k, b.x, b.y);
+      }
+    } else {
+      const b = { x: dir === -1 ? el.x + el.w : el.x, y: mid };
+      if (connectorShape === "angular") {
+        if (Math.abs(b.y - a.y) < 4) {
+          ctx.moveTo(a.x, a.y);
+          ctx.lineTo(b.x, b.y);
+        } else {
+          const mx = (a.x + b.x) / 2;
+          const r = Math.min(8, Math.abs(mx - a.x) / 2, Math.abs(b.y - a.y) / 2);
+          ctx.moveTo(a.x, a.y);
+          ctx.arcTo(mx, a.y, mx, b.y, r);
+          ctx.arcTo(mx, b.y, b.x, b.y, r);
+          ctx.lineTo(b.x, b.y);
+        }
+      } else {
+        const stub = fromRoot ? 0 : MIND_STUB * dir;
+        const s = { x: a.x + stub, y: a.y };
+        const k = Math.max(10, Math.abs(b.x - s.x) * 0.55) * dir;
+        ctx.moveTo(a.x, a.y);
+        if (stub) ctx.lineTo(s.x, s.y);
+        ctx.bezierCurveTo(s.x + k, s.y, b.x - k, b.y, b.x, b.y);
+      }
+    }
+    if (el.lineStyle === "dashed") ctx.setLineDash([8, 6]);
     ctx.strokeStyle = el.colour;
     ctx.lineWidth = fromRoot ? 3 : 2.5;
     ctx.lineCap = "round";
     ctx.lineJoin = "round";
     ctx.stroke();
+    ctx.restore();
   }
   if (root) {
     ctx.save();
@@ -931,17 +1218,23 @@ function drawMindNode(ctx: CanvasRenderingContext2D, el: MindNodeElement, zoom: 
   }
   if (el.collapsed) {
     // a short coloured stub and a filled circle with the number of folded nodes
-    const r = 8;
-    const cx = el.x + el.w + MIND_STUB + r;
+    const t = mindToggle(el, layout);
+    const r = t.r;
+    const isLeft = el.side === "left" && !root;
     ctx.beginPath();
-    ctx.moveTo(el.x + el.w, mid);
-    ctx.lineTo(cx - r, mid);
+    if (layout === "vertical") {
+      ctx.moveTo(t.x, isLeft ? el.y : el.y + el.h);
+      ctx.lineTo(t.x, isLeft ? t.y + r : t.y - r);
+    } else {
+      ctx.moveTo(isLeft ? el.x : el.x + el.w, t.y);
+      ctx.lineTo(isLeft ? t.x + r : t.x - r, t.y);
+    }
     ctx.strokeStyle = el.colour;
     ctx.lineWidth = 2.5;
     ctx.lineCap = "round";
     ctx.stroke();
     ctx.beginPath();
-    ctx.arc(cx, mid, r, 0, Math.PI * 2);
+    ctx.arc(t.x, t.y, r, 0, Math.PI * 2);
     ctx.fillStyle = el.colour;
     ctx.fill();
     ctx.fillStyle = "#ffffff";
@@ -949,7 +1242,7 @@ function drawMindNode(ctx: CanvasRenderingContext2D, el: MindNodeElement, zoom: 
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     const n = el.hiddenCount ?? 0;
-    ctx.fillText(n > 99 ? "99+" : String(Math.max(1, n)), cx, mid + 0.5);
+    ctx.fillText(n > 99 ? "99+" : String(Math.max(1, n)), t.x, t.y + 0.5);
   }
 }
 

@@ -21,6 +21,7 @@
     ChevronDown,
   } from "@lucide/svelte";
   import type { Editor } from "../lib/canvas/editor";
+  import type { MindNodeElement } from "../lib/canvas/types";
   import { flatten } from "../lib/canvas/connectors";
   import { worldRectToScreen } from "../lib/canvas/camera";
   import { isMac } from "../lib/platform";
@@ -35,6 +36,8 @@
     type ShapeStyleMode,
   } from "../lib/canvas/style";
   import { reverseConnectors } from "../lib/canvas/menu";
+  import { normaliseUrl } from "../lib/canvas/arrange";
+  import { mindAddDotScreen, mindLayoutOf } from "../lib/canvas/mindmap";
   import {
     align,
     arrangeUnitCount,
@@ -117,6 +120,16 @@
   let barEl: HTMLDivElement | undefined = $state();
 
   let paletteOpen = $state(false);
+  let mindIconOpen = $state(false);
+  let mindLinkOpen = $state(false);
+  let mindLinkInput: HTMLInputElement | undefined = $state();
+  $effect(() => {
+    if (mindLinkOpen) {
+      mindLinkInput?.focus();
+      mindLinkInput?.select();
+    }
+  });
+  let mindLinkDraft = $state("");
   let shapeOpen = $state(false);
   let moreOpen = $state(false);
   let filterOpen = $state(false);
@@ -228,6 +241,16 @@
     const place = () => {
       node.classList.remove("up");
       const r = node.getBoundingClientRect();
+      // Whimsical opens mind map toolbar palettes and menus above the bar (reference 73a).
+      const mind = !!node.closest(".contextbar.mind");
+      if (mind) {
+        const trigger = node.offsetParent instanceof HTMLElement ? node.offsetParent : node.parentElement;
+        const top = trigger?.getBoundingClientRect().top ?? r.bottom;
+        if (top - r.height - 10 > 8) {
+          node.classList.add("up");
+          return;
+        }
+      }
       if (r.bottom > window.innerHeight - 8 && r.top - r.height > 8) node.classList.add("up");
     };
     place();
@@ -248,7 +271,9 @@
       wireStateOpen ||
       wireShapeOpen ||
       sizeMenuOpen ||
-      textSizeOpen
+      textSizeOpen ||
+      mindIconOpen ||
+      mindLinkOpen
     );
   }
   /**
@@ -272,6 +297,8 @@
     filterOpen = false;
   }
   function closeWirePopovers() {
+    mindIconOpen = false;
+    mindLinkOpen = false;
     paletteOpen = false;
     moreOpen = false;
     wireIconOpen = false;
@@ -450,11 +477,7 @@
     const grouped = sel.some((e) => e.groupIds.length > 0);
     const locked = sel.every((e) => e.locked);
     // above the selection; below it when there is no room; kept on screen for very tall selections
-    // Mind map nodes carry their bar clear of the map, as in Whimsical (below the selected node),
     const mindOnly = sel.every((e) => e.type === "mindnode");
-    // ...placed under the whole map (or above it when there is no room below).
-    const map = mindOnly ? (editor.mindMapScreenBounds() ?? b) : b;
-    // clear of the whole map, so the bar never covers sibling branches: below it, or above it
     // With CSS zoom (browser build) the bar is taller or shorter in viewport pixels: use its measured
     // height so it keeps the same gap and stays on screen. At 100% the original offsets are kept.
     const zrV = (void $uiZoomTick, cssZoomRatio());
@@ -464,11 +487,108 @@
     // Unlabeled components keep the usual gap (30 px at 100%). A labeled component uses
     // Whimsical's 20 px gap above the top of the label.
     const measuredBarH = barEl ? barEl.offsetHeight * zrV : 40;
-    const aboveOffset = labelTop !== null ? measuredBarH + 20 : scaled ? barH + gap : 70;
+    const aboveOffset = mindOnly
+      ? measuredBarH + 16
+      : labelTop !== null
+        ? measuredBarH + 20
+        : scaled
+          ? barH + gap
+          : 70;
+    // 16 px above the selected node, as in Whimsical. Sibling rows are closer together than the
+    // bar is tall, so when that spot would hide a neighbouring node's label (making it
+    // unclickable), the bar moves just above that neighbour; failing that, just below the node,
+    // clear of the bottom sibling dot, or just below the neighbour it would hide there.
+    // Near the top of the screen it flips below the node.
+    const mindBelow = Math.min(b.y + b.h + 44, editor.viewport.h - (scaled ? barH + 22 : 64));
+    const mindAbove = b.y - aboveOffset;
+    const barWGuess = barEl ? barEl.offsetWidth * zrV : 420;
+    const barLeftGuess = b.x + b.w / 2 - barWGuess / 2;
+    const selIds = new Set(sel.map((e) => e.id));
+    let others = editor.scene
+      .ordered()
+      .filter((el) => el.type === "mindnode" && !el.hidden && !selIds.has(el.id))
+      .map((el) => worldRectToScreen(editor.camera, el));
+    const allOthers = others;
+    others = others.filter((r) => r.x < barLeftGuess + barWGuess && r.x + r.w > barLeftGuess);
+    const hits = (topY: number) =>
+      others.filter((r) => r.y < topY + measuredBarH + 4 && r.y + r.h > topY - 4);
+    let mindTop = mindAbove;
+    let mindShift: number | null = null;
+    // Near the top: just below the node. If a sibling sits there, slide the bar sideways
+    // instead of pushing it below the whole map, so it stays next to the node.
+    const placeBelow = () => {
+      mindTop = mindBelow;
+      if (!hits(mindTop).length) return;
+      const band = allOthers.filter((r) => r.y < mindTop + measuredBarH + 4 && r.y + r.h > mindTop - 4);
+      const candidates = [
+        Math.min(...band.map((r) => r.x)) - 12 - barWGuess,
+        Math.max(...band.map((r) => r.x + r.w)) + 12,
+      ];
+      const fits = (l: number) =>
+        l >= 80 &&
+        l + barWGuess <= editor.viewport.w - 12 &&
+        !allOthers.some(
+          (r) =>
+            r.x < l + barWGuess &&
+            r.x + r.w > l &&
+            r.y < mindTop + measuredBarH + 4 &&
+            r.y + r.h > mindTop - 4,
+        );
+      const side = candidates.find(fits);
+      if (side !== undefined) mindShift = side;
+      else {
+        const belowHits = hits(mindTop);
+        if (belowHits.length)
+          mindTop = Math.min(
+            Math.max(...belowHits.map((r) => r.y + r.h)) + 12,
+            editor.viewport.h - (scaled ? barH + 22 : 64),
+          );
+      }
+    };
+    // Whimsical keeps the mind map toolbar 16 px above the selected node, even when that
+    // overlaps the sibling label above it (reference 72a / 73a). Climbing above neighbours
+    // pushed the branch toolbar far from the node, which is what the user objected to.
+    // Only flip below the node when there is no room above it on screen.
+    if (mindAbove < 56) {
+      placeBelow();
+    }
+    if (mindOnly) {
+      // Never hide the selected node's own quick-add dots (e.g. the root's "above" dot in vertical layout).
+      const dots: { x: number; y: number }[] = [];
+      for (const n of sel as MindNodeElement[]) {
+        const layout = mindLayoutOf(editor.scene.data.elements, n);
+        const hasKids = editor.scene.ordered().some((e) => e.type === "mindnode" && e.parentId === n.id);
+        for (const kind of ["child", "child-left", "sibling"] as const) {
+          const pt = mindAddDotScreen(editor.camera, n, kind, hasKids, layout);
+          if (pt) dots.push(pt);
+        }
+      }
+      const halfW = barWGuess / 2;
+      const cx = b.x + b.w / 2;
+      const dotHit = (topY: number) =>
+        dots.filter(
+          (d) =>
+            d.x >= cx - halfW - 14 &&
+            d.x <= cx + halfW + 14 &&
+            d.y >= topY - 14 &&
+            d.y <= topY + measuredBarH + 14 &&
+            mindShift === null,
+        );
+      const above = dotHit(mindTop).filter((d) => d.y < b.y);
+      if (above.length && mindTop < b.y) {
+        mindTop = Math.min(...above.map((d) => d.y)) - 16 - measuredBarH;
+        if (mindTop < 56) mindTop = mindBelow;
+      }
+      const below = dotHit(mindTop).filter((d) => d.y > b.y + b.h);
+      if (below.length && mindTop > b.y) {
+        mindTop = Math.min(
+          Math.max(...below.map((d) => d.y)) + 16,
+          editor.viewport.h - (scaled ? barH + 22 : 64),
+        );
+      }
+    }
     let top = mindOnly
-      ? map.y + map.h + gap <= editor.viewport.h - (scaled ? barH + 22 : 64)
-        ? map.y + map.h + gap
-        : Math.max(56, map.y - (scaled ? barH + 22 : 64))
+      ? mindTop
       : b.y - aboveOffset >= 56
         ? b.y - aboveOffset
         : Math.min(b.y + b.h + gap, editor.viewport.h - (scaled ? barH + 22 : 64));
@@ -482,6 +602,7 @@
     let left = measuredW
       ? Math.max(80, Math.min(rightLimit - barW - (editor.openNoteId ? 0 : 60), b.x + b.w / 2 - barW / 2))
       : Math.max(80, Math.min(rightLimit - (editor.openNoteId ? 460 : 560), b.x + b.w / 2 - 230));
+    if (mindOnly && mindShift !== null) left = mindShift;
     // Keep an upward connection and its arrowhead visible: move the bar when it would hide
     // the preview or the existing connector above the selected element.
     if (!mindOnly && sel.length === 1 && first.type !== "connector" && top < b.y) {
@@ -579,7 +700,13 @@
       sel.length > 1 && wires.length === sel.length && wires.every((e) => e.kind === "button");
     const frame = only === "frame" ? (first as FrameElement) : null;
     const icon = only === "icon" ? (first as IconElement) : null;
-    const mindIcon = only === "mindnode" && sel.some((e) => e.type === "mindnode" && !!e.icon);
+    const mindNodes = only === "mindnode" ? (sel as MindNodeElement[]) : [];
+    const mindIcon = mindNodes.some((e) => !!e.icon);
+    const mindRoot = mindNodes.length > 0 && mindNodes.every((e) => !e.parentId) ? mindNodes[0]! : null;
+    const mindBranch = mindNodes.length > 0 && mindNodes.some((e) => !!e.parentId) ? mindNodes[0]! : null;
+    const mindHasKids =
+      mindNodes.length === 1 &&
+      editor.scene.ordered().some((e) => e.type === "mindnode" && e.parentId === mindNodes[0]!.id);
     const shapeEl = only === "shape" ? (first as ShapeElement) : null;
     const editingWire = !!(editor.editingId && wire && editor.editingId === wire.id);
     const editingShape = !!(
@@ -617,6 +744,11 @@
       frame,
       icon,
       mindIcon,
+      mindRoot,
+      mindBranch,
+      mindHasKids,
+      mindNodes,
+      mindOnly,
       size: fontEl?.font.size ?? null,
       fill: first.style.fill,
       editingWire: !!editingWire,
@@ -831,6 +963,7 @@
   <div
     bind:this={barEl}
     class="contextbar"
+    class:mind={info.mindOnly}
     style:top="{toCssPx(info.top, $uiZoomTick)}px"
     style:left="{toCssPx(info.left, $uiZoomTick)}px"
     role="toolbar"
@@ -3225,11 +3358,326 @@
         {/each}
       </div>
       <span class="csep"></span>
-    {:else if info.mindIcon}
-      <button class="cbtn txt" aria-label="Remove icon" onclick={() => editor.clearMindIcon()}>
-        Remove icon
-      </button>
+    {:else if info.mindOnly}
+      {@const mNode = info.mindNodes[0]!}
+      {@const mFont = mNode.font}
+      {@const mRoot = info.mindRoot}
+      {@const mBranch = info.mindBranch}
+      <!-- Text formatting: Bold, Italic -->
+      <div class="seg group" role="group" aria-label="Text formatting">
+        <button
+          class="cbtn sm txt"
+          class:active={mFont.bold}
+          aria-pressed={mFont.bold}
+          aria-label="Bold"
+          use:barTip={{ label: "Bold", keys: [MOD_KEY, "B"] }}
+          onclick={() => editor.setFont({ bold: !mFont.bold })}
+        >
+          <BarIcon name="bold" />
+        </button>
+        <button
+          class="cbtn sm txt"
+          class:active={!!mFont.italic}
+          aria-pressed={!!mFont.italic}
+          aria-label="Italic"
+          use:barTip={{ label: "Italic", keys: [MOD_KEY, "I"] }}
+          onclick={() => editor.setFont({ italic: !mFont.italic })}
+        >
+          <BarIcon name="italic" />
+        </button>
+      </div>
       <span class="csep"></span>
+      <!-- Link -->
+      <div class="pal-wrap">
+        <button
+          class="cbtn"
+          class:active={!!mNode.link}
+          class:open={mindLinkOpen}
+          aria-expanded={mindLinkOpen}
+          aria-label={mNode.link ? "Edit link" : "Add link"}
+          use:barTip={mNode.link ? "Edit link" : "Add link"}
+          onclick={() => {
+            const next = !mindLinkOpen;
+            closeWirePopovers();
+            paletteOpen = false;
+            moreOpen = false;
+            mindLinkDraft = mNode.link ?? "";
+            mindLinkOpen = next;
+          }}
+        >
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+            <path
+              d="M6.75 9.25l2.5-2.5M5.5 11.5h-.75a2.75 2.75 0 0 1 0-5.5H6m4.5-1.5h.75a2.75 2.75 0 0 1 0 5.5H10"
+              stroke="currentColor"
+              stroke-width="1.5"
+              stroke-linecap="round"
+            />
+          </svg>
+        </button>
+        {#if mindLinkOpen}
+          <div class="more mind-link-pop" role="dialog" aria-label="Node link" use:keepOnScreen>
+            <input
+              bind:this={mindLinkInput}
+              type="url"
+              class="mind-link-input"
+              placeholder="https://..."
+              bind:value={mindLinkDraft}
+              onkeydown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  editor.setLink(mindLinkDraft.trim() ? normaliseUrl(mindLinkDraft.trim()) : null);
+                  mindLinkOpen = false;
+                } else if (e.key === "Escape") {
+                  mindLinkOpen = false;
+                }
+              }}
+            />
+            <div class="mind-link-actions">
+              <button
+                type="button"
+                class="mind-link-btn primary"
+                onclick={() => {
+                  editor.setLink(mindLinkDraft.trim() ? normaliseUrl(mindLinkDraft.trim()) : null);
+                  mindLinkOpen = false;
+                }}
+              >
+                Save
+              </button>
+              {#if mNode.link}
+                <button
+                  type="button"
+                  class="mind-link-btn"
+                  onclick={() => {
+                    editor.setLink(null);
+                    mindLinkOpen = false;
+                  }}
+                >
+                  Remove
+                </button>
+              {/if}
+            </div>
+          </div>
+        {/if}
+      </div>
+      <span class="csep"></span>
+      {#if mRoot}
+        {@const mLayout = mRoot.layout === "vertical" ? "vertical" : "horizontal"}
+        {@const mShape = mRoot.connectorShape === "angular" ? "angular" : "curvy"}
+        <!-- Root layout: Horizontal / Vertical (SPEC §37) -->
+        <div class="seg group" role="radiogroup" aria-label="Mind map layout">
+          <button
+            class="cbtn sm"
+            class:active={mLayout === "horizontal"}
+            role="radio"
+            aria-checked={mLayout === "horizontal"}
+            aria-label="Horizontal layout"
+            use:barTip={"Horizontal layout"}
+            onclick={() => editor.setMindLayout("horizontal")}
+          >
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+              <rect x="2" y="6" width="4" height="4" rx="1" stroke="currentColor" stroke-width="1.4" />
+              <path
+                d="M6 8h3c1 0 1-3 2-3h3M9 8c1 0 1 3 2 3h3"
+                stroke="currentColor"
+                stroke-width="1.4"
+                stroke-linecap="round"
+              />
+            </svg>
+          </button>
+          <button
+            class="cbtn sm"
+            class:active={mLayout === "vertical"}
+            role="radio"
+            aria-checked={mLayout === "vertical"}
+            aria-label="Vertical layout"
+            use:barTip={"Vertical layout"}
+            onclick={() => editor.setMindLayout("vertical")}
+          >
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+              <rect x="6" y="2" width="4" height="4" rx="1" stroke="currentColor" stroke-width="1.4" />
+              <path
+                d="M8 6v3c0 1-3 1-3 2v3M8 9c0 1 3 1 3 2v3"
+                stroke="currentColor"
+                stroke-width="1.4"
+                stroke-linecap="round"
+              />
+            </svg>
+          </button>
+        </div>
+        <span class="csep"></span>
+        <!-- Root connector shape: Curvy / Angular (SPEC §37) -->
+        <div class="seg group" role="radiogroup" aria-label="Connector shape">
+          <button
+            class="cbtn sm"
+            class:active={mShape === "curvy"}
+            role="radio"
+            aria-checked={mShape === "curvy"}
+            aria-label="Curvy connectors"
+            use:barTip={"Curvy connectors"}
+            onclick={() => editor.setMindConnectorShape("curvy")}
+          >
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+              <path d="M3 4c4 0 6 8 10 8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+            </svg>
+          </button>
+          <button
+            class="cbtn sm"
+            class:active={mShape === "angular"}
+            role="radio"
+            aria-checked={mShape === "angular"}
+            aria-label="Angular connectors"
+            use:barTip={"Angular connectors"}
+            onclick={() => editor.setMindConnectorShape("angular")}
+          >
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+              <path
+                d="M3 4h5v8h5"
+                stroke="currentColor"
+                stroke-width="1.6"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+            </svg>
+          </button>
+        </div>
+      {:else if mBranch}
+        {@const lineStyle = mBranch.lineStyle === "dashed" ? "dashed" : "solid"}
+        <!-- Branch line style: Solid / Dashed (SPEC §35) -->
+        <div class="seg group" role="radiogroup" aria-label="Branch line style">
+          <button
+            class="cbtn sm"
+            class:active={lineStyle === "solid"}
+            role="radio"
+            aria-checked={lineStyle === "solid"}
+            aria-label="Solid branch"
+            use:barTip={"Solid branch"}
+            onclick={() => editor.setMindLineStyle("solid")}
+          >
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+              <path d="M3 13L13 3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+            </svg>
+          </button>
+          <button
+            class="cbtn sm"
+            class:active={lineStyle === "dashed"}
+            role="radio"
+            aria-checked={lineStyle === "dashed"}
+            aria-label="Dashed branch"
+            use:barTip={"Dashed branch"}
+            onclick={() => editor.setMindLineStyle("dashed")}
+          >
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+              <path
+                d="M3 13L13 3"
+                stroke="currentColor"
+                stroke-width="1.6"
+                stroke-linecap="round"
+                stroke-dasharray="2.5 2.5"
+              />
+            </svg>
+          </button>
+        </div>
+        <span class="csep"></span>
+        <!-- Branch color swatch (SPEC §36) -->
+        <div class="pal-wrap">
+          <button
+            class="cbtn has-corner"
+            class:open={paletteOpen}
+            aria-expanded={paletteOpen}
+            aria-label="Branch colour"
+            use:barTip={"Branch colour"}
+            onclick={() => {
+              const next = !paletteOpen;
+              closeWirePopovers();
+              moreOpen = false;
+              paletteOpen = next;
+            }}
+          >
+            <span class="swatch solid" style:background={mBranch.colour}></span>
+            <span class="btn-corner" aria-hidden="true"></span>
+          </button>
+          {#if paletteOpen}
+            <ColorMenu
+              value={mBranch.colour}
+              onSelect={(hex) => {
+                editor.setMindColour(hex);
+                paletteOpen = false;
+              }}
+              onClose={() => (paletteOpen = false)}
+            />
+          {/if}
+        </div>
+      {/if}
+      <span class="csep"></span>
+      <!-- Node icon picker -->
+      <div class="pal-wrap">
+        <button
+          class="cbtn has-corner"
+          class:active={!!mNode.icon}
+          class:open={mindIconOpen}
+          aria-expanded={mindIconOpen}
+          aria-label={mNode.icon ? "Change icon" : "Add icon"}
+          use:barTip={mNode.icon ? "Change icon" : "Add icon"}
+          onclick={() => {
+            const next = !mindIconOpen;
+            closeWirePopovers();
+            paletteOpen = false;
+            moreOpen = false;
+            mindIconOpen = next;
+          }}
+        >
+          <BarIcon name="icons" />
+          <span class="btn-corner" aria-hidden="true"></span>
+        </button>
+        {#if mindIconOpen}
+          <IconPicker
+            value={mNode.icon ?? info.mindNodes.find((n) => n.icon)?.icon ?? undefined}
+            showSideToggle={false}
+            onSelect={(name) => {
+              editor.setMindIcon(name);
+              mindIconOpen = false;
+            }}
+            onRemove={() => {
+              editor.clearMindIcon();
+              mindIconOpen = false;
+            }}
+            onClose={() => (mindIconOpen = false)}
+          />
+        {/if}
+      </div>
+      {#if info.mindHasKids}
+        <button
+          class="cbtn"
+          class:active={!!mNode.collapsed}
+          aria-label={mNode.collapsed ? "Expand branch" : "Collapse branch"}
+          use:barTip={{ label: mNode.collapsed ? "Expand" : "Collapse", keys: [MOD_KEY, "/"] }}
+          onclick={() => editor.mindToggleCollapse(mNode.id)}
+        >
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+            <path d="M2 8h4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+            <circle cx="9.5" cy="8" r="3.5" stroke="currentColor" stroke-width="1.5" />
+            {#if mNode.collapsed}
+              <circle cx="9.5" cy="8" r="1.4" fill="currentColor" />
+            {/if}
+          </svg>
+        </button>
+      {/if}
+      <button
+        class="cbtn"
+        class:active={info.hasNote}
+        aria-label={info.hasNote ? "Open note" : "Add note"}
+        use:barTip={{ label: info.hasNote ? "Open note" : "Add note", keys: [MOD_KEY, "⇧", "M"] }}
+        onclick={() => editor.openOrCreateNote(mNode.id)}
+      >
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+          <path
+            d="M3.5 3.5h9a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H6.5L3.5 14v-2.5h0a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1Z"
+            stroke="currentColor"
+            stroke-width="1.4"
+            stroke-linejoin="round"
+          />
+        </svg>
+      </button>
     {:else if info.conn}
       {#if !(info.editingConn || textMode)}{@render filterControl()}{/if}
       {@const conn = info.conn}
@@ -3687,8 +4135,8 @@
     {/if}
     {#if (info.wire && (textMode || info.editingWire) && info.wire.kind !== "table") || ((info.shapes || info.conn) && (textMode || info.editingShape || info.editingConn))}
       <!-- Text editing toolbar has no trailing actions -->
-    {:else if info.shapes || info.conn || info.wire || info.count > 1}
-      {#if !(info.shapes || info.conn || info.wire)}
+    {:else if info.shapes || info.conn || info.wire || info.mindOnly || info.count > 1}
+      {#if !(info.shapes || info.conn || info.wire || info.mindOnly)}
         {#if info.multiWire && info.multiButtons}
           {@const lead = info.wires[0]!}
           {@const leadSize = wireSizeOf(lead)}
@@ -3814,6 +4262,8 @@
             (moreOpen = !moreOpen),
             (sub = null),
             (paletteOpen = false),
+            (mindIconOpen = false),
+            (mindLinkOpen = false),
             (shapeOpen = false),
             (arrowMenu = null),
             (wireIconOpen = false),
@@ -3883,118 +4333,144 @@
                 <span>Delete keeping connections</span><kbd>⌘⌫</kbd>
               </button>
             {/if}
-            <div class="msep" role="separator"></div>
-            <button role="menuitem" onclick={() => run(() => copyStyle(editor))}>
-              <span>Copy style</span><kbd>⌘⌥C</kbd>
-            </button>
-            <button
-              role="menuitem"
-              disabled={!hasCopiedStyle()}
-              onclick={() => run(() => pasteStyle(editor))}
-            >
-              <span>Paste style</span><kbd>⌘⌥V</kbd>
-            </button>
-            <button role="menuitem" onclick={() => run(() => saveAsDefaultStyle(editor))}>
-              <span>Save as default style</span>
-            </button>
-            <div class="msep" role="separator"></div>
-            <div class="subwrap">
+            {#if info.mindOnly}
               <button
                 role="menuitem"
-                aria-expanded={sub === "arrange"}
-                onclick={() => (sub = sub === "arrange" ? null : "arrange")}
+                disabled={!info.mindNodes.some(
+                  (n) =>
+                    !!n.parentId &&
+                    editor.scene.ordered().some((e) => e.type === "mindnode" && e.parentId === n.id),
+                )}
+                onclick={() => run(() => editor.mindDeleteKeepChildren())}
               >
-                <span>Arrange</span><span class="arrow">›</span>
+                <span>Delete keeping connections</span><kbd>⌘⌫</kbd>
               </button>
-              {#if sub === "arrange"}
-                <div class="more submenu" role="menu" aria-label="Arrange">
-                  <button role="menuitem" onclick={() => run(() => editor.reorder("front"))}>
-                    <span>Bring to front</span>
-                  </button>
-                  <button role="menuitem" onclick={() => run(() => editor.reorder("forward"))}>
-                    <span>Bring forward</span>
-                  </button>
-                  <button role="menuitem" onclick={() => run(() => editor.reorder("backward"))}>
-                    <span>Send backward</span>
-                  </button>
-                  <button role="menuitem" onclick={() => run(() => editor.reorder("back"))}>
-                    <span>Send to back</span>
-                  </button>
-                </div>
+              <div class="msep" role="separator"></div>
+              <button
+                role="menuitem"
+                onclick={() => run(() => editor.openOrCreateNote(info.mindNodes[0]!.id))}
+              >
+                <span>{info.hasNote ? "Open note" : "Add note"}</span><kbd>⌘⇧M</kbd>
+              </button>
+              {#if info.mindNodes.every((n) => !n.parentId)}
+                <button role="menuitem" onclick={() => run(() => wrapInSection(editor))}>
+                  <span>Wrap in section</span>
+                </button>
               {/if}
-            </div>
-            {#if info.count < 2}
+            {:else}
+              <div class="msep" role="separator"></div>
+              <button role="menuitem" onclick={() => run(() => copyStyle(editor))}>
+                <span>Copy style</span><kbd>⌘⌥C</kbd>
+              </button>
+              <button
+                role="menuitem"
+                disabled={!hasCopiedStyle()}
+                onclick={() => run(() => pasteStyle(editor))}
+              >
+                <span>Paste style</span><kbd>⌘⌥V</kbd>
+              </button>
+              <button role="menuitem" onclick={() => run(() => saveAsDefaultStyle(editor))}>
+                <span>Save as default style</span>
+              </button>
+              <div class="msep" role="separator"></div>
               <div class="subwrap">
                 <button
                   role="menuitem"
-                  aria-expanded={sub === "align"}
-                  onclick={() => (sub = sub === "align" ? null : "align")}
+                  aria-expanded={sub === "arrange"}
+                  onclick={() => (sub = sub === "arrange" ? null : "arrange")}
                 >
-                  <span>Align</span><span class="arrow">›</span>
+                  <span>Arrange</span><span class="arrow">›</span>
                 </button>
-                {#if sub === "align"}
-                  <div class="more submenu" role="menu" aria-label="Align">
-                    <button
-                      role="menuitem"
-                      disabled={info.count < 2}
-                      onclick={() => run(() => align(editor, "left"))}
-                    >
-                      <span>Align left</span>
+                {#if sub === "arrange"}
+                  <div class="more submenu" role="menu" aria-label="Arrange">
+                    <button role="menuitem" onclick={() => run(() => editor.reorder("front"))}>
+                      <span>Bring to front</span>
                     </button>
-                    <button
-                      role="menuitem"
-                      disabled={info.count < 2}
-                      onclick={() => run(() => align(editor, "center"))}
-                    >
-                      <span>Center horizontally</span>
+                    <button role="menuitem" onclick={() => run(() => editor.reorder("forward"))}>
+                      <span>Bring forward</span>
                     </button>
-                    <button
-                      role="menuitem"
-                      disabled={info.count < 2}
-                      onclick={() => run(() => align(editor, "right"))}
-                    >
-                      <span>Align right</span>
+                    <button role="menuitem" onclick={() => run(() => editor.reorder("backward"))}>
+                      <span>Send backward</span>
                     </button>
-                    <button
-                      role="menuitem"
-                      disabled={info.count < 2}
-                      onclick={() => run(() => align(editor, "top"))}
-                    >
-                      <span>Align top</span>
-                    </button>
-                    <button
-                      role="menuitem"
-                      disabled={info.count < 2}
-                      onclick={() => run(() => align(editor, "middle"))}
-                    >
-                      <span>Center vertically</span>
-                    </button>
-                    <button
-                      role="menuitem"
-                      disabled={info.count < 2}
-                      onclick={() => run(() => align(editor, "bottom"))}
-                    >
-                      <span>Align bottom</span>
+                    <button role="menuitem" onclick={() => run(() => editor.reorder("back"))}>
+                      <span>Send to back</span>
                     </button>
                   </div>
                 {/if}
               </div>
-            {/if}
-            <div class="msep" role="separator"></div>
-            <button role="menuitem" onclick={() => run(() => editor.toggleLock())}>
-              <span>{info.locked ? "Unlock" : "Lock"}</span><kbd>⌘⇧L</kbd>
-            </button>
-            {#if info.shapes || info.wire}
-              <button role="menuitem" onclick={() => run(() => wrapInSection(editor))}>
-                <span>Wrap in section</span>
+              {#if info.count < 2}
+                <div class="subwrap">
+                  <button
+                    role="menuitem"
+                    aria-expanded={sub === "align"}
+                    onclick={() => (sub = sub === "align" ? null : "align")}
+                  >
+                    <span>Align</span><span class="arrow">›</span>
+                  </button>
+                  {#if sub === "align"}
+                    <div class="more submenu" role="menu" aria-label="Align">
+                      <button
+                        role="menuitem"
+                        disabled={info.count < 2}
+                        onclick={() => run(() => align(editor, "left"))}
+                      >
+                        <span>Align left</span>
+                      </button>
+                      <button
+                        role="menuitem"
+                        disabled={info.count < 2}
+                        onclick={() => run(() => align(editor, "center"))}
+                      >
+                        <span>Center horizontally</span>
+                      </button>
+                      <button
+                        role="menuitem"
+                        disabled={info.count < 2}
+                        onclick={() => run(() => align(editor, "right"))}
+                      >
+                        <span>Align right</span>
+                      </button>
+                      <button
+                        role="menuitem"
+                        disabled={info.count < 2}
+                        onclick={() => run(() => align(editor, "top"))}
+                      >
+                        <span>Align top</span>
+                      </button>
+                      <button
+                        role="menuitem"
+                        disabled={info.count < 2}
+                        onclick={() => run(() => align(editor, "middle"))}
+                      >
+                        <span>Center vertically</span>
+                      </button>
+                      <button
+                        role="menuitem"
+                        disabled={info.count < 2}
+                        onclick={() => run(() => align(editor, "bottom"))}
+                      >
+                        <span>Align bottom</span>
+                      </button>
+                    </div>
+                  {/if}
+                </div>
+              {/if}
+              <div class="msep" role="separator"></div>
+              <button role="menuitem" onclick={() => run(() => editor.toggleLock())}>
+                <span>{info.locked ? "Unlock" : "Lock"}</span><kbd>⌘⇧L</kbd>
               </button>
-              <button role="menuitem" onclick={() => run(() => snapToGrid(editor))}>
-                <span>Snap to grid</span>
+              {#if info.shapes || info.wire}
+                <button role="menuitem" onclick={() => run(() => wrapInSection(editor))}>
+                  <span>Wrap in section</span>
+                </button>
+                <button role="menuitem" onclick={() => run(() => snapToGrid(editor))}>
+                  <span>Snap to grid</span>
+                </button>
+              {/if}
+              <button role="menuitem" onclick={() => run(() => setBoardThumbnail(editor))}>
+                <span>Set as board thumbnail</span>
               </button>
             {/if}
-            <button role="menuitem" onclick={() => run(() => setBoardThumbnail(editor))}>
-              <span>Set as board thumbnail</span>
-            </button>
           </div>
         {/if}
       </div>
@@ -4278,6 +4754,15 @@
   }
   :global(.palette.up),
   :global(.more.up) {
+    top: auto;
+    bottom: calc(100% + 10px);
+  }
+  /* Mind map toolbar palettes and menus open above the bar, as in Whimsical (reference 73a).
+     Scoped selectors so this wins over each popover's default "below" top. */
+  .contextbar.mind :global(.cb-color-pop),
+  .contextbar.mind :global(.cb-icon-picker),
+  .contextbar.mind .more,
+  .contextbar.mind .palette {
     top: auto;
     bottom: calc(100% + 10px);
   }
@@ -4748,5 +5233,42 @@
     align-items: center;
     justify-content: center;
     color: rgba(255, 255, 255, 0.85);
+  }
+  .mind-link-pop {
+    padding: 8px;
+    min-width: 220px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .mind-link-input {
+    width: 100%;
+    padding: 5px 8px;
+    border-radius: 5px;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    background: rgba(255, 255, 255, 0.08);
+    color: #fff;
+    font-size: 12.5px;
+    outline: none;
+  }
+  .mind-link-input:focus {
+    border-color: #2484d4;
+  }
+  .mind-link-actions {
+    display: flex;
+    gap: 6px;
+    justify-content: flex-end;
+  }
+  .mind-link-btn {
+    padding: 4px 10px;
+    border-radius: 5px;
+    border: 0;
+    background: rgba(255, 255, 255, 0.12);
+    color: #fff;
+    font-size: 12px;
+    cursor: pointer;
+  }
+  .mind-link-btn.primary {
+    background: #2484d4;
   }
 </style>
