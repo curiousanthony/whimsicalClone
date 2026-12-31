@@ -16,10 +16,10 @@ That sketch isn't manual work done in isolation, either. Take a screenshot or an
 
 **Whimsy is a calm, offline macOS canvas for doing exactly that: mind maps, diagrams, wireframes, and freehand markup, all from the keyboard.**
 
-[![Download for macOS](https://img.shields.io/badge/Download_for_macOS-Universal_.dmg-7b4fe0?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/curiousanthony/whimsy/releases/latest)
+[![Download for Apple Silicon Macs](https://img.shields.io/badge/Download_for_macOS-Apple_Silicon_.dmg-7b4fe0?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/curiousanthony/whimsy/releases/latest)
 
 ![macOS 13+](https://img.shields.io/badge/macOS-13%2B-eef2f6?style=flat-square&labelColor=eef2f6&color=3a4454)
-![Apple Silicon & Intel](https://img.shields.io/badge/Apple_Silicon_%26_Intel-Universal-eef2f6?style=flat-square&labelColor=eef2f6&color=3a4454)
+![Apple Silicon only](https://img.shields.io/badge/Apple_Silicon-arm64-eef2f6?style=flat-square&labelColor=eef2f6&color=3a4454)
 ![100% Offline](https://img.shields.io/badge/Network-100%25_Offline-eef2f6?style=flat-square&labelColor=eef2f6&color=3a4454)
 
 <br />
@@ -75,7 +75,7 @@ You had the idea on the train, with no Wi-Fi. Whimsy opens straight into your bo
 
 ## Get Started
 
-1. Download the latest universal `.dmg` from [**Releases**](https://github.com/curiousanthony/whimsy/releases/latest).
+1. Download the latest Apple Silicon `.dmg` from [**Releases**](https://github.com/curiousanthony/whimsy/releases/latest).
 2. Drag **Whimsy.app** into **Applications** and open it.
 3. On first launch, if macOS asks about an unidentified developer, right-click **Whimsy.app** → **Open**.
 

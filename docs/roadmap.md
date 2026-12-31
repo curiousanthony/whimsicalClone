@@ -10,7 +10,7 @@ Next, native local AI and MCP support will let agents read and co-edit your boar
 
 ## Shipped Today
 
-- **Native macOS app with Liquid Glass chrome** — Lightweight universal binary (Apple Silicon & Intel) with translucent vibrancy and instant startup.
+- **Native macOS app with Liquid Glass chrome** — Lightweight native binary for Apple Silicon with translucent vibrancy and instant startup.
 - **Mind Maps** — Keyboard-driven branching (`Tab` / `Enter`), automatic curved layouts, color-coded branches, Lucide icons, and branch folding.
 - **Diagrams & Flows** — Shapes, titled sections, sticky notes, Lucide icons, smart equal-spacing guides, quick-add branching, and elbow/straight/curved labeled connectors.
 - **Wireframes** — Device frames (iPhone, Window, Tablet, Watch, Android, iPhone Duo) with centered placement previews and core UI components (buttons, inputs, tabs, dropdowns, checkboxes, radios, switches, sliders, progress bars, tables, avatars, and images).
