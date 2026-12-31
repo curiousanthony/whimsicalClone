@@ -1,4 +1,5 @@
-//! Remembers each window's size, position, zoomed state and full-screen state across launches.
+//! Opens every window zoomed to fill the visible area of the last used screen, or in native full
+//! screen if that is how the user left it. The normal size is kept for when the user leaves zoom.
 //!
 //! Stored in `window-state.json` in the app data folder. macOS values are in logical points,
 //! because that is the one coordinate space shared by Mac displays with different scale factors.
@@ -84,7 +85,7 @@ struct Saved {
     maximized: bool,
     #[serde(default)]
     fullscreen: bool,
-    /// Last visible geometry while zoomed, used to show the window at that size immediately.
+    /// Last visible geometry while zoomed.
     #[serde(default)]
     zoomed: Option<Frame>,
 }
@@ -499,6 +500,41 @@ pub fn save<R: Runtime>(app: &AppHandle<R>) {
     flush(app);
 }
 
+/// Every launch starts zoomed on the last used screen. Only native full screen is restored as such.
+/// The normal frame remains the size the window returns to when the user leaves zoom.
+fn startup_state(
+    saved: Option<Saved>,
+    initial_decoration: Decoration,
+    list: &[Screen],
+    current_screen: usize,
+    primary: usize,
+) -> Saved {
+    let d_initial = initial_decoration;
+    let mut state = saved.unwrap_or_else(|| Saved {
+        normal: if list.is_empty() {
+            Frame::new(0.0, 0.0, 1280.0, 820.0)
+        } else {
+            first_launch(list[current_screen], d_initial)
+        },
+        decoration: d_initial,
+        maximized: true,
+        fullscreen: false,
+        zoomed: None,
+    });
+    state.maximized = true;
+    state.zoomed = None;
+    if !list.is_empty() {
+        let d = if initial_decoration.width + initial_decoration.height > 0.0 {
+            initial_decoration
+        } else {
+            state.decoration
+        };
+        state.normal = visible_frame(state.normal, d, list, primary);
+        state.decoration = d;
+    }
+    state
+}
+
 fn restore<R: Runtime>(window: &Window<R>) -> tauri::Result<()> {
     let app = window.app_handle();
     let Some(store) = app.try_state::<Store>() else { return Ok(()) };
@@ -508,14 +544,6 @@ fn restore<R: Runtime>(window: &Window<R>) -> tauri::Result<()> {
     let (list, primary) = screens(window);
     let initial = snapshot(window)?;
 
-    if list.is_empty() {
-        if let Some(s) = &saved {
-            apply(window, s.normal)?;
-        }
-        lock(&store.data).active.insert(label, None);
-        return Ok(());
-    }
-
     let current_screen = window
         .current_monitor()
         .ok()
@@ -524,70 +552,37 @@ fn restore<R: Runtime>(window: &Window<R>) -> tauri::Result<()> {
         .and_then(|m| list.iter().position(|s| s.full == m.full))
         .unwrap_or(primary);
 
-    let mut state = match saved {
-        Some(s) => s,
-        None => {
-            let d = initial.decoration;
-            let s = list[current_screen];
-            Saved {
-                normal: first_launch(s, d),
-                decoration: d,
-                maximized: false,
-                fullscreen: false,
-                zoomed: None,
-            }
+    let state = startup_state(saved, initial.decoration, &list, current_screen, primary);
+    if !list.is_empty() {
+        let d = state.decoration;
+        let target = list[best_screen(state.normal.outer(d), &list).unwrap_or(primary)];
+
+        // Keep the normal minimum size, except on a display that is itself smaller than that minimum.
+        let min_w = MIN_WIDTH.min(((target.work.width - d.width) / target.unit).max(1.0));
+        let min_h = MIN_HEIGHT.min(((target.work.height - d.height) / target.unit).max(1.0));
+        if min_w < MIN_WIDTH || min_h < MIN_HEIGHT {
+            window.set_min_size(Some(LogicalSize::new(min_w, min_h)))?;
         }
-    };
-
-    let d = if initial.decoration.width + initial.decoration.height > 0.0 {
-        initial.decoration
-    } else {
-        state.decoration
-    };
-    state.normal = visible_frame(state.normal, d, &list, primary);
-    state.decoration = d;
-    let target = list[best_screen(state.normal.outer(d), &list).unwrap_or(primary)];
-
-    // Keep the normal minimum size, except on a display that is itself smaller than that minimum.
-    let min_w = MIN_WIDTH.min(((target.work.width - d.width) / target.unit).max(1.0));
-    let min_h = MIN_HEIGHT.min(((target.work.height - d.height) / target.unit).max(1.0));
-    if min_w < MIN_WIDTH || min_h < MIN_HEIGHT {
-        window.set_min_size(Some(LogicalSize::new(min_w, min_h)))?;
     }
 
+    // Place the normal window first on the target screen, so leaving zoom returns to this geometry.
     apply(window, state.normal)?;
 
-    // On Linux the window decorations are only known once mapped; the saved decoration is reused next time.
-    let pending = if state.fullscreen || state.maximized {
-        Some(Pending {
-            since: Instant::now(),
-            maximized: state.maximized,
-            fullscreen: state.fullscreen,
-        })
-    } else {
-        None
-    };
+    let pending = Some(Pending {
+        since: Instant::now(),
+        maximized: true,
+        fullscreen: state.fullscreen,
+    });
     {
         let mut data = lock(&store.data);
-        data.windows.insert(label.clone(), state.clone());
+        data.windows.insert(label.clone(), state);
         data.active.insert(label, pending);
         mark(&mut data);
     }
     Ok(())
 }
 
-fn show_restored<R: Runtime>(window: &Window<R>) {
-    let app = window.app_handle();
-    let saved = app
-        .try_state::<Store>()
-        .and_then(|store| lock(&store.data).windows.get(window.label()).cloned());
-
-    let zoom_before_show = saved.as_ref().map(|s| s.maximized).unwrap_or(false);
-    if zoom_before_show {
-        if let Err(e) = window.maximize() {
-            eprintln!("could not restore the zoomed window: {e}");
-        }
-    }
+fn reveal<R: Runtime>(window: &Window<R>, fullscreen: bool) {
     // Only the main window is configured hidden; don't reveal other windows that were created hidden on purpose.
     if window.label() == "main" {
         if let Err(e) = window.show() {
@@ -595,13 +590,77 @@ fn show_restored<R: Runtime>(window: &Window<R>) {
         }
         let _ = window.set_focus();
     }
-    if let Some(s) = saved {
-        if s.fullscreen {
-            if let Err(e) = window.set_fullscreen(true) {
-                eprintln!("could not restore full screen: {e}");
-            }
+    if fullscreen {
+        if let Err(e) = window.set_fullscreen(true) {
+            eprintln!("could not restore full screen: {e}");
         }
     }
+}
+
+fn show_restored<R: Runtime>(window: &Window<R>) {
+    let app = window.app_handle();
+    let fullscreen = app
+        .try_state::<Store>()
+        .and_then(|store| lock(&store.data).windows.get(window.label()).map(|s| s.fullscreen))
+        .unwrap_or(false);
+
+    if let Err(e) = window.maximize() {
+        eprintln!("could not zoom the window: {e}");
+    }
+
+    // macOS zooms asynchronously. Keep the window hidden until it has zoomed, and enter full
+    // screen only afterwards so leaving full screen returns to the zoomed window.
+    #[cfg(target_os = "macos")]
+    {
+        let handle = app.clone();
+        let label = window.label().to_string();
+        std::thread::spawn(move || {
+            let start = Instant::now();
+            loop {
+                std::thread::sleep(Duration::from_millis(30));
+                let (tx, rx) = std::sync::mpsc::channel();
+                let h = handle.clone();
+                let l = label.clone();
+                let expired = start.elapsed() >= Duration::from_millis(1000);
+                let sent = handle.run_on_main_thread(move || {
+                    let Some(w) = native_window(&h, &l) else {
+                        let _ = tx.send(true);
+                        return;
+                    };
+                    if expired || w.is_maximized().unwrap_or(false) {
+                        reveal(&w, fullscreen);
+                        let _ = tx.send(true);
+                    } else {
+                        let _ = tx.send(false);
+                    }
+                });
+                if sent.is_err() {
+                    break;
+                }
+                match rx.recv_timeout(Duration::from_secs(2)) {
+                    Ok(false) => continue,
+                    Ok(true) => break,
+                    Err(_) => {
+                        // Never leave the main window hidden if the main loop was slow.
+                        let h = handle.clone();
+                        let l = label.clone();
+                        let _ = handle.run_on_main_thread(move || {
+                            if let Some(w) = native_window(&h, &l) {
+                                if !w.is_visible().unwrap_or(false) {
+                                    reveal(&w, fullscreen);
+                                }
+                            }
+                        });
+                        break;
+                    }
+                }
+            }
+        });
+        return;
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    reveal(window, fullscreen);
 }
 
 pub fn plugin<R: Runtime>() -> tauri::plugin::TauriPlugin<R> {
@@ -885,5 +944,67 @@ mod tests {
         std::fs::write(&path, b"{broken").unwrap();
         assert!(load(&path).is_empty());
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn first_launch_starts_zoomed_with_a_large_unzoomed_default() {
+        let screens = [mac(0.0, 0.0, 1512.0, 982.0), mac(1512.0, 0.0, 1920.0, 1080.0)];
+        let state = startup_state(None, title(), &screens, 1, 0);
+        assert!(state.maximized);
+        assert!(!state.fullscreen);
+        assert_eq!(state.normal, first_launch(screens[1], title()));
+        assert_inside(state.normal, title(), screens[1]);
+    }
+
+    #[test]
+    fn every_launch_starts_zoomed_on_the_last_screen_and_keeps_unzoomed_size() {
+        let screens = [mac(0.0, 0.0, 1512.0, 982.0), mac(-1920.0, 0.0, 1920.0, 1080.0)];
+        let previous = Frame::new(-1700.0, 100.0, 1100.0, 720.0);
+        for maximized in [false, true] {
+            let state = startup_state(
+                Some(Saved { maximized, ..saved(previous) }),
+                title(), &screens, 0, 0,
+            );
+            assert!(state.maximized);
+            assert!(!state.fullscreen);
+            assert_eq!(state.normal, previous);
+        }
+    }
+
+    #[test]
+    fn fullscreen_launch_restores_fullscreen_and_returns_to_zoom() {
+        let screens = [mac(0.0, 0.0, 1512.0, 982.0)];
+        let previous = Frame::new(100.0, 80.0, 1100.0, 700.0);
+        let mut state = startup_state(
+            Some(Saved { fullscreen: true, ..saved(previous) }),
+            title(), &screens, 0, 0,
+        );
+        assert!(state.fullscreen && state.maximized);
+        update(&mut state, &Snapshot { fullscreen: true, ..normal(screens[0].full) }, &screens);
+        assert!(state.fullscreen && state.maximized);
+        update(&mut state, &Snapshot { maximized: true, ..normal(Frame::new(0.0, 25.0, 1512.0, 869.0)) }, &screens);
+        assert!(!state.fullscreen && state.maximized);
+        assert_eq!(state.normal, previous);
+    }
+
+    #[test]
+    fn startup_after_disconnecting_last_screen_zooms_on_primary_screen() {
+        let primary = mac(0.0, 0.0, 1512.0, 982.0);
+        let state = startup_state(
+            Some(saved(Frame::new(3000.0, 100.0, 1200.0, 800.0))),
+            title(), &[primary], 0, 0,
+        );
+        assert!(state.maximized);
+        assert_inside(state.normal, title(), primary);
+        assert_eq!((state.normal.width, state.normal.height), (1200.0, 800.0));
+    }
+
+    #[test]
+    fn startup_without_detected_screens_still_zooms() {
+        assert!(startup_state(None, title(), &[], 0, 0).maximized);
+        let f = Frame::new(100.0, 80.0, 1100.0, 700.0);
+        let state = startup_state(Some(saved(f)), title(), &[], 0, 0);
+        assert!(state.maximized);
+        assert_eq!(state.normal, f);
     }
 }
