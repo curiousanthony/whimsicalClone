@@ -1,4 +1,5 @@
 mod fsops;
+mod pointer_cursor;
 mod relaunch;
 mod ui_zoom;
 
@@ -161,7 +162,9 @@ pub fn run() {
         .plugin(tauri_plugin_process::init())
         .menu(ui_zoom::build_menu)
         .on_menu_event(|app, event| {
-            ui_zoom::on_menu(app, event.id().as_ref());
+            if !ui_zoom::on_menu(app, event.id().as_ref()) {
+                pointer_cursor::on_menu(app, event.id().as_ref());
+            }
         })
         .setup(|app| {
             // In-app updates (GitHub Releases). Desktop only; verifies downloads with the updater public key.
@@ -184,6 +187,8 @@ pub fn run() {
             reveal_in_finder,
             ui_zoom::ui_zoom_step,
             ui_zoom::ui_zoom_get,
+            pointer_cursor::pointer_cursor_get,
+            pointer_cursor::pointer_cursor_set,
             relaunch::relaunch_after_update
         ])
         .run(tauri::generate_context!())

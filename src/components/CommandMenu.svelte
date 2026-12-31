@@ -1,5 +1,7 @@
 <script lang="ts">
   import { untrack } from "svelte";
+  import { get } from "svelte/store";
+  import { pointerCursor, togglePointerCursor } from "../lib/pointerCursor";
   import type { Editor } from "../lib/canvas/editor";
   import { buildCommands, filterCommands, type Command } from "../lib/canvas/commands";
 
@@ -7,7 +9,9 @@
     editor,
     onClose,
     onCheckUpdates,
-  }: { editor: Editor; onClose: () => void; onCheckUpdates?: () => void } = $props();
+    onNotice,
+  }: { editor: Editor; onClose: () => void; onCheckUpdates?: () => void; onNotice?: (msg: string) => void } =
+    $props();
 
   const all = untrack(() => {
     const list = buildCommands(editor);
@@ -21,6 +25,20 @@
         enabled: () => true,
         run: () => onCheckUpdates?.(),
       });
+    list.push({
+      id: "pointer-cursor",
+      label: get(pointerCursor)
+        ? "Turn off pointer cursor on interactive elements"
+        : "Turn on pointer cursor on interactive elements",
+      group: "Board",
+      keys: "",
+      ours: true,
+      enabled: () => true,
+      run: () =>
+        void togglePointerCursor().catch(() =>
+          onNotice?.("Couldn't save the pointer cursor setting. Try again."),
+        ),
+    });
     return list;
   });
   let q = $state("");

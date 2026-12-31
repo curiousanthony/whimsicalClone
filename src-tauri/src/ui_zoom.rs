@@ -106,6 +106,8 @@ pub fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     let zoom_out = MenuItem::with_id(app, ZOOM_OUT, "Zoom Out", true, Some("CmdOrCtrl+-"))?;
     let actual = MenuItem::with_id(app, ZOOM_RESET, "Actual Size", true, Some("CmdOrCtrl+0"))?;
     let sep = PredefinedMenuItem::separator(app)?;
+    let pointer = crate::pointer_cursor::menu_item(app)?;
+    let pointer_sep = PredefinedMenuItem::separator(app)?;
     let mut placed = false;
     for item in menu.items()? {
         if let Some(sub) = item.as_submenu() {
@@ -114,13 +116,15 @@ pub fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
                 sub.prepend(&actual)?;
                 sub.prepend(&zoom_out)?;
                 sub.prepend(&zoom_in)?;
+                sub.insert(&pointer_sep, 3)?;
+                sub.insert(&pointer, 4)?;
                 placed = true;
             }
         }
     }
     if !placed {
         // Non-macOS default menus have no View menu: add one.
-        let view = tauri::menu::Submenu::with_items(app, "View", true, &[&zoom_in, &zoom_out, &actual])?;
+        let view = tauri::menu::Submenu::with_items(app, "View", true, &[&zoom_in, &zoom_out, &actual, &pointer_sep, &pointer])?;
         menu.append(&view)?;
     }
     Ok(menu)

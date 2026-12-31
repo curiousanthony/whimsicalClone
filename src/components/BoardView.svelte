@@ -125,7 +125,12 @@
       onNotice={say}
     />
   {/if}
-  {#if overlay === "commands"}<CommandMenu {editor} {onCheckUpdates} onClose={() => (overlay = null)} />{/if}
+  {#if overlay === "commands"}<CommandMenu
+      {editor}
+      {onCheckUpdates}
+      onNotice={say}
+      onClose={() => (overlay = null)}
+    />{/if}
   {#if overlay === "shortcuts"}<ShortcutSheet {editor} onClose={() => (overlay = null)} />{/if}
   {#if overlay === "link"}<LinkPopover {editor} onClose={() => (overlay = null)} />{/if}
   <NotePanel {editor} {version} onNotice={say} />

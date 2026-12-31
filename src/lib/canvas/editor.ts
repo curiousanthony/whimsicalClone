@@ -136,6 +136,8 @@ function distToSegment(p: Point, a: Point, b: Point): number {
 }
 import { textBox } from "./shapes";
 import { DRAW_CURSORS } from "./cursors";
+import { get as getStore } from "svelte/store";
+import { pointerCursor } from "../pointerCursor";
 import {
   LINK_BADGE_R,
   NOTE_BADGE_MIN_ZOOM,
@@ -676,7 +678,97 @@ export class Editor {
     }
     return worldRectToScreen(this.camera, { x: x0, y: y0, w: x1 - x0, h: y1 - y0 });
   }
+  /** Canvas controls that take a click, such as wireframe checkboxes and connector ends. */
+  private clickableCanvasControl(): boolean {
+    const screen = this.pointerScreen;
+    if (!screen || this.interaction.kind !== "idle" || this.tool !== "select" || this.mode === "drawing")
+      return false;
+    if (this.endpointAt(screen)) return true;
+    const id = this.hoverId;
+    const el = id ? this.scene.get(id) : undefined;
+    if (!el || el.locked) return false;
+    if (el.type === "note") return true;
+    if (el.type !== "wire") return false;
+    const world = this.toWorld(screen);
+    if (el.showLabel && world.y < el.y && this.labelAt(world)?.id === el.id) return false;
+    if (isWireDisabled(el)) return false;
+    if (el.kind === "checkbox" || el.kind === "radio") {
+      const s = Math.round(el.font.size * 1.25);
+      return world.x >= el.x - 4 && world.x <= el.x + s + 6;
+    }
+    if (el.kind === "switch") return true;
+    if (el.kind === "slider") {
+      const kp = worldToScreenPt(this.camera, sliderKnobPos(el));
+      return Math.hypot(screen.x - kp.x, screen.y - kp.y) <= 14;
+    }
+    return false;
+  }
+
+  /** Wireframe handles shown on the selected component. */
+  private wireControlHandle(): boolean {
+    const screen = this.pointerScreen;
+    if (!screen || this.interaction.kind !== "idle" || this.tool !== "select" || this.mode === "drawing")
+      return false;
+    if (this.scene.selection.size !== 1) return false;
+    const el = this.scene.selected()[0];
+    if (!el || el.type !== "wire" || el.locked) return false;
+    const near = (p: Point, r = 10) => Math.hypot(screen.x - p.x, screen.y - p.y) <= r;
+    const at = (p: Point) => worldToScreenPt(this.camera, p);
+    switch (el.kind) {
+      case "line": {
+        const { p1, p2 } = lineEndpointsOf(el);
+        return near(at(p1)) || near(at(p2));
+      }
+      case "progress":
+        return near(at(progressHandlePos(el)));
+      case "slider":
+        return near(at(sliderKnobPos(el)), 14);
+      case "stars":
+        return near(at(starsHandlePos(el)), 12);
+      case "tooltip":
+        return near(at(tooltipArrowHandlePos(el)));
+      case "annotation":
+        return near(at(annotationArrowTip(el)));
+      case "table": {
+        if (near(at(tableAddColPos(el))) || near(at(tableAddRowPos(el)))) return true;
+        const rows = tableRowsOf(el);
+        const rCount = rows.length;
+        const cCount = rows[0]?.length ?? 2;
+        for (let ci = 0; ci < cCount; ci++) {
+          const cr = tableCellRect(el, 0, ci);
+          const sc = at({ x: cr.x + cr.w / 2, y: cr.y });
+          if (Math.abs(screen.x - sc.x) <= 12 && Math.abs(screen.y - (sc.y - 10)) <= 8) return true;
+        }
+        for (let ri = 0; ri < rCount; ri++) {
+          const rr = tableCellRect(el, ri, 0);
+          const sc = at({ x: rr.x, y: rr.y + rr.h / 2 });
+          if (Math.abs(screen.x - (sc.x - 10)) <= 8 && Math.abs(screen.y - sc.y) <= 12) return true;
+        }
+        return false;
+      }
+      default:
+        return false;
+    }
+  }
+
+  /** The cursor to display, taking the user's pointer-cursor preference into account. */
   get cursor(): string {
+    const base = this.baseCursor;
+    if (!getStore(pointerCursor)) return base === "pointer" ? "default" : base;
+    if (base !== "pointer" && this.wireControlHandle()) {
+      // Keep movement, panning, zooming and drawing cursors as they are.
+      if (
+        !this.spaceHeld &&
+        !this.zHeld &&
+        (base === "default" || base === "text" || base.endsWith("-resize"))
+      )
+        return "pointer";
+    }
+    if ((base === "default" || base === "text") && this.clickableCanvasControl()) return "pointer";
+    return base;
+  }
+
+  private get baseCursor(): string {
     const i = this.interaction;
     if (this.mode === "drawing" && !this.spaceHeld && this.interaction.kind !== "pan")
       return DRAW_CURSORS[this.draw.tool];

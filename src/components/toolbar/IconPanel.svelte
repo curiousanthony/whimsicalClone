@@ -118,6 +118,7 @@
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
   <!-- The whole header row closes the panel, not just the × (Whimsical); the × button keeps keyboard access. -->
   <header
+    data-clickable
     onclick={(e) => {
       if (!(e.target as HTMLElement).closest("button")) onClose();
     }}
