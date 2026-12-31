@@ -213,7 +213,12 @@ fn transfer(frame: Frame, d: Decoration, from: Screen, to: Screen) -> Frame {
 }
 
 fn update(saved: &mut Saved, now: &Snapshot, screens: &[Screen]) {
-    if now.minimized || !now.frame.valid() {
+    if now.minimized {
+        // Ignore minimized geometry, but keep the actual full-screen mode.
+        saved.fullscreen = now.fullscreen;
+        return;
+    }
+    if !now.frame.valid() {
         return;
     }
     saved.fullscreen = now.fullscreen;
@@ -232,7 +237,7 @@ fn update(saved: &mut Saved, now: &Snapshot, screens: &[Screen]) {
                     saved.normal = transfer(saved.normal, saved.decoration, screens[p], screens[c]);
                 }
             } else {
-                saved.normal = first_launch(screens[c], saved.decoration);
+                saved.normal = centered(saved.normal.width, saved.normal.height, saved.decoration, screens[c]);
             }
         }
         return;
@@ -364,6 +369,8 @@ struct Data {
     active: HashMap<String, Option<Pending>>,
     /// Windows that moved or resized and haven't been read since they settled.
     queued: HashMap<String, Instant>,
+    /// Native minimum size currently applied to each window, in logical points.
+    min_sizes: HashMap<String, (f64, f64)>,
     dirty: bool,
     changed: Option<Instant>,
     first_dirty: Option<Instant>,
@@ -470,6 +477,13 @@ fn capture<R: Runtime>(window: &Window<R>, closing: bool) {
         }
     }
 
+    if !closing && !now.minimized && now.frame.valid() {
+        let d = if now.fullscreen { Decoration::default() } else { now.decoration };
+        if let Err(e) = sync_minimum(window, now.frame.outer(d), d) {
+            eprintln!("could not update the minimum window size: {e}");
+        }
+    }
+
     let (list, _) = if now.fullscreen || now.maximized { screens(window) } else { (Vec::new(), 0) };
     let mut data = lock(&store.data);
     if !data.active.contains_key(&label) {
@@ -507,7 +521,7 @@ fn startup_state(
     initial_decoration: Decoration,
     list: &[Screen],
     current_screen: usize,
-    primary: usize,
+    fallback_screen: usize,
 ) -> Saved {
     let d_initial = initial_decoration;
     let mut state = saved.unwrap_or_else(|| Saved {
@@ -529,10 +543,39 @@ fn startup_state(
         } else {
             state.decoration
         };
-        state.normal = visible_frame(state.normal, d, list, primary);
+        state.normal = visible_frame(state.normal, d, list, fallback_screen);
         state.decoration = d;
     }
     state
+}
+
+fn minimum_size(s: Screen, d: Decoration) -> (f64, f64) {
+    (
+        MIN_WIDTH.min(((s.work.width - d.width) / s.unit).max(1.0)),
+        MIN_HEIGHT.min(((s.work.height - d.height) / s.unit).max(1.0)),
+    )
+}
+
+/// Allows a window to fit a very small display, and restores the normal minimum on a larger one.
+fn sync_minimum<R: Runtime>(window: &Window<R>, frame: Frame, d: Decoration) -> tauri::Result<()> {
+    let (list, primary) = screens(window);
+    if list.is_empty() {
+        return Ok(());
+    }
+    let target = list[best_screen(frame, &list).unwrap_or(primary)];
+    let min = minimum_size(target, d);
+    let app = window.app_handle();
+    let Some(store) = app.try_state::<Store>() else { return Ok(()) };
+    let previous = lock(&store.data)
+        .min_sizes
+        .get(window.label())
+        .copied()
+        .unwrap_or((MIN_WIDTH, MIN_HEIGHT));
+    if min != previous {
+        window.set_min_size(Some(LogicalSize::new(min.0, min.1)))?;
+        lock(&store.data).min_sizes.insert(window.label().to_string(), min);
+    }
+    Ok(())
 }
 
 fn restore<R: Runtime>(window: &Window<R>) -> tauri::Result<()> {
@@ -552,17 +595,11 @@ fn restore<R: Runtime>(window: &Window<R>) -> tauri::Result<()> {
         .and_then(|m| list.iter().position(|s| s.full == m.full))
         .unwrap_or(primary);
 
-    let state = startup_state(saved, initial.decoration, &list, current_screen, primary);
+    let state = startup_state(saved, initial.decoration, &list, current_screen, current_screen);
     if !list.is_empty() {
         let d = state.decoration;
-        let target = list[best_screen(state.normal.outer(d), &list).unwrap_or(primary)];
-
         // Keep the normal minimum size, except on a display that is itself smaller than that minimum.
-        let min_w = MIN_WIDTH.min(((target.work.width - d.width) / target.unit).max(1.0));
-        let min_h = MIN_HEIGHT.min(((target.work.height - d.height) / target.unit).max(1.0));
-        if min_w < MIN_WIDTH || min_h < MIN_HEIGHT {
-            window.set_min_size(Some(LogicalSize::new(min_w, min_h)))?;
-        }
+        sync_minimum(window, state.normal.outer(d), d)?;
     }
 
     // Place the normal window first on the target screen, so leaving zoom returns to this geometry.
@@ -589,6 +626,9 @@ fn reveal<R: Runtime>(window: &Window<R>, fullscreen: bool) {
             eprintln!("could not show the window: {e}");
         }
         let _ = window.set_focus();
+    }
+    if !fullscreen && window.is_maximized().unwrap_or(false) {
+        capture(window, false);
     }
     if fullscreen {
         if let Err(e) = window.set_fullscreen(true) {
@@ -904,8 +944,13 @@ mod tests {
         assert_eq!(s.normal, f);
 
         let before = s.clone();
-        update(&mut s, &Snapshot { minimized: true, ..normal(Frame::new(-32000.0, -32000.0, 10.0, 10.0)) }, &screens);
+        update(&mut s, &Snapshot { minimized: true, fullscreen: true, ..normal(Frame::new(-32000.0, -32000.0, 10.0, 10.0)) }, &screens);
         assert_eq!(s, before);
+
+        let mut minimized = before.clone();
+        update(&mut minimized, &Snapshot { minimized: true, ..normal(Frame::new(-32000.0, -32000.0, 10.0, 10.0)) }, &screens);
+        assert!(!minimized.fullscreen);
+        assert_eq!(minimized.normal, before.normal);
 
         let moved = Frame::new(200.0, 120.0, 1000.0, 650.0);
         update(&mut s, &normal(moved), &screens);
@@ -1006,5 +1051,33 @@ mod tests {
         let state = startup_state(Some(saved(f)), title(), &[], 0, 0);
         assert!(state.maximized);
         assert_eq!(state.normal, f);
+    }
+
+    #[test]
+    fn unplugging_display_while_zoomed_keeps_the_chosen_normal_size() {
+        let primary = mac(0.0, 0.0, 1512.0, 982.0);
+        let mut s = saved(Frame::new(3000.0, 100.0, 1000.0, 650.0));
+        update(&mut s, &Snapshot { maximized: true, ..normal(Frame::new(0.0, 25.0, 1512.0, 869.0)) }, &[primary]);
+        assert_eq!((s.normal.width, s.normal.height), (1000.0, 650.0));
+        assert_inside(s.normal, title(), primary);
+    }
+
+    #[test]
+    fn startup_offscreen_fallback_uses_the_current_display() {
+        let screens = [mac(0.0, 0.0, 1512.0, 982.0), mac(1512.0, 0.0, 1920.0, 1080.0)];
+        let off = saved(Frame::new(8000.0, 100.0, 1000.0, 650.0));
+        let state = startup_state(Some(off), title(), &screens, 1, 1);
+        assert!(state.maximized);
+        assert_inside(state.normal, title(), screens[1]);
+
+        let visible = Frame::new(100.0, 100.0, 1000.0, 650.0);
+        let state = startup_state(Some(saved(visible)), title(), &screens, 1, 1);
+        assert_eq!(state.normal, visible);
+    }
+
+    #[test]
+    fn minimum_size_adapts_to_small_displays_and_returns_to_normal() {
+        assert_eq!(minimum_size(mac(0.0, 0.0, 800.0, 600.0), title()), (800.0, 487.0));
+        assert_eq!(minimum_size(mac(0.0, 0.0, 1512.0, 982.0), title()), (MIN_WIDTH, MIN_HEIGHT));
     }
 }
