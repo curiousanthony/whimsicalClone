@@ -151,3 +151,44 @@ test("note links and checklist boxes follow the cursor preference", async ({ pag
   await toggle(page, true);
   await expect(link).toHaveCSS("cursor", "pointer");
 });
+
+test("command label follows external changes, and trashed boards keep the arrow cursor", async ({ page }) => {
+  await newBoard(page);
+  await page.keyboard.press("Control+k");
+  const menu = page.getByRole("dialog", { name: "Command menu" });
+  await menu.getByLabel("Search commands").fill("pointer cursor");
+  await expect(
+    menu.getByRole("option", { name: "Turn off pointer cursor on interactive elements" }),
+  ).toBeVisible();
+  await page.evaluate(() =>
+    window.dispatchEvent(new StorageEvent("storage", { key: "whimsy.pointerCursor", newValue: "off" })),
+  );
+  await expect(
+    menu.getByRole("option", { name: "Turn on pointer cursor on interactive elements" }),
+  ).toHaveCSS("cursor", "default");
+  await page.evaluate(() =>
+    window.dispatchEvent(new StorageEvent("storage", { key: "whimsy.pointerCursor", newValue: "on" })),
+  );
+  await expect(
+    menu.getByRole("option", { name: "Turn off pointer cursor on interactive elements" }),
+  ).toHaveCSS("cursor", "pointer");
+  await page.keyboard.press("Escape");
+
+  await page.keyboard.press("r");
+  await page.mouse.click(400, 300);
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("status").filter({ hasText: "Saved" })).toBeVisible();
+  await page.getByRole("button", { name: "Back to home" }).click();
+  const card = page.getByRole("listitem", { name: "Untitled board" });
+  const thumb = card.getByRole("button", { name: /^Open/ });
+  await expect(thumb).toHaveCSS("cursor", "pointer");
+  await card.hover();
+  await card.getByRole("button", { name: "Board actions" }).click();
+  await page.getByRole("menuitem", { name: "Move to Trash" }).click();
+  await page.getByRole("button", { name: "Trash" }).click();
+  await expect(thumb).toHaveCSS("cursor", "default");
+  await card.click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Restore" }).click();
+  await page.getByRole("button", { name: "All boards" }).click();
+  await expect(thumb).toHaveCSS("cursor", "pointer");
+});

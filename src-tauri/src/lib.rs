@@ -189,6 +189,7 @@ pub fn run() {
             ui_zoom::ui_zoom_get,
             pointer_cursor::pointer_cursor_get,
             pointer_cursor::pointer_cursor_set,
+            pointer_cursor::pointer_cursor_toggle,
             relaunch::relaunch_after_update
         ])
         .run(tauri::generate_context!())

@@ -1,6 +1,5 @@
 <script lang="ts">
   import { untrack } from "svelte";
-  import { get } from "svelte/store";
   import { pointerCursor, togglePointerCursor } from "../lib/pointerCursor";
   import type { Editor } from "../lib/canvas/editor";
   import { buildCommands, filterCommands, type Command } from "../lib/canvas/commands";
@@ -27,9 +26,7 @@
       });
     list.push({
       id: "pointer-cursor",
-      label: get(pointerCursor)
-        ? "Turn off pointer cursor on interactive elements"
-        : "Turn on pointer cursor on interactive elements",
+      label: "Turn off pointer cursor on interactive elements",
       group: "Board",
       keys: "",
       ours: true,
@@ -46,7 +43,21 @@
   let input: HTMLInputElement | undefined = $state();
   let list: HTMLElement | undefined = $state();
 
-  const shown = $derived(filterCommands(all, q));
+  const shown = $derived(
+    filterCommands(
+      all.map((c) =>
+        c.id === "pointer-cursor"
+          ? {
+              ...c,
+              label: $pointerCursor
+                ? "Turn off pointer cursor on interactive elements"
+                : "Turn on pointer cursor on interactive elements",
+            }
+          : c,
+      ),
+      q,
+    ),
+  );
   $effect(() => {
     void q;
     hi = shown.findIndex((c) => c.enabled());

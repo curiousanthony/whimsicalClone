@@ -684,14 +684,28 @@ export class Editor {
     if (!screen || this.interaction.kind !== "idle" || this.tool !== "select" || this.mode === "drawing")
       return false;
     if (this.endpointAt(screen)) return true;
-    const id = this.hoverId;
-    const el = id ? this.scene.get(id) : undefined;
+    // The camera can move without a pointer event, leaving hoverId stale.
+    const el = this.hitTest(this.toWorld(screen));
     if (!el || el.locked) return false;
     if (el.type === "note") return true;
     if (el.type !== "wire") return false;
     const world = this.toWorld(screen);
     if (el.showLabel && world.y < el.y && this.labelAt(world)?.id === el.id) return false;
     if (isWireDisabled(el)) return false;
+    if (el.kind === "checkbox" || el.kind === "radio" || el.kind === "switch") {
+      // Clicks toggle these controls only when the resulting selection contains one element.
+      const mod = this.lastPointer ? isModPressed(this.lastPointer, this.mac) : false;
+      const ids = this.scene.selection.has(el.id)
+        ? [...this.scene.selection]
+        : mod
+          ? [el.id]
+          : groupMembers(this.scene, el);
+      const active = ids.filter((id) => {
+        const item = this.scene.get(id);
+        return item && !item.locked;
+      });
+      if (active.length !== 1 || active[0] !== el.id) return false;
+    }
     if (el.kind === "checkbox" || el.kind === "radio") {
       const s = Math.round(el.font.size * 1.25);
       return world.x >= el.x - 4 && world.x <= el.x + s + 6;
@@ -726,7 +740,7 @@ export class Editor {
       case "stars":
         return near(at(starsHandlePos(el)), 12);
       case "tooltip":
-        return near(at(tooltipArrowHandlePos(el)));
+        return near(at(tooltipArrowHandlePos(el)), 12);
       case "annotation":
         return near(at(annotationArrowTip(el)));
       case "table": {

@@ -498,6 +498,7 @@
             <button
               class="thumb"
               aria-label="Open {boardName(b)}"
+              aria-disabled={view.kind === "trash" ? "true" : undefined}
               ondblclick={() => view.kind !== "trash" && actions.open(b.id)}
               onclick={() => view.kind !== "trash" && actions.open(b.id)}
             >
